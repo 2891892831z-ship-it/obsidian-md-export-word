@@ -506,6 +506,60 @@ def language_aware_format_config(
     return effective
 
 
+BODY_STYLE_NAMES = frozenset({"Normal", "Body Text", "First Paragraph"})
+FIRST_LINE_CONFLICTS = (W("firstLineChars"), W("hanging"), W("hangingChars"))
+
+
+def inherited_body_indents(styles_root: etree._Element) -> Iterable[tuple[str, etree._Element]]:
+    """Existing first-line settings in the body style chains and document defaults."""
+    styles = {
+        style.get(W("styleId")): style
+        for style in styles_root.findall(W("style"))
+        if style.get(W("type")) == "paragraph"
+    }
+    scopes = {}
+    defaults = styles_root.find("w:docDefaults/w:pPrDefault", NS)
+    if defaults is not None:
+        scopes[defaults] = "docDefaults"
+    for style in styles.values():
+        name = style.find(W("name"))
+        if name is None or name.get(W("val")) not in BODY_STYLE_NAMES:
+            continue
+        while style is not None and style not in scopes:
+            scopes[style] = style.get(W("styleId"))
+            base = style.find(W("basedOn"))
+            style = styles.get(base.get(W("val"))) if base is not None else None
+
+    for scope, label in scopes.items():
+        indent = scope.find("w:pPr/w:ind", NS)
+        if indent is not None and any(
+            attr in indent.attrib for attr in (W("firstLine"), *FIRST_LINE_CONFLICTS)
+        ):
+            yield label, indent
+
+
+def patch_english_body_style_indents(styles_root: etree._Element, format_config: dict[str, Any]) -> None:
+    if not is_english_document_language(format_config.get("document_language")):
+        return
+    physical = str(body_first_line_indent_twips(format_config))
+    for _, indent in inherited_body_indents(styles_root):
+        # Word can apply inherited character units even to a paragraph with a direct twip indent.
+        for attr in FIRST_LINE_CONFLICTS:
+            indent.attrib.pop(attr, None)
+        indent.set(W("firstLine"), physical)
+
+
+def english_body_style_indent_issues(styles_root: etree._Element, format_config: dict[str, Any]) -> list[str]:
+    if not is_english_document_language(format_config.get("document_language")):
+        return []
+    physical = str(body_first_line_indent_twips(format_config))
+    return [
+        f"{label}: English body indentation must use {physical} twips without character or hanging indents"
+        for label, indent in inherited_body_indents(styles_root)
+        if indent.get(W("firstLine")) != physical or any(attr in indent.attrib for attr in FIRST_LINE_CONFLICTS)
+    ]
+
+
 INHERITED_FONT_STYLE_NAMES = frozenset(
     {
         "Normal",
@@ -3075,6 +3129,25 @@ def patch_bibliography_indents(document, styles_root, *, format_config):
             )
 
 
+def is_heading_paragraph(paragraph: etree._Element) -> bool:
+    """Detect heading paragraphs regardless of the reference-doc style IDs.
+
+    Pandoc writes headings with Heading1–9 pStyle values; reference-doc
+    templates may rename the style but usually keep an outlineLvl. Both
+    signals are checked so downstream logic can treat any heading as a
+    structural boundary.
+    """
+    ppr = paragraph.find(W("pPr"))
+    if ppr is None:
+        return False
+    style = ppr.find(W("pStyle"))
+    if style is not None:
+        value = (style.get(W("val")) or "").strip().lower()
+        if value.startswith("heading"):
+            return True
+    return ppr.find(W("outlineLvl")) is not None
+
+
 def insert_bibliography_field(
     document_root: etree._Element,
     *,
@@ -3094,9 +3167,15 @@ def insert_bibliography_field(
 
     children = list(body)
     heading_index = children.index(reference_heading)
+    # 只清除“参考文献”标题下的静态文献段落；遇到下一个标题必须停止。
+    # 中文期刊稿件的参考文献之后通常还有英文标题、作者与摘要块
+    # （其上标、格式也随段落存在），旧逻辑会把这一整块误删。
     for child in children[heading_index + 1 :]:
-        if child.tag != W("sectPr"):
-            body.remove(child)
+        if child.tag == W("sectPr"):
+            continue
+        if is_heading_paragraph(child):
+            break
+        body.remove(child)
 
     paragraph = etree.Element(W("p"))
     ppr = etree.SubElement(paragraph, W("pPr"))
@@ -3747,6 +3826,65 @@ def run_visible_text_length(run: etree._Element) -> int:
     count = len("".join(run.xpath(".//w:t/text()", namespaces=NS)))
     count += len(run.xpath(".//w:tab | .//w:br", namespaces=NS))
     return count
+
+
+def prepare_explicit_text_colors(ast: dict[str, Any]) -> None:
+    """Map CSS text colors to DOCX character styles in opted-in notes."""
+    if ast.get("meta", {}).get("word-export-text-colors") != {"t": "MetaBool", "c": True}:
+        return
+    for node in walk_ast(ast.get("blocks", [])):
+        if node.get("t") != "Span":
+            continue
+        properties = node["c"][0][2]
+        attributes = dict(properties)
+        if "custom-style" in attributes:
+            continue
+        color = None
+        for declaration in attributes.get("style", "").split(";"):
+            key, _, value = declaration.partition(":")
+            if key.strip().lower() == "color":
+                color = normalize_css_color(value) or color
+        if color:
+            properties.append(["custom-style", "MDExportWordInk" + color])
+
+
+def materialize_text_colors(styles_root: etree._Element, document: etree._Element) -> None:
+    """Make marked text red/colored in Word, leaving citation/link colors intact."""
+    colors = {}
+    for style in styles_root.findall(W("style")):
+        if style.get(W("type")) != "character":
+            continue
+        style_id = style.get(W("styleId"), "")
+        match = re.fullmatch(r"MDExportWordInk([0-9A-F]{6})", style_id)
+        if match:
+            colors[style_id] = match.group(1)
+            get_or_add(get_or_add(style, W("rPr")), W("color")).set(W("val"), match.group(1))
+    if not colors:
+        return
+    for style_ref in document.iter(W("rStyle")):
+        color = colors.get(style_ref.get(W("val")))
+        if color:
+            rpr = style_ref.getparent()
+            if direct(rpr, W("color")) is None:
+                get_or_add(rpr, W("color")).set(W("val"), color)
+    # Unstyled words and punctuation between spans belong to the reply. Zotero
+    # paints its own field results, and links retain their own character styles.
+    for paragraph in document.iter(W("p")):
+        runs = paragraph.findall(W("r"))
+        first = next((run for run in runs if paragraph_text(run)), None)
+        if first is None:
+            continue
+        text = paragraph_text(first)
+        if text != "Response:" and not text.startswith("（"):
+            continue
+        style = first.find("w:rPr/w:rStyle", namespaces=NS)
+        ink = colors.get(style.get(W("val"))) if style is not None else None
+        if not ink:
+            continue
+        for run in runs:
+            if run.find(W("t")) is None or run.find("w:rPr/w:color", namespaces=NS) is not None:
+                continue
+            get_or_add(get_or_add(run, W("rPr")), W("color")).set(W("val"), ink)
 
 
 def patch_custom_mark_highlights(
@@ -5017,6 +5155,7 @@ def patch_docx(
             document_language=source_inventory.get("document_language", ""),
             format_config=format_config,
         )
+        patch_english_body_style_indents(styles_root, format_config)
         styles = style_id_map(styles_root)
         reorder_bilingual_table_captions(document, styles=styles)
         body_report = format_body_paragraphs(
@@ -5111,6 +5250,7 @@ def patch_docx(
             document,
             source_inventory.get("missing_citekeys", []),
         )
+        materialize_text_colors(styles_root, document)
         custom_highlight_report = patch_custom_mark_highlights(
             styles_root,
             document,
@@ -5535,6 +5675,7 @@ def validate_docx(
         expected_margin = str(cm_twips(float(format_config["margin_cm"])))
 
         errors: list[str] = []
+        errors.extend(english_body_style_indent_issues(styles_root, format_config))
         errors.extend(
             inherited_font_issues(
                 styles_root,
@@ -5857,7 +5998,7 @@ def validate_docx(
                         f"段落 {paragraph_index} 正文首行缩进不是设置值"
                     )
                 if english_document:
-                    if actual_chars not in ("", "0"):
+                    if actual_chars:
                         errors.append(
                             f"段落 {paragraph_index} 英文正文误用了全角字符缩进"
                         )
@@ -6560,6 +6701,7 @@ def main() -> int:
         format_config = language_aware_format_config(
             format_config, stringify_metadata(ast.get("meta", {}).get("lang"))
         )
+        prepare_explicit_text_colors(ast)
         omit_export_horizontal_rules(ast)
         apply_caption_language_defaults(ast, format_config)
         omitted_english_captions = filter_english_caption_blocks(ast, format_config)
