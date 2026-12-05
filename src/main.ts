@@ -37,7 +37,7 @@ import { discoverZoteroStyles } from "./zotero-styles";
 
 declare const __GITHUB_REPOSITORY__: string;
 
-const PLUGIN_VERSION = "1.6.8";
+const PLUGIN_VERSION = "1.6.9";
 const RUNTIME_MANIFEST = "runtime-manifest.json";
 const PROGRESS_PREFIX = "@@MD_EXPORT_PROGRESS@@";
 const RUNTIME_DOWNLOAD_MAX_ATTEMPTS = 3;
@@ -1747,8 +1747,7 @@ class ExportProgressModal extends Modal {
         : [
             "-NoProfile",
             "-Command",
-            "Start-Process -FilePath $args[0]",
-            logPath
+            `Start-Process -FilePath ${powershellSingleQuoted(logPath)}`
           ];
     try {
       const child = spawn(executable, args, {
@@ -1883,6 +1882,10 @@ class TextInputModal extends Modal {
       this.resolve(null);
     }
   }
+}
+
+function powershellSingleQuoted(value) {
+  return `'${value.replace(/'/g, "''")}'`;
 }
 
 function runProcess(executable, args, options = {}) {
@@ -2622,10 +2625,9 @@ export default class MdExportWordPlugin extends Plugin {
                 "-ExecutionPolicy",
                 "Bypass",
                 "-Command",
-                "Expand-Archive -LiteralPath $args[0] " +
-                  "-DestinationPath $args[1] -Force",
-                workspace.zipPath,
-                workspace.stagePath
+                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " +
+                  `Expand-Archive -LiteralPath ${powershellSingleQuoted(workspace.zipPath)} ` +
+                  `-DestinationPath ${powershellSingleQuoted(workspace.stagePath)} -Force`
               ],
               { cwd: pluginRoot }
             )

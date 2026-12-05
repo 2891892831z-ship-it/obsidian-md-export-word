@@ -2121,7 +2121,7 @@ async function discoverZoteroStyles(home = os.homedir(), environment = process.e
 }
 
 // src/main.ts
-var PLUGIN_VERSION = "1.6.8";
+var PLUGIN_VERSION = "1.6.9";
 var RUNTIME_MANIFEST = "runtime-manifest.json";
 var PROGRESS_PREFIX = "@@MD_EXPORT_PROGRESS@@";
 var RUNTIME_DOWNLOAD_MAX_ATTEMPTS = 3;
@@ -3530,8 +3530,7 @@ var ExportProgressModal = class extends import_obsidian2.Modal {
     const args = process.platform === "darwin" ? [logPath] : [
       "-NoProfile",
       "-Command",
-      "Start-Process -FilePath $args[0]",
-      logPath
+      `Start-Process -FilePath ${powershellSingleQuoted(logPath)}`
     ];
     try {
       const child = (0, import_node_child_process.spawn)(executable, args, {
@@ -3644,6 +3643,9 @@ var TextInputModal = class extends import_obsidian2.Modal {
     }
   }
 };
+function powershellSingleQuoted(value) {
+  return `'${value.replace(/'/g, "''")}'`;
+}
 function runProcess(executable, args, options = {}) {
   return new Promise((resolve2, reject) => {
     let output = "";
@@ -4244,9 +4246,7 @@ var MdExportWordPlugin = class extends import_obsidian2.Plugin {
           "-ExecutionPolicy",
           "Bypass",
           "-Command",
-          "Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force",
-          workspace.zipPath,
-          workspace.stagePath
+          `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Expand-Archive -LiteralPath ${powershellSingleQuoted(workspace.zipPath)} -DestinationPath ${powershellSingleQuoted(workspace.stagePath)} -Force`
         ],
         { cwd: pluginRoot }
       ) : await runProcess(
