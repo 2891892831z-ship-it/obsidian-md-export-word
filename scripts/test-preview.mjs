@@ -321,6 +321,44 @@ check("㉗ pandoc 兼容样式回退（CiteprocParseError 回归）", () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
+  const source = [
+    "前人研究[@GuoGang2024; @ZhongKai2018]指出。",
+    "行内引用 @Cheng2021Determiningrolediffusion 也算。",
+    "见图[@fig:3-2-e]与表[@tbl:5-2]，这些不是文献。",
+    "覆盖样式（@eq:fault-throw）也不是。"
+  ].join("\n");
+  const keys = lib.extractCitedKeys(source);
+  assert.ok(keys.includes("GuoGang2024"), "应提取 GuoGang2024");
+  assert.ok(keys.includes("ZhongKai2018"), "应提取 ZhongKai2018");
+  assert.ok(keys.includes("Cheng2021Determiningrolediffusion"), "行内引用应提取");
+  assert.ok(!keys.some((k) => /^(fig|tbl|eq):/.test(k)), "图表/公式引用不算文献");
+  assert.equal(keys.length, 3, "共 3 个文献 key，实际 " + keys.length);
+
+  const bib = [
+    "@article{GuoGang2024,",
+    "  author = {{郭刚}},",
+    "  langid = {chinese},",
+    "}",
+    "@comment{block",
+    "  ignored",
+    "}",
+    "@article{ZhongKai2018DongHaiExtra,",
+    "  author = {别人},",
+    "}",
+    "@article{ZhongKai2018,",
+    "  author = {{钟锴}},",
+    "}"
+  ].join("\n");
+  const { text, found, missing } = lib.extractBibEntries(bib, keys);
+  assert.deepEqual(found.sort(), ["Cheng2021Determiningrolediffusion", "GuoGang2024", "ZhongKai2018"], "命中三个");
+  assert.deepEqual(missing, [], "无缺失");
+  assert.ok(text.includes("{郭刚}") && text.includes("{钟锴}"), "条目内容原样保留");
+  assert.ok(!text.includes("ZhongKai2018DongHaiExtra"), "未引用的相似 key 不应混入");
+  const { missing: miss2 } = lib.extractBibEntries(bib, [...keys, "NotInBib2020"]);
+  assert.deepEqual(miss2, ["NotInBib2020"], "缺失 key 要报出来");
+});
+
 check("⑱ 解析 bib 的 Zotero 语言字段（langid）", () => {
   const bib = [
     "@article{Guo2024,",

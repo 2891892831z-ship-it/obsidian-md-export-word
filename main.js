@@ -1311,6 +1311,14 @@ var en = {
   "command.reapplyBlueCitations": "Reapply blue Zotero citations to exported Word",
   "command.exportPreview": "Preview export result (no Word file)",
   "preview.editorMenu.name": "Preview export result (no Word file)",
+  "command.companionBibliography": "Preview: generate a companion .bib for this note",
+  "preview.companionBib.none": "No citations (@key) found in this note.",
+  "preview.companionBib.noSource": "No source bibliography found. Configure bibliography in the note's frontmatter first.",
+  "preview.companionBib.readFailed": "Failed to read the source bibliography: {message}",
+  "preview.companionBib.noMatch": "No entries matched the cited keys in: {source}",
+  "preview.companionBib.done": "Companion bibliography written: {file} ({found} entries).",
+  "preview.companionBib.missingPart": " {count} keys missing: {missing}.",
+  "preview.companionBib.frontmatterHint": " This note's frontmatter has no bibliography; consider adding: bibliography: {relative}",
   "command.installRuntime": "Install or repair Word export runtime",
   "command.checkRuntime": "Check Word export runtime",
   "preview.view.title": "Export preview",
@@ -1660,6 +1668,14 @@ var zhCN = {
   "command.reapplyBlueCitations": "\u6062\u590D\u5BFC\u51FA Word \u4E2D\u7684\u84DD\u8272 Zotero \u5F15\u6587",
   "command.exportPreview": "\u9884\u89C8\u5BFC\u51FA\u6548\u679C\uFF08\u4E0D\u751F\u6210 Word\uFF09",
   "preview.editorMenu.name": "\u9884\u89C8\u5BFC\u51FA\u6548\u679C\uFF08\u4E0D\u751F\u6210 Word\uFF09",
+  "command.companionBibliography": "\u9884\u89C8\uFF1A\u4E3A\u5F53\u524D\u7B14\u8BB0\u751F\u6210\u968F\u7A3F\u6587\u732E\u5E93\uFF08\u7CBE\u7B80 .bib\uFF09",
+  "preview.companionBib.none": "\u5F53\u524D\u7B14\u8BB0\u6CA1\u6709\u53EF\u63D0\u53D6\u7684\u5F15\u7528\uFF08@key\uFF09\u3002",
+  "preview.companionBib.noSource": "\u627E\u4E0D\u5230\u6E90\u6587\u732E\u5E93\uFF1A\u8BF7\u5148\u5728 frontmatter \u914D\u7F6E bibliography\uFF0C\u518D\u751F\u6210\u968F\u7A3F\u6587\u732E\u5E93\u3002",
+  "preview.companionBib.readFailed": "\u8BFB\u53D6\u6E90\u6587\u732E\u5E93\u5931\u8D25\uFF1A{message}",
+  "preview.companionBib.noMatch": "\u6E90\u6587\u732E\u5E93\u4E2D\u6CA1\u6709\u547D\u4E2D\u4EFB\u4F55\u5F15\u7528\u6761\u76EE\uFF1A{source}",
+  "preview.companionBib.done": "\u968F\u7A3F\u6587\u732E\u5E93\u5DF2\u751F\u6210\uFF1A{file}\uFF0C\u6536\u5F55 {found} \u6761\u3002",
+  "preview.companionBib.missingPart": "\u7F3A\u5931 {count} \u6761\uFF1A{missing}\u3002",
+  "preview.companionBib.frontmatterHint": " \u672C\u7B14\u8BB0 frontmatter \u672A\u914D bibliography\uFF0C\u5EFA\u8BAE\u52A0\u4E00\u884C\uFF1Abibliography: {relative}",
   "command.installRuntime": "\u5B89\u88C5\u6216\u4FEE\u590D Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "command.checkRuntime": "\u68C0\u67E5 Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "preview.view.title": "\u5BFC\u51FA\u9884\u89C8",
@@ -2671,6 +2687,41 @@ function pandocStyleFallback(stylePath) {
     return "";
   }
 }
+function extractCitedKeys(source) {
+  const keys = /* @__PURE__ */ new Set();
+  const re = /(^|[^\w@.-])@((?:fig|tbl|eq):)?([A-Za-z0-9][A-Za-z0-9_:.#$%&+?<>/-]*)/g;
+  let m;
+  while (m = re.exec(String(source || ""))) {
+    if (m[2]) continue;
+    if (m[3]) keys.add(m[3]);
+  }
+  return [...keys];
+}
+function extractBibEntries(bibText, citedKeys) {
+  const text = String(bibText || "");
+  const wanted = (Array.isArray(citedKeys) ? citedKeys : []).map((k) => String(k));
+  const wantedLower = new Set(wanted.map((k) => k.toLowerCase()));
+  const headRe = /@([A-Za-z]+)\s*\{\s*([^,\s]+)\s*,/g;
+  const heads = [];
+  let m;
+  while (m = headRe.exec(text)) {
+    heads.push({ type: m[1].toLowerCase(), key: m[2], start: m.index });
+  }
+  const parts = [];
+  const foundLower = /* @__PURE__ */ new Set();
+  const found = [];
+  for (let i = 0; i < heads.length; i++) {
+    const head = heads[i];
+    if (["comment", "string", "preamble"].includes(head.type)) continue;
+    if (!wantedLower.has(head.key.toLowerCase())) continue;
+    const end = i + 1 < heads.length ? heads[i + 1].start : text.length;
+    parts.push(text.slice(head.start, end).trim());
+    foundLower.add(head.key.toLowerCase());
+    found.push(head.key);
+  }
+  const missing = wanted.filter((k) => !foundLower.has(k.toLowerCase()));
+  return { text: parts.join("\n\n"), found, missing };
+}
 
 // src/preview.ts
 var PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
@@ -3184,7 +3235,16 @@ async function runExportPreview(plugin, file, config, silent = false) {
     fs4.writeFileSync(sourcePath, text, "utf8");
     const cache = plugin.app.metadataCache.getFileCache(file);
     const frontmatter = cache && cache.frontmatter || {};
-    const { bibliography, csl: cslConfigured } = resolveBibliographyConfig(frontmatter, vaultRoot);
+    const { bibliography: bibliographyFromConfig, csl: cslConfigured } = resolveBibliographyConfig(frontmatter, vaultRoot);
+    let bibliography = bibliographyFromConfig;
+    if (!bibliography) {
+      try {
+        const companion = path4.join(vaultRoot, file.path, "..", file.basename + ".bib");
+        const companionPath = path4.normalize(companion);
+        if (fs4.existsSync(companionPath)) bibliography = companionPath;
+      } catch {
+      }
+    }
     if (!bibliography) {
       new import_obsidian2.Notice(t("preview.bibMissing"));
     }
@@ -3372,6 +3432,7 @@ var LOCALIZED_COMMAND_IDS = Object.freeze([
   "export-current-markdown-to-word",
   "export-current-markdown-to-word-with-figure-reflow",
   "export-preview",
+  "export-companion-bibliography",
   "reapply-blue-zotero-citations",
   "install-or-repair-runtime",
   "check-runtime"
@@ -5171,6 +5232,20 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       }
     });
     this.addCommand({
+      id: "export-companion-bibliography",
+      name: t("command.companionBibliography"),
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        const canRun = Boolean(
+          file && typeof file.extension === "string" && file.extension.toLowerCase() === "md"
+        );
+        if (canRun && !checking) {
+          void this.generateCompanionBibliography(file);
+        }
+        return canRun;
+      }
+    });
+    this.addCommand({
       id: "reapply-blue-zotero-citations",
       name: t("command.reapplyBlueCitations"),
       checkCallback: (checking) => {
@@ -6013,6 +6088,66 @@ ${launchError}
       new import_obsidian3.Notice(failure, 12e3);
     });
     new import_obsidian3.Notice(t("recolor.running", { file: path5.basename(outputPath) }), 8e3);
+  }
+  // 随稿文献库：把当前笔记引用到的条目从源文献库抽成 <笔记名>.bib，放在
+  // 笔记旁边。库同步到哪台机器，预览就能在那台机器渲染引用——不要求
+  // 使用者装有作者的 Zotero。
+  async generateCompanionBibliography(file) {
+    const t = this.t.bind(this);
+    const adapter = this.app.vault.adapter;
+    if (typeof adapter.getBasePath !== "function") {
+      new import_obsidian3.Notice(t("export.noLocalFs"));
+      return;
+    }
+    const vaultRoot = adapter.getBasePath();
+    const markdownPath = path5.join(vaultRoot, file.path);
+    let source = "";
+    try {
+      source = await this.app.vault.cachedRead(file);
+    } catch (error) {
+      new import_obsidian3.Notice(t("export.readMarkdownFailed", { message: errorMessage2(error) }));
+      return;
+    }
+    const keys = extractCitedKeys(source);
+    if (!keys.length) {
+      new import_obsidian3.Notice(t("preview.companionBib.none"));
+      return;
+    }
+    const cache = this.app.metadataCache.getFileCache(file);
+    const frontmatter = cache && cache.frontmatter || {};
+    const { bibliography } = resolveBibliographyConfig(frontmatter, vaultRoot);
+    let sourceBib = bibliography;
+    if (!sourceBib) {
+      try {
+        const companion = path5.normalize(path5.join(vaultRoot, file.path, "..", file.basename + ".bib"));
+        if (fs5.existsSync(companion)) sourceBib = companion;
+      } catch {
+      }
+    }
+    if (!sourceBib) {
+      new import_obsidian3.Notice(t("preview.companionBib.noSource"), 12e3);
+      return;
+    }
+    let bibText = "";
+    try {
+      bibText = fs5.readFileSync(sourceBib, "utf8");
+    } catch (error) {
+      new import_obsidian3.Notice(t("preview.companionBib.readFailed", { message: errorMessage2(error) }), 12e3);
+      return;
+    }
+    const { text, found, missing } = extractBibEntries(bibText, keys);
+    if (!found.length) {
+      new import_obsidian3.Notice(t("preview.companionBib.noMatch", { source: sourceBib }), 12e3);
+      return;
+    }
+    const outPath = path5.join(path5.dirname(markdownPath), file.basename + ".bib");
+    fs5.writeFileSync(outPath, text + "\n", "utf8");
+    const missingPart = missing.length ? t("preview.companionBib.missingPart", { missing: missing.slice(0, 5).join(", "), count: missing.length }) : "";
+    const hint = !frontmatter.bibliography ? t("preview.companionBib.frontmatterHint", { relative: file.basename + ".bib" }) : "";
+    new import_obsidian3.Notice(
+      t("preview.companionBib.done", { file: file.basename + ".bib", found: found.length }) + missingPart + hint,
+      2e4
+    );
   }
   async exportCurrentFile(file, options = {}) {
     const t = this.t.bind(this);

@@ -27,6 +27,8 @@ import {
   resolveBibliographyConfig,
   resolvePreviewImages,
   resolveStylePath,
+  extractCitedKeys,
+  extractBibEntries,
   smartTableColumnsDoc,
   stripCellAlignment
 } from "./preview-logic";
@@ -616,7 +618,17 @@ export async function runExportPreview(plugin, file, config, silent = false) {
 
     const cache = plugin.app.metadataCache.getFileCache(file);
     const frontmatter = (cache && cache.frontmatter) || {};
-    const { bibliography, csl: cslConfigured } = resolveBibliographyConfig(frontmatter, vaultRoot);
+    const { bibliography: bibliographyFromConfig, csl: cslConfigured } = resolveBibliographyConfig(frontmatter, vaultRoot);
+    // 随稿文献库：笔记没配 bibliography 时，自动找同目录的 "<笔记名>.bib"
+    //（作者机器上一键生成、随库同步，其他人无需 Zotero）。
+    let bibliography = bibliographyFromConfig;
+    if (!bibliography) {
+      try {
+        const companion = path.join(vaultRoot, file.path, "..", file.basename + ".bib");
+        const companionPath = path.normalize(companion);
+        if (fs.existsSync(companionPath)) bibliography = companionPath;
+      } catch { /* 路径异常时按未配置处理 */ }
+    }
     if (!bibliography) {
       new Notice(t("preview.bibMissing"));
     }

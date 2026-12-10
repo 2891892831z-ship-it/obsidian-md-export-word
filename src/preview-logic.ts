@@ -597,3 +597,45 @@ export function pandocStyleFallback(stylePath) {
     return "";
   }
 }
+
+// 从 Markdown 源提取被引用的 citekey（[@a; @b] 与行内 @a 两种形态）。
+// @fig:/@tbl:/@eq: 是图表交叉引用不是文献，剔除。
+export function extractCitedKeys(source) {
+  const keys = new Set();
+  const re = /(^|[^\w@.-])@((?:fig|tbl|eq):)?([A-Za-z0-9][A-Za-z0-9_:.#$%&+?<>/-]*)/g;
+  let m;
+  while ((m = re.exec(String(source || "")))) {
+    if (m[2]) continue; // 图表/公式引用
+    if (m[3]) keys.add(m[3]);
+  }
+  return [...keys];
+}
+
+// 从 .bib 文本里挑出 citedKeys 命中的条目（整段原样保留），用于生成
+// 随稿精简文献库。返回 { text, found, missing }：text 为可写入的 bib 片段，
+// found 为命中的 key，missing 为库里没找到的 key。
+export function extractBibEntries(bibText, citedKeys) {
+  const text = String(bibText || "");
+  const wanted = (Array.isArray(citedKeys) ? citedKeys : []).map((k) => String(k));
+  const wantedLower = new Set(wanted.map((k) => k.toLowerCase()));
+  const headRe = /@([A-Za-z]+)\s*\{\s*([^,\s]+)\s*,/g;
+  const heads = [];
+  let m;
+  while ((m = headRe.exec(text))) {
+    heads.push({ type: m[1].toLowerCase(), key: m[2], start: m.index });
+  }
+  const parts = [];
+  const foundLower = new Set();
+  const found = [];
+  for (let i = 0; i < heads.length; i++) {
+    const head = heads[i];
+    if (["comment", "string", "preamble"].includes(head.type)) continue;
+    if (!wantedLower.has(head.key.toLowerCase())) continue;
+    const end = i + 1 < heads.length ? heads[i + 1].start : text.length;
+    parts.push(text.slice(head.start, end).trim());
+    foundLower.add(head.key.toLowerCase());
+    found.push(head.key);
+  }
+  const missing = wanted.filter((k) => !foundLower.has(k.toLowerCase()));
+  return { text: parts.join("\n\n"), found, missing };
+}

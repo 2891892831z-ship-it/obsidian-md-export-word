@@ -35,6 +35,7 @@ import {
 import { obsidianBufferedRequest } from "./obsidian-buffered-request";
 import { discoverZoteroStyles } from "./zotero-styles";
 import { ExportPreviewView, PREVIEW_VIEW_TYPE, runExportPreview } from "./preview";
+import { extractBibEntries, extractCitedKeys, resolveBibliographyConfig } from "./preview-logic";
 
 declare const __GITHUB_REPOSITORY__: string;
 
@@ -49,6 +50,7 @@ const LOCALIZED_COMMAND_IDS = Object.freeze([
   "export-current-markdown-to-word",
   "export-current-markdown-to-word-with-figure-reflow",
   "export-preview",
+  "export-companion-bibliography",
   "reapply-blue-zotero-citations",
   "install-or-repair-runtime",
   "check-runtime"
@@ -2279,6 +2281,23 @@ export default class MdExportWordPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "export-companion-bibliography",
+      name: t("command.companionBibliography"),
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        const canRun = Boolean(
+          file &&
+          typeof file.extension === "string" &&
+          file.extension.toLowerCase() === "md"
+        );
+        if (canRun && !checking) {
+          void this.generateCompanionBibliography(file);
+        }
+        return canRun;
+      }
+    });
+
+    this.addCommand({
       id: "reapply-blue-zotero-citations",
       name: t("command.reapplyBlueCitations"),
       checkCallback: (checking) => {
@@ -3257,6 +3276,71 @@ export default class MdExportWordPlugin extends Plugin {
     });
 
     new Notice(t("recolor.running", { file: path.basename(outputPath) }), 8000);
+  }
+
+  // 随稿文献库：把当前笔记引用到的条目从源文献库抽成 <笔记名>.bib，放在
+  // 笔记旁边。库同步到哪台机器，预览就能在那台机器渲染引用——不要求
+  // 使用者装有作者的 Zotero。
+  async generateCompanionBibliography(file) {
+    const t = this.t.bind(this);
+    const adapter = this.app.vault.adapter;
+    if (typeof adapter.getBasePath !== "function") {
+      new Notice(t("export.noLocalFs"));
+      return;
+    }
+    const vaultRoot = adapter.getBasePath();
+    const markdownPath = path.join(vaultRoot, file.path);
+    let source = "";
+    try {
+      source = await this.app.vault.cachedRead(file);
+    } catch (error) {
+      new Notice(t("export.readMarkdownFailed", { message: errorMessage(error) }));
+      return;
+    }
+    const keys = extractCitedKeys(source);
+    if (!keys.length) {
+      new Notice(t("preview.companionBib.none"));
+      return;
+    }
+    const cache = this.app.metadataCache.getFileCache(file);
+    const frontmatter = (cache && cache.frontmatter) || {};
+    const { bibliography } = resolveBibliographyConfig(frontmatter, vaultRoot);
+    let sourceBib = bibliography;
+    if (!sourceBib) {
+      try {
+        const companion = path.normalize(path.join(vaultRoot, file.path, "..", file.basename + ".bib"));
+        if (fs.existsSync(companion)) sourceBib = companion;
+      } catch { /* 同上，按未配置处理 */ }
+    }
+    if (!sourceBib) {
+      new Notice(t("preview.companionBib.noSource"), 12000);
+      return;
+    }
+    let bibText = "";
+    try {
+      bibText = fs.readFileSync(sourceBib, "utf8");
+    } catch (error) {
+      new Notice(t("preview.companionBib.readFailed", { message: errorMessage(error) }), 12000);
+      return;
+    }
+    const { text, found, missing } = extractBibEntries(bibText, keys);
+    if (!found.length) {
+      new Notice(t("preview.companionBib.noMatch", { source: sourceBib }), 12000);
+      return;
+    }
+    const outPath = path.join(path.dirname(markdownPath), file.basename + ".bib");
+    fs.writeFileSync(outPath, text + "\n", "utf8");
+    const missingPart = missing.length
+      ? t("preview.companionBib.missingPart", { missing: missing.slice(0, 5).join(", "), count: missing.length })
+      : "";
+    const hint = !frontmatter.bibliography
+      ? t("preview.companionBib.frontmatterHint", { relative: file.basename + ".bib" })
+      : "";
+    new Notice(
+      t("preview.companionBib.done", { file: file.basename + ".bib", found: found.length }) +
+        missingPart + hint,
+      20000
+    );
   }
 
   async exportCurrentFile(file, options = {}) {
