@@ -281,13 +281,19 @@ function countLabelNumbers(text) {
 
 // 方括号图表引用改为占位符；文献引用 [@key]/@key 保留给 citeproc。
 function replaceCrossReferences(text, targets) {
-  text = text.replace(CROSSREF_PATTERN, (_match, minus, id) => {
-    targets.push({ id, refOnly: minus === "-" });
+  // kind 与 id 分开捕获：编号表以无前缀 id 为 key。
+  text = text.replace(/\[(-?)@(fig|tbl|eq):([A-Za-z0-9:_-]+)((?:[ \t][^\]\r\n]*)?)\]/g, (_match, minus, kind, id) => {
+    targets.push({ kind, id, refOnly: minus === "-" });
     return "MEXWRREF" + (targets.length - 1) + "END";
   });
   // 裸形式（如全角括号内的 @tbl:5-2）：先处理完方括号形式再扫剩余裸引用。
-  text = text.replace(/(?<![-\[\w])@((?:fig|tbl|eq):[A-Za-z0-9:_-]+)/g, (_match, id) => {
-    targets.push({ id, refOnly: false });
+  text = text.replace(/(?<![-\[\w])@(fig|tbl|eq):([A-Za-z0-9:_-]+)/g, (_match, kind, id) => {
+    targets.push({ kind, id, refOnly: false });
+    return "MEXWRREF" + (targets.length - 1) + "END";
+  });
+  // 公式标签行（$$ 块后的独立 {#eq:id}）同样占位符化，后处理注入编号。
+  text = text.replace(/^[ \t]*\{#eq:([A-Za-z0-9:_-]+)\}[ \t]*$/gm, (_match, id) => {
+    targets.push({ kind: "eq", id, refOnly: false });
     return "MEXWRREF" + (targets.length - 1) + "END";
   });
   return text;
@@ -530,13 +536,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   const source = await plugin.app.vault.read(file);
   const numbers = countLabelNumbers(source);
   const targets = [];
-  let text = replaceCrossReferences(source, targets);
-  // 公式标签行（$$ 块后的独立 {#eq:id}）在无 crossref 的管线里会以原文
-  // 漏出，同样替换为占位符，由后处理注入编号。
-  text = text.replace(/^[ \t]*\{#eq:([A-Za-z0-9:_-]+)\}[ \t]*$/gm, (_match, id) => {
-    targets.push({ id, refOnly: false, eqLabel: true });
-    return "MEXWRREF" + (targets.length - 1) + "END";
-  });
+  const text = replaceCrossReferences(source, targets);
 
   const workDir = path.join(os.tmpdir(), "md-export-word-preview");
   fs.mkdirSync(workDir, { recursive: true });
@@ -583,7 +583,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   bodyHtml = bodyHtml.replace(PLACEHOLDER_PATTERN, (_match, index) => {
     const target = targets[Number(index)];
     if (!target) return "";
-    const kind = target.id.slice(0, 3);
+    const kind = target.kind;
     const label = kind === "fig" ? titles.fig : kind === "tbl" ? titles.tbl : titles.eq;
     const map = numbers[kind];
     const number = map ? map.get(target.id) : null;

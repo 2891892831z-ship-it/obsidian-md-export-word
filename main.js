@@ -2158,7 +2158,6 @@ var os2 = __toESM(require("node:os"), 1);
 var path3 = __toESM(require("node:path"), 1);
 var PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
 var PLACEHOLDER_PATTERN = /MEXWRREF(\d+)END/g;
-var CROSSREF_PATTERN = /\[(-?)@((?:fig|tbl|eq):[A-Za-z0-9:_-]+)((?:[ \t][^\]\r\n]*)?)\]/g;
 var IMAGE_MIME = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -2396,12 +2395,16 @@ function countLabelNumbers(text) {
   return maps;
 }
 function replaceCrossReferences(text, targets) {
-  text = text.replace(CROSSREF_PATTERN, (_match, minus, id) => {
-    targets.push({ id, refOnly: minus === "-" });
+  text = text.replace(/\[(-?)@(fig|tbl|eq):([A-Za-z0-9:_-]+)((?:[ \t][^\]\r\n]*)?)\]/g, (_match, minus, kind, id) => {
+    targets.push({ kind, id, refOnly: minus === "-" });
     return "MEXWRREF" + (targets.length - 1) + "END";
   });
-  text = text.replace(/(?<![-\[\w])@((?:fig|tbl|eq):[A-Za-z0-9:_-]+)/g, (_match, id) => {
-    targets.push({ id, refOnly: false });
+  text = text.replace(/(?<![-\[\w])@(fig|tbl|eq):([A-Za-z0-9:_-]+)/g, (_match, kind, id) => {
+    targets.push({ kind, id, refOnly: false });
+    return "MEXWRREF" + (targets.length - 1) + "END";
+  });
+  text = text.replace(/^[ \t]*\{#eq:([A-Za-z0-9:_-]+)\}[ \t]*$/gm, (_match, id) => {
+    targets.push({ kind: "eq", id, refOnly: false });
     return "MEXWRREF" + (targets.length - 1) + "END";
   });
   return text;
@@ -2638,11 +2641,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
   const source = await plugin.app.vault.read(file);
   const numbers = countLabelNumbers(source);
   const targets = [];
-  let text = replaceCrossReferences(source, targets);
-  text = text.replace(/^[ \t]*\{#eq:([A-Za-z0-9:_-]+)\}[ \t]*$/gm, (_match, id) => {
-    targets.push({ id, refOnly: false, eqLabel: true });
-    return "MEXWRREF" + (targets.length - 1) + "END";
-  });
+  const text = replaceCrossReferences(source, targets);
   const workDir = path3.join(os2.tmpdir(), "md-export-word-preview");
   fs3.mkdirSync(workDir, { recursive: true });
   const stamp = String(Date.now());
@@ -2695,7 +2694,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
   bodyHtml = bodyHtml.replace(PLACEHOLDER_PATTERN, (_match, index) => {
     const target = targets[Number(index)];
     if (!target) return "";
-    const kind = target.id.slice(0, 3);
+    const kind = target.kind;
     const label = kind === "fig" ? titles.fig : kind === "tbl" ? titles.tbl : titles.eq;
     const map = numbers[kind];
     const number = map ? map.get(target.id) : null;
