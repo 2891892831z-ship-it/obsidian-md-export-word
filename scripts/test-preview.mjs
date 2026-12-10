@@ -8,8 +8,6 @@ import { fileURLToPath } from "node:url";
 import { parseHTML } from "linkedom";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-
-// 编译测试出口（obsidian 用 stub）
 const esbuild = (await import("esbuild")).default;
 await esbuild.build({
   entryPoints: [path.join(root, "src", "preview-test-exports.ts")],
@@ -68,11 +66,13 @@ const sample = [
   '<p>储层气样的成分、氦同位素与配对比值（@tbl:5-2）。</p>',
   '<p>单元名称列不应该竖排 LS35-7-1d</p>'
 ].join("\n");
-const numbers = { fig: new Map([["3-2-e", 1]]), tbl: new Map([["3-1", 1], ["5-2", 2]]), eq: new Map() };
 // 手工编号（与论文口径一致）：fig 顺序 3-2-e=1…；tbl 3-1=1、5-2=2
-numbers.fig.set("3-2-e", 1);
-numbers.tbl.set("3-1", 1);
-numbers.tbl.set("5-2", 2);
+const numbers = {
+  fig: new Map([["3-2-e", 1]]),
+  tbl: new Map([["3-1", 1], ["5-2", 2]]),
+  eq: new Map()
+};
+const titles = { fig: "图", tbl: "表", eq: "式" };
 
 const { document } = parseHTML(
   "<!DOCTYPE html><html><head></head><body>" + sample + "</body></html>"
@@ -84,7 +84,7 @@ let html = document.body.innerHTML;
 check("① 换行 img 标签可被内联正则命中（图片裂图回归）", () => {
   const pattern = /(<img\b[^>]*?src=")([^"]+)(")/gi;
   const hits = [...html.matchAll(pattern)];
-  assert.ok(hits.length >= 2, "应匹配 <img\\r\\nsrc= 与 <img src= 两种形态");
+  assert.ok(hits.length >= 2, "应匹配 <img 换行 src= 与 <img src= 两种形态，实际命中 " + hits.length);
 });
 
 check("② 表注按小字号渲染（表注字号回归）", () => {
@@ -117,7 +117,6 @@ check("⑤ kind/id 分离（编号空白回归）", () => {
   lib.replaceCrossReferences("计算（@eq:fault-throw）：", targets);
   assert.equal(targets[0].kind, "eq");
   assert.equal(targets[0].id, "fault-throw");
-  // 编号表以无前缀 id 为 key
   const numbers = lib.countLabelNumbers("$$\nD = Z_d - Z_u\n$$\n{#eq:fault-throw}\n");
   assert.equal(numbers.eq.get("fault-throw"), 1);
 });
@@ -129,8 +128,8 @@ check("⑥ EN 表题合并后 caption 结构完整（表题散落回归）", () 
   const withEn = lib.applyTableCaptions(collected.html, { tbl: new Map([["t1", 1]]) }, { tbl: "表" }, collected.captions);
   const open = (withEn.match(/<caption\b/g) || []).length;
   const close = (withEn.match(/<\/caption>/g) || []).length;
-  assert.equal(open, 1, "caption 开标签应恰为 1");
-  assert.equal(close, 1, "caption 闭标签应恰为 1");
+  assert.equal(open, 1, "caption 开标签应恰为 1，实际 " + open);
+  assert.equal(close, 1, "caption 闭标签应恰为 1，实际 " + close);
   assert.ok(withEn.includes("Table 1 Factors"), "EN 应在 caption 内");
   assert.ok(!/<caption[^>]*>[^<]*<caption/.test(withEn), "不应出现嵌套 caption");
 });
@@ -152,7 +151,7 @@ check("⑧ 跳转高亮样式必须在预览 CSS 内（高亮失效回归）", (
 
 check("⑨ 智能列宽（表 16/9 竖排回归）", () => {
   const { document } = parseHTML(
-    "<body><table><tr><th>区带名称</th><th>主要赋分依据</th></tr>" +
+    "<!DOCTYPE html><html><head></head><body><table><tr><th>区带名称</th><th>主要赋分依据</th></tr>" +
     "<tr><td>丽水 A 洼东北部</td><td>主干断裂切入基底型火成岩响应；断裂外倾三段式；泥岩盖层品质好；断裂侧向接触泥岩盖层</td></tr>" +
     "<tr><td>椒江 A 洼中部</td><td>切入基底的裂谷期主干断裂发育</td></tr></table></body>"
   );

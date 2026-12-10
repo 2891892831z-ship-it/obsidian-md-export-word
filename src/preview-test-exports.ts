@@ -11,7 +11,8 @@ export {
   applyTableNoteStyle,
   collectEnTableCaptions,
   countLabelNumbers,
+  keyIndexAtOffset,
   replaceCrossReferences,
   stripCellAlignment
-} from "./preview-logic";
+} from "./preview";
 export { fixCitationLanguageDoc, fixResidualCrossrefsDoc, smartTableColumnsDoc } from "./preview";

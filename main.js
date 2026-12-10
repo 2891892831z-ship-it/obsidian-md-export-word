@@ -2779,6 +2779,17 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     if (banner) doc.body.insertBefore(banner, doc.body.firstChild);
   }
 };
+function keyIndexAtOffset(text, offset, keys) {
+  if (offset < 0) return 0;
+  let count = 0;
+  const sepRe = /;\s*/g;
+  let m;
+  while (m = sepRe.exec(text)) {
+    if (offset < m.index) break;
+    count++;
+  }
+  return Math.min(count, keys.length - 1);
+}
 function keyAtClickSegment(cite, event, doc, keys) {
   try {
     if (!doc.caretRangeFromPoint) return keys[0];
@@ -2800,15 +2811,8 @@ function keyAtClickSegment(cite, event, doc, keys) {
       }
     }
     if (offset < 0) return keys[0];
-    let pos = 0;
-    const parts = text.split(/;\s*/);
-    for (let i = 0; i < parts.length; i++) {
-      if (offset >= pos && offset <= pos + parts[i].length) {
-        return keys[Math.min(i, keys.length - 1)] || keys[0];
-      }
-      pos += parts[i].length + 1;
-    }
-    return keys[0];
+    const index = keyIndexAtOffset(text, offset, keys);
+    return keys[index] || keys[0];
   } catch {
     return keys[0];
   }

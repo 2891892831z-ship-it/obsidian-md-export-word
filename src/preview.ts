@@ -27,6 +27,21 @@ import {
   stripCellAlignment
 } from "./preview-logic";
 
+// 测试专用：字符串层处理函数的 re-export（scripts/test-preview.mjs 使用）。
+export {
+  PLACEHOLDER_PATTERN,
+  applyCitationLanguageFix,
+  applyEqRowLayout,
+  applyFigureCaptionNumbers,
+  applyTableCaptions,
+  applyTableNoteStyle,
+  buildPreviewCss,
+  collectEnTableCaptions,
+  countLabelNumbers,
+  replaceCrossReferences,
+  stripCellAlignment
+} from "./preview-logic";
+
 export const PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
 const REFRESH_DEBOUNCE_MS = 1500;
 
@@ -396,7 +411,20 @@ export class ExportPreviewView extends ItemView {
   }
 }
 
-// 定位点击落在引用簇内的第几条（按点击处字符偏移与分号分段）。
+// 定位点击落在引用簇内的第几条：按点击处字符偏移与分隔符的实际位置判定。
+// 纯函数（offset 可测）。
+export function keyIndexAtOffset(text, offset, keys) {
+  if (offset < 0) return 0;
+  let count = 0;
+  const sepRe = /;\s*/g;
+  let m;
+  while ((m = sepRe.exec(text))) {
+    if (offset < m.index) break;
+    count++;
+  }
+  return Math.min(count, keys.length - 1);
+}
+
 function keyAtClickSegment(cite, event, doc, keys) {
   try {
     if (!doc.caretRangeFromPoint) return keys[0];
@@ -414,15 +442,8 @@ function keyAtClickSegment(cite, event, doc, keys) {
       }
     }
     if (offset < 0) return keys[0];
-    let pos = 0;
-    const parts = text.split(/;\s*/);
-    for (let i = 0; i < parts.length; i++) {
-      if (offset >= pos && offset <= pos + parts[i].length) {
-        return keys[Math.min(i, keys.length - 1)] || keys[0];
-      }
-      pos += parts[i].length + 1; // 分号 + 空格
-    }
-    return keys[0];
+    const index = keyIndexAtOffset(text, offset, keys);
+    return keys[index] || keys[0];
   } catch {
     return keys[0];
   }
