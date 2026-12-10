@@ -2178,6 +2178,82 @@ function ptToPx(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.round(n * (4 / 3) * 10) / 10 + "px" : "";
 }
+function fixResidualCrossrefsDoc(doc, labelNumbers, labelTitles) {
+  const maps = labelNumbers;
+  const titles = labelTitles || { fig: "\u56FE", tbl: "\u8868", eq: "\u5F0F" };
+  if (!maps) return;
+  const labels = { fig: titles.fig, tbl: titles.tbl, eq: titles.eq };
+  const walker = doc.createTreeWalker(doc.body, 4);
+  const nodes = [];
+  let node;
+  while (node = walker.nextNode()) {
+    if (/@(fig|tbl|eq):[A-Za-z0-9:_-]+/.test(node.textContent || "")) nodes.push(node);
+  }
+  for (node of nodes) {
+    node.textContent = (node.textContent || "").replace(
+      /\[?-\[?@(fig|tbl|eq):([A-Za-z0-9:_-]+)\]?/g,
+      (match, kind, id) => {
+        const map = maps[kind];
+        const number = map ? map.get(id) : null;
+        if (number == null) return match;
+        const label = labels[kind] || "";
+        return kind === "eq" && /[-[]@(fig|tbl|eq)/.test(match) ? number : label + " " + number;
+      }
+    );
+  }
+}
+function fixCitationLanguageDoc(doc) {
+  for (const span of Array.from(doc.querySelectorAll("span.citation"))) {
+    const text = span.textContent || "";
+    if (!text.includes("\u7B49")) continue;
+    let out = "";
+    for (const segment of text.split(/(;(?:\s*)?)/)) {
+      if (!segment || /^;/.test(segment)) {
+        out += segment;
+        continue;
+      }
+      out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
+    }
+    if (out !== text) span.textContent = out;
+  }
+  for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
+    const text = entry.textContent || "";
+    if (!text.includes("\u7B49") || isChineseEntry(text)) continue;
+    const walker = doc.createTreeWalker(entry, 4);
+    const nodes = [];
+    let node;
+    while (node = walker.nextNode()) {
+      if (node.textContent && node.textContent.includes("\u7B49")) nodes.push(node);
+    }
+    for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
+  }
+}
+function smartTableColumnsDoc(doc) {
+  for (const table of Array.from(doc.querySelectorAll("table"))) {
+    if (table.dataset.colSized === "1") continue;
+    table.dataset.colSized = "1";
+    const firstRow = table.rows && table.rows[0];
+    if (!firstRow || !firstRow.cells.length) continue;
+    const colCount = firstRow.cells.length;
+    const weights = new Array(colCount).fill(4);
+    for (const row of Array.from(table.rows)) {
+      const cells = row.cells;
+      for (let c = 0; c < Math.min(cells.length, colCount); c++) {
+        const len = String(cells[c].textContent || "").trim().length || 1;
+        weights[c] = Math.max(weights[c], Math.min(len, 60));
+      }
+    }
+    const totalWeight = weights.reduce((a, b) => a + b, 0);
+    if (!totalWeight) continue;
+    const colgroup = doc.createElement("colgroup");
+    for (let c = 0; c < colCount; c++) {
+      const col = doc.createElement("col");
+      col.style.width = (weights[c] / totalWeight * 100).toFixed(2) + "%";
+      colgroup.appendChild(col);
+    }
+    table.insertBefore(colgroup, table.firstElementChild);
+  }
+}
 var ExportPreviewView = class extends import_obsidian2.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
@@ -2271,28 +2347,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   // 深度兜底：预览文档里残留的 @fig:/@tbl:/@eq: 引用文本直接替换为编号
   //（正常管线已在 Pandoc 前占位符化，这里只在异常路径下兜住）。
   fixResidualCrossrefs(doc) {
-    const maps = this.labelNumbers;
-    const titles = this.labelTitles || { fig: "\u56FE", tbl: "\u8868", eq: "\u5F0F" };
-    if (!maps) return;
-    const labels = { fig: titles.fig, tbl: titles.tbl, eq: titles.eq };
-    const walker = doc.createTreeWalker(doc.body, 4);
-    const nodes = [];
-    let node;
-    while (node = walker.nextNode()) {
-      if (/@(fig|tbl|eq):[A-Za-z0-9:_-]+/.test(node.textContent || "")) nodes.push(node);
-    }
-    for (node of nodes) {
-      node.textContent = (node.textContent || "").replace(
-        /\[?-\[?@(fig|tbl|eq):([A-Za-z0-9:_-]+)\]?/g,
-        (match, kind, id) => {
-          const map = maps[kind];
-          const number = map ? map.get(id) : null;
-          if (number == null) return match;
-          const label = labels[kind] || "";
-          return kind === "eq" && /[-[]@(fig|tbl|eq)/.test(match) ? number : label + " " + number;
-        }
-      );
-    }
+    fixResidualCrossrefsDoc(doc, this.labelNumbers, this.labelTitles);
   }
   refresh() {
     if (!this.sourceFile) return;
@@ -2310,30 +2365,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
   // 按条目汉字占比（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.。
   fixCitationLanguage(doc) {
-    for (const span of Array.from(doc.querySelectorAll("span.citation"))) {
-      const text = span.textContent || "";
-      if (!text.includes("\u7B49")) continue;
-      let out = "";
-      for (const segment of text.split(/(;(?:\s*)?)/)) {
-        if (!segment || /^;/.test(segment)) {
-          out += segment;
-          continue;
-        }
-        out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
-      }
-      if (out !== text) span.textContent = out;
-    }
-    for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
-      const text = entry.textContent || "";
-      if (!text.includes("\u7B49") || isChineseEntry(text)) continue;
-      const walker = doc.createTreeWalker(entry, 4);
-      const nodes = [];
-      let node;
-      while (node = walker.nextNode()) {
-        if (node.textContent && node.textContent.includes("\u7B49")) nodes.push(node);
-      }
-      for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
-    }
+    fixCitationLanguageDoc(doc);
   }
   // 预览内点击跳转：图表/公式引用 span → 图表位置；文献引用 → 文献表条目。
   handlePreviewClick(event, doc) {
@@ -2400,30 +2432,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   // 智能列宽：按各列内容长度（最长单元格字符数）分配表格宽度，
   // 避免长文本列挤占宽度、短列（编号/名称）被压成一字一行。
   smartTableColumns(doc) {
-    for (const table of Array.from(doc.querySelectorAll("table"))) {
-      if (table.dataset.colSized === "1") continue;
-      table.dataset.colSized = "1";
-      const firstRow = table.rows && table.rows[0];
-      if (!firstRow || !firstRow.cells.length) continue;
-      const colCount = firstRow.cells.length;
-      const weights = new Array(colCount).fill(4);
-      for (const row of Array.from(table.rows)) {
-        const cells = row.cells;
-        for (let c = 0; c < Math.min(cells.length, colCount); c++) {
-          const len = String(cells[c].textContent || "").trim().length || 1;
-          weights[c] = Math.max(weights[c], Math.min(len, 60));
-        }
-      }
-      const totalWeight = weights.reduce((a, b) => a + b, 0);
-      if (!totalWeight) continue;
-      const colgroup = doc.createElement("colgroup");
-      for (let c = 0; c < colCount; c++) {
-        const col = doc.createElement("col");
-        col.style.width = (weights[c] / totalWeight * 100).toFixed(2) + "%";
-        colgroup.appendChild(col);
-      }
-      table.insertBefore(colgroup, table.firstElementChild);
-    }
+    smartTableColumnsDoc(doc);
   }
   scrollToElement(el) {
     el.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -2882,7 +2891,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
   );
   const tblEntries = [...numbers.tbl.entries()];
   let captionIndex = 0;
-  bodyHtml = bodyHtml.replace(/<caption>/g, () => {
+  bodyHtml = bodyHtml.replace(/<caption>[\s\S]*?<\/caption>/g, () => {
     const entry = tblEntries[captionIndex];
     captionIndex++;
     if (!entry) return "<caption></caption>";
