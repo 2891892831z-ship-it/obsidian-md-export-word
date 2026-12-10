@@ -14,8 +14,18 @@ export const zhCN = {
   "command.exportReflowFigures":
     "导出当前 Markdown 到 Word（自动回填图片分页空白）",
   "command.reapplyBlueCitations": "恢复导出 Word 中的蓝色 Zotero 引文",
+  "command.exportPreview": "预览导出效果（不生成 Word）",
   "command.installRuntime": "安装或修复 Word 导出运行时",
   "command.checkRuntime": "检查 Word 导出运行时",
+  "preview.view.title": "导出预览",
+  "preview.banner":
+    "<b>演练预览</b>：按导出管线近似渲染（引用由本地文献库渲染、无分页）。确认效果后再执行导出。",
+  "preview.working": "正在生成演练预览…",
+  "preview.needMarkdown": "请先打开一个 Markdown 笔记再预览。",
+  "preview.pandocMissing": "未找到 Pandoc：请先安装或修复 Word 导出运行时。",
+  "preview.vaultPathMissing": "无法确定库路径，预览中止。",
+  "preview.pandocFailed": "预览失败：{message}",
+  "preview.viewMissing": "预览面板未就绪，请重试。",
   "settings.title": "MD Export Word",
   "settings.language.name": "界面语言 / Interface language",
   "settings.language.desc": "切换插件界面、命令和进度提示的语言。",
@@ -50,6 +60,10 @@ export const zhCN = {
   "exportMode.compatible.desc":
     "用于外来 Markdown：缺失 citekey 保留为红字黄底占位符，并写入日志。",
   "exportMode.compatible.action": "使用兼容模式",
+  "exportMode.preview.name": "先看看导出效果",
+  "exportMode.preview.desc":
+    "不生成 Word 文件：用同一条 Pandoc 转换管线渲染当前笔记到右侧面板，文献引用按本地文献库近似渲染，无分页。",
+  "exportMode.preview.action": "预览（不导出）",
   "wordSelect.title": "恢复 Word 中的蓝色 Zotero 引文",
   "wordSelect.desc":
     "请先在 Word 中完成 Zotero Refresh 并保存文档，最好关闭该文档。程序会生成新副本，不覆盖源 Word；正文引文设为蓝色，文末参考文献保持黑色。",
@@ -122,6 +136,7 @@ export const zhCN = {
   "format.saveName.required":
     "请先填写格式方案名称，例如“毕业论文”或期刊名称。",
   "format.action.useDefault": "使用默认模板",
+  "format.action.preview": "预览当前格式（不导出）",
   "format.action.saveAndExport": "保存方案并导出",
   "format.action.export": "按当前设置导出",
   "format.summary":

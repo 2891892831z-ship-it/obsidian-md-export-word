@@ -18,8 +18,18 @@ export const en: Record<TranslationKey, string> = {
     "Export current Markdown to Word (auto-fill figure page gaps)",
   "command.reapplyBlueCitations":
     "Reapply blue Zotero citations to exported Word",
+  "command.exportPreview": "Preview export result (no Word file)",
   "command.installRuntime": "Install or repair Word export runtime",
   "command.checkRuntime": "Check Word export runtime",
+  "preview.view.title": "Export preview",
+  "preview.banner":
+    "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library, no pagination). Run the export when the result looks right.",
+  "preview.working": "Building the dry-run preview…",
+  "preview.needMarkdown": "Open a Markdown note first, then preview.",
+  "preview.pandocMissing": "Pandoc not found: install or repair the Word export runtime first.",
+  "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
+  "preview.pandocFailed": "Preview failed: {message}",
+  "preview.viewMissing": "Preview pane not ready; please retry.",
   "settings.title": "MD Export Word",
   "settings.language.name": "Interface language / 界面语言",
   "settings.language.desc":
@@ -55,6 +65,10 @@ export const en: Record<TranslationKey, string> = {
   "exportMode.compatible.desc":
     "For imported Markdown: keep missing citekeys as red, yellow-highlighted placeholders and write them to the log.",
   "exportMode.compatible.action": "Use compatible mode",
+  "exportMode.preview.name": "See the export result first",
+  "exportMode.preview.desc":
+    "No Word file is produced: the current note runs through the same Pandoc pipeline into the side panel. Citations are rendered from the local library; pagination is not shown.",
+  "exportMode.preview.action": "Preview (no export)",
   "wordSelect.title": "Restore blue Zotero citations in Word",
   "wordSelect.desc":
     "Refresh Zotero fields in Word and save the document first, preferably with the document closed. A new copy will be created without overwriting the source. In-text citations become blue while the bibliography remains black.",
@@ -134,6 +148,7 @@ export const en: Record<TranslationKey, string> = {
   "format.saveName.required":
     "Enter a preset name, such as a thesis or journal name.",
   "format.action.useDefault": "Use default template",
+  "format.action.preview": "Preview current format (no export)",
   "format.action.saveAndExport": "Save preset and export",
   "format.action.export": "Export with current settings",
   "format.summary":

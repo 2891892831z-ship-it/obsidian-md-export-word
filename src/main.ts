@@ -34,10 +34,11 @@ import {
 } from "./i18n";
 import { obsidianBufferedRequest } from "./obsidian-buffered-request";
 import { discoverZoteroStyles } from "./zotero-styles";
+import { ExportPreviewView, PREVIEW_VIEW_TYPE, runExportPreview } from "./preview";
 
 declare const __GITHUB_REPOSITORY__: string;
 
-const PLUGIN_VERSION = "1.6.9";
+const PLUGIN_VERSION = "1.7.0";
 const RUNTIME_MANIFEST = "runtime-manifest.json";
 const PROGRESS_PREFIX = "@@MD_EXPORT_PROGRESS@@";
 const RUNTIME_DOWNLOAD_MAX_ATTEMPTS = 3;
@@ -47,6 +48,7 @@ const RUNTIME_INSTALL_REGISTRY_KEY = Symbol.for(
 const LOCALIZED_COMMAND_IDS = Object.freeze([
   "export-current-markdown-to-word",
   "export-current-markdown-to-word-with-figure-reflow",
+  "export-preview",
   "reapply-blue-zotero-citations",
   "install-or-repair-runtime",
   "check-runtime"
@@ -515,6 +517,27 @@ class ExportModeModal extends Modal {
         button
           .setButtonText(t("exportMode.compatible.action"))
           .onClick(() => this.choose("compatible"))
+      );
+
+    new Setting(contentEl)
+      .setName(t("exportMode.preview.name"))
+      .setDesc(t("exportMode.preview.desc"))
+      .addButton((button) =>
+        button
+          .setButtonText(t("exportMode.preview.action"))
+          .onClick(() => {
+            const file = this.plugin.app.workspace.getActiveFile();
+            this.resolved = true;
+            this.close();
+            this.resolve(null);
+            if (!file || file.extension?.toLowerCase() !== "md") {
+              new Notice(t("preview.needMarkdown"));
+              return;
+            }
+            void runExportPreview(this.plugin, file, null).catch((error) => {
+              new Notice(error?.message || String(error));
+            });
+          })
       );
 
     new Setting(contentEl).addButton((button) =>
@@ -1076,6 +1099,21 @@ class FormatSettingsModal extends Modal {
         button
           .setButtonText(t("format.action.useDefault"))
           .onClick(() => this.finish({ useDefault: true }))
+      )
+      .addButton((button) =>
+        button
+          .setButtonText(t("format.action.preview"))
+          .onClick(() => {
+            const file = this.plugin.app.workspace.getActiveFile();
+            if (!file || file.extension?.toLowerCase() !== "md") {
+              new Notice(t("preview.needMarkdown"));
+              return;
+            }
+            this.close();
+            void runExportPreview(this.plugin, file, this.config).catch((error) => {
+              new Notice(error?.message || String(error));
+            });
+          })
       )
       .addButton((button) =>
         button
@@ -2085,6 +2123,7 @@ export default class MdExportWordPlugin extends Plugin {
     this.activeRuntimeDownloadModal = null;
     this.settingTab = new MdExportWordSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
+    this.registerView(PREVIEW_VIEW_TYPE, (leaf) => new ExportPreviewView(leaf, this));
     this.registerLocalizedCommands();
   }
 
@@ -2184,6 +2223,25 @@ export default class MdExportWordPlugin extends Plugin {
         }
 
         return canExport;
+      }
+    });
+
+    this.addCommand({
+      id: "export-preview",
+      name: t("command.exportPreview"),
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        const canPreview = Boolean(
+          file &&
+          typeof file.extension === "string" &&
+          file.extension.toLowerCase() === "md"
+        );
+        if (canPreview && !checking) {
+          void runExportPreview(this, file, null).catch((error) => {
+            new Notice(error?.message || String(error));
+          });
+        }
+        return canPreview;
       }
     });
 

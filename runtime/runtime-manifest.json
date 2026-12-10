@@ -1,6 +1,6 @@
 {
   "name": "MD Export Word Runtime",
-  "version": "1.6.9",
+  "version": "1.7.0",
   "platform": "multi",
   "python": ">=3.10",
   "components": {
