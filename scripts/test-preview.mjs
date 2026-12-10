@@ -2,10 +2,8 @@
 // DOM 层用 linkedom（Obsidian 的 CSP/沙箱与布局引擎无法在 CI 复现，
 // 但结构转换、文本替换与决策逻辑都可以在标准 DOM 上断言）。
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseHTML } from "linkedom";
 
@@ -44,17 +42,6 @@ ModuleClass._load = function (request, ...rest) {
 const lib = require(path.join(root, "test-artifacts", "preview-exports.cjs"));
 ModuleClass._load = originalLoad;
 
-
-function countLabelNumbersLocal(t) {
-  const maps = { fig: new Map(), tbl: new Map(), eq: new Map() };
-  const lines = t.split(/\r?\n/);
-  for (const line of lines) {
-    const m = /{#(fig|tbl|eq):([A-Za-z0-9:_-]+)/.exec(line);
-    if (m) { const map = maps[m[1]]; if (map && !map.has(m[2])) map.set(m[2], map.size + 1); }
-  }
-  return maps;
-}
-
 let failures = 0;
 function check(name, fn) {
   try {
@@ -81,23 +68,15 @@ const sample = [
   '<p>储层气样的成分、氦同位素与配对比值（@tbl:5-2）。</p>',
   '<p>单元名称列不应该竖排 LS35-7-1d</p>'
 ].join("\n");
-const numbers = countLabelNumbersLocal(sample);
-function countLabelNumbers(t) {
-  const maps = { fig: new Map(), tbl: new Map(), eq: new Map() };
-  const lines = t.split(/\r?\n/);
-  for (const line of lines) {
-    const m = /\{#(fig|tbl|eq):([A-Za-z0-9:_-]+)/.exec(line);
-    if (m) { const map = maps[m[1]]; if (map && !map.has(m[2])) map.set(m[2], map.size + 1); }
-  }
-  return maps;
-}
+const numbers = { fig: new Map([["3-2-e", 1]]), tbl: new Map([["3-1", 1], ["5-2", 2]]), eq: new Map() };
 // 手工编号（与论文口径一致）：fig 顺序 3-2-e=1…；tbl 3-1=1、5-2=2
 numbers.fig.set("3-2-e", 1);
 numbers.tbl.set("3-1", 1);
 numbers.tbl.set("5-2", 2);
-const titles = { fig: "图", tbl: "表", eq: "式" };
 
-const { document } = parseHTML("<body>" + sample + "</body>");
+const { document } = parseHTML(
+  "<!DOCTYPE html><html><head></head><body>" + sample + "</body></html>"
+);
 let html = document.body.innerHTML;
 
 // ── 历史问题回归 ──
@@ -135,7 +114,7 @@ check("④ 裸形式引用（@tbl:5-2）被占位符化（空括号回归）", (
 
 check("⑤ kind/id 分离（编号空白回归）", () => {
   const targets = [];
-  const text = lib.replaceCrossReferences("计算（@eq:fault-throw）：", targets);
+  lib.replaceCrossReferences("计算（@eq:fault-throw）：", targets);
   assert.equal(targets[0].kind, "eq");
   assert.equal(targets[0].id, "fault-throw");
   // 编号表以无前缀 id 为 key
@@ -188,7 +167,7 @@ check("⑨ 智能列宽（表 16/9 竖排回归）", () => {
 
 check("⑩ 预览文档残留引用兜底（sweep）", () => {
   const { document } = parseHTML(
-    '<body><p>形成区别（@fig:basement-granite-response）。</p><figure id="fig:basement-granite-response"></figure></body>'
+    '<!DOCTYPE html><html><head></head><body><p>形成区别（@fig:basement-granite-response）。</p><figure id="fig:basement-granite-response"></figure></body></html>'
   );
   const maps = { fig: new Map([["basement-granite-response", 4]]), tbl: new Map(), eq: new Map() };
   lib.fixResidualCrossrefsDoc(document, maps, { fig: "图", tbl: "表", eq: "式" });
@@ -199,7 +178,7 @@ check("⑪ DOM 层 et al. 修正（英文条目回归）", () => {
   const { document } = parseHTML(
     '<body><p><span class="citation">（Marfurt K 等, 1998; 陶士振 等, 2024）</span></p>' +
     '<div id="refs"><div class="csl-entry">Marfurt K J 等. Seismic attributes.</div>' +
-    '<div class="csl-entry">陶士振. 氦气成藏.</div></div></body>'
+    '<div class="csl-entry">陶士振 等. 氦气成藏.</div></div></body>'
   );
   lib.fixCitationLanguageDoc(document);
   const cite = document.querySelector("span.citation");

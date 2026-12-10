@@ -65,7 +65,7 @@ export const zhCN = {
   "exportMode.compatible.action": "使用兼容模式",
   "exportMode.preview.name": "先看看导出效果",
   "exportMode.preview.desc":
-    "不生成 Word 文件：用同一条 Pandoc 转换管线渲染当前笔记到右侧面板，文献引用按本地文献库近似渲染，无分页。",
+    "不生成 Word 文件：用同一条 Pandoc 转换管线渲染当前笔记到右侧面板，文献引用按本地文献库近似渲染，无分页。预览格式跟随上次导出使用的格式方案；如需调整格式，请在下方的格式设置中修改并使用「预览当前格式」。",
   "exportMode.preview.action": "预览（不导出）",
   "wordSelect.title": "恢复 Word 中的蓝色 Zotero 引文",
   "wordSelect.desc":

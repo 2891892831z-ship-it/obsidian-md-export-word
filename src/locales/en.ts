@@ -70,7 +70,7 @@ export const en: Record<TranslationKey, string> = {
   "exportMode.compatible.action": "Use compatible mode",
   "exportMode.preview.name": "See the export result first",
   "exportMode.preview.desc":
-    "No Word file is produced: the current note runs through the same Pandoc pipeline into the side panel. Citations are rendered from the local library; pagination is not shown.",
+    "No Word file is produced: the current note runs through the same Pandoc pipeline into the side panel. Citations are rendered from the local library; pagination is not shown. The preview uses the format from your last export; adjust it in the format settings and use the preview button there.",
   "exportMode.preview.action": "Preview (no export)",
   "wordSelect.title": "Restore blue Zotero citations in Word",
   "wordSelect.desc":
