@@ -7,7 +7,7 @@ date modified: 2026.11.22 16:23:01
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 的组织方式和
 [Semantic Versioning](https://semver.org/)。
 
-## [Unreleased]
+## [1.7.1] - 2026-12-10
 
 ### Changed
 
