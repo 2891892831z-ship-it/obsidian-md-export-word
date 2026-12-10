@@ -31,6 +31,7 @@ export const zhCN = {
     "<b>演练预览</b>：按导出管线近似渲染（引用由本地文献库渲染，无分页，页码为近似页序）。<b>按住 Ctrl 点击</b>引用或图表编号可跳转到对应位置；确认效果后再执行导出。",
   "preview.working": "正在生成演练预览…",
   "preview.needMarkdown": "请先打开一个 Markdown 笔记再预览。",
+  "preview.orphanTableLabels": "有 {labels} 共 {count} 个表标签写在了表头/表体里而不是题注行，这些表将没有编号（与导出 Word 一致）。如需编号，请另起一行写：：表题文本 {#tbl:标签}",
   "preview.bibMissing": "当前笔记未配置 bibliography，引用按原样显示；请在 frontmatter 补充文献库路径。",
   "preview.cslMissing": "引用样式文件在本机不存在（{path}），预览改用默认样式渲染；可把样式文件放进库内并在 frontmatter 用相对路径引用，或在本机 Zotero 安装同名样式。",
   "preview.pandocMissing": "未找到 Pandoc：请先安装或修复 Word 导出运行时。",

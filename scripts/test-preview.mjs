@@ -374,6 +374,56 @@ check("㉛ 图片换页自动回填（预览大片空白回归）", () => {
   assert.deepEqual(filled3[1], [1, 2]);
 });
 
+check("㉜ 表计数只认题注行（游离标签致表号整体偏移回归）", () => {
+  const md = [
+    "正文 [@a2020]。",
+    "",
+    ": 表甲 {#tbl:jia}",
+    "",
+    "| A |",
+    "|---|",
+    "| [井号]{#tbl:orphan-cell} |",
+    "",
+    ": 表乙 {#tbl:yib}",
+    "",
+    "| B |",
+    "|---|",
+    "| 1 |",
+    ""
+  ].join("\n");
+  const numbers = lib.countLabelNumbers(md);
+  // 游离标签不计数：表乙 = 第 2 个（而不是第 3 个）
+  assert.equal(numbers.tbl.get("jia"), 1);
+  assert.equal(numbers.tbl.get("yib"), 2);
+  assert.equal(numbers.tbl.has("orphan-cell"), false, "游离标签不应进编号表");
+  // 孤立标签被点名
+  const orphans = lib.findOrphanTableLabels(md);
+  assert.deepEqual(orphans, ["orphan-cell"]);
+  // 题注行收集（供按文本配对）
+  const caps = lib.collectTableCaptions(md);
+  assert.deepEqual(caps.map((c) => c.key), ["jia", "yib"]);
+  assert.equal(caps[0].text, "表甲");
+});
+
+check("㉝ 表题按文本配对（缺题注表不导致后续编号错位回归）", () => {
+  // 复刻毕业论文场景：表乙的标签游离在表头里（无题注行），
+  // HTML 里只有表甲、表丙两个 caption；按位置配对会让表丙错拿表乙的号。
+  const numbers = { tbl: new Map([["jia", 1], ["yib", 2], ["bing", 3]]) };
+  const caps = [{ key: "jia", text: "表甲" }, { key: "bing", text: "表丙" }];
+  const html = "<table><caption>表丙</caption></table>".repeat(1)
+    .replace("表丙", "表丙");
+  const html2 = "<table><caption>表甲</caption></table><table><caption>表丙</caption></table>";
+  const out = lib.applyTableCaptions(html2, numbers, { tbl: "表" }, [], caps);
+  assert.ok(out.includes("表 1　表甲"), "表甲按自身 key 编号 1");
+  assert.ok(out.includes("表 3　表丙"), "表丙按自身 key 编号 3（位置法会错拿 2）");
+  // EN 注入同样按纠正后的编号
+  const out2 = lib.applyTableCaptions(
+    "<table><caption>表丙</caption></table>",
+    numbers, { tbl: "表" }, ["Table 99 Bing"], caps
+  );
+  assert.ok(out2.includes("Table 3 Bing"), "EN 编号随纠正后的号改写");
+});
+
 check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
   const source = [
     "前人研究[@GuoGang2024; @ZhongKai2018]指出。",

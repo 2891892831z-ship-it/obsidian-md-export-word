@@ -91,10 +91,82 @@ export function countLabelNumbers(text) {
     const match = /\{#(fig|tbl|eq):([A-Za-z0-9:_-]+)/.exec(line);
     if (match) {
       const map = maps[match[1]];
-      if (map && !map.has(match[2])) map.set(match[2], map.size + 1);
+      if (!map || map.has(match[2])) continue;
+      // tbl 标签只在表题行计数：写在表头/表体单元格里的游离标签
+      //（如 | [井号]{#tbl:xxx} |）pandoc-crossref 不会编号，这里若也计数，
+      // 后续所有中文表号会整体 +1、与导出 Word 不一致。
+      if (match[1] === "tbl" && !isTableCaptionLine(line)) continue;
+      map.set(match[2], map.size + 1);
     }
   }
   return maps;
+}
+
+// 表题行判定：以 ":" 开头（pandoc 表题前缀）且非 ":::" 围栏块；
+// 也接受 "Table:" / "表:" 前缀的写法。
+export function isTableCaptionLine(line) {
+  const trimmed = String(line || "").trim();
+  if (!trimmed.startsWith(":")) return false;
+  if (trimmed.startsWith(":::")) return false;
+  return true;
+}
+
+// 收集源文档的表题行（文本 + key），供表题与编号按内容配对，
+// 不依赖"第 k 个题注 ↔ 第 k 个标签"的位置假设。
+export function collectTableCaptions(source) {
+  const out = [];
+  const lines = String(source || "").split(/\r?\n/);
+  let inFence = false;
+  let fenceMark = "";
+  let inFrontmatter = (lines[0] || "").trim() === "---";
+  const re = /^[ \t]*:([^:\n][^\n]*?)\s*\{#tbl:([A-Za-z0-9:_-]+)\}\s*$/;
+  for (const raw of lines) {
+    const line = raw.replace(/\r$/, "");
+    if (inFrontmatter) {
+      if (line.trim() === "---" || line.trim() === "...") inFrontmatter = false;
+      continue;
+    }
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (!inFence) { inFence = true; fenceMark = fence[1][0]; }
+      else if (fence[1][0] === fenceMark) { inFence = false; fenceMark = ""; }
+      continue;
+    }
+    if (inFence) continue;
+    const m = re.exec(line);
+    if (m) out.push({ key: m[2], text: m[1].trim() });
+  }
+  return out;
+}
+
+// 游离的 tbl 标签：出现在非题注行（典型：表头单元格内联属性）。这些表
+// 没有题注，pandoc-crossref 不编号，预览也不编号——但作者多半是想给表
+// 加编号的，点名提醒。
+export function findOrphanTableLabels(source) {
+  const captionKeys = new Set(collectTableCaptions(source).map((c) => c.key));
+  const orphans = new Set();
+  const lines = String(source || "").split(/\r?\n/);
+  let inFence = false;
+  let fenceMark = "";
+  let inFrontmatter = (lines[0] || "").trim() === "---";
+  for (const raw of lines) {
+    const line = raw.replace(/\r$/, "");
+    if (inFrontmatter) {
+      if (line.trim() === "---" || line.trim() === "...") inFrontmatter = false;
+      continue;
+    }
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (!inFence) { inFence = true; fenceMark = fence[1][0]; }
+      else if (fence[1][0] === fenceMark) { inFence = false; fenceMark = ""; }
+      continue;
+    }
+    if (inFence || isTableCaptionLine(line)) continue;
+    const re = /\{#tbl:([A-Za-z0-9:_-]+)\}/g;
+    let m;
+    while ((m = re.exec(line))) orphans.add(m[1]);
+  }
+  return [...orphans];
 }
 
 // 方括号/裸形式图表引用与公式标签行 → 占位符（kind 与 id 分开记录：
@@ -258,11 +330,33 @@ export function collectEnTableCaptions(html) {
 }
 
 // 表题编号 + EN 表题注入 caption（中文之下换行呈现英文）。
-export function applyTableCaptions(html, numbers, titles, enTableCaptions) {
+// 配对策略：优先按题注文本与源文档表题行配对（tableCaptions，由
+// collectTableCaptions 生成）——某张表缺题注时不会让后续编号错位；
+// 匹配不到再按位置兜底（旧行为）。
+export function applyTableCaptions(html, numbers, titles, enTableCaptions, tableCaptions) {
   const tblEntries = [...numbers.tbl.entries()];
+  const norm = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/\s+/g, "");
+  const byText = (tableCaptions || []).map((c) => ({ key: c.key, norm: norm(c.text) }));
+  const usedKeys = new Set();
   let captionIndex = 0;
-  return html.replace(/<caption>([\s\S]*?)<\/caption>/g, (_m, originalCaption) => {
+  const resolveEntry = (originalCaption) => {
+    const text = norm(originalCaption);
+    if (byText.length && text.length >= 2) {
+      for (const candidate of byText) {
+        if (usedKeys.has(candidate.key) || !candidate.norm) continue;
+        if (candidate.norm === text || candidate.norm.startsWith(text) || text.startsWith(candidate.norm)) {
+          usedKeys.add(candidate.key);
+          const no = numbers.tbl.get(candidate.key);
+          if (no == null) return null; // 文本对上了但编号表没有它：宁可不编号也不错位
+          return [candidate.key, no];
+        }
+      }
+    }
     const entry = tblEntries[captionIndex];
+    return entry ? entry : null;
+  };
+  return html.replace(/<caption>([\s\S]*?)<\/caption>/g, (_m, originalCaption) => {
+    const entry = resolveEntry(originalCaption);
     captionIndex++;
     if (!entry) return _m;
     const orderNo = entry[1];

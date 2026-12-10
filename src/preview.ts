@@ -18,8 +18,10 @@ import {
   collectEnTableCaptions,
   computePageBreaks,
   backfillFigureGaps,
+  collectTableCaptions,
   countLabelNumbers,
   detectDocumentLanguage,
+  findOrphanTableLabels,
   fixCitationLanguageDoc,
   fixResidualCrossrefsDoc,
   ensureBundledPandocStyle,
@@ -623,6 +625,13 @@ export async function runExportPreview(plugin, file, config, silent = false) {
 
   return plugin.app.vault.read(file).then((source) => {
     const numbers = countLabelNumbers(source);
+    const tableCaptions = collectTableCaptions(source);
+    const orphanLabels = findOrphanTableLabels(source);
+    if (orphanLabels.length) {
+      // 游离标签点名：这些表没有题注、不会编号（与导出 Word 一致），
+      // 但多半是作者想给表加编号时写错了位置。
+      new Notice(t("preview.orphanTableLabels", { labels: orphanLabels.join("、"), count: String(orphanLabels.length) }), 15000);
+    }
     const targets = [];
     const text = replaceCrossReferences(source, targets);
 
@@ -748,7 +757,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         bodyHtml = applyTableNoteStyle(bodyHtml);
         bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
         const en = collectEnTableCaptions(bodyHtml);
-        bodyHtml = applyTableCaptions(en.html, numbers, titles, en.captions);
+        bodyHtml = applyTableCaptions(en.html, numbers, titles, en.captions, tableCaptions);
         bodyHtml = stripCellAlignment(bodyHtml);
         bodyHtml = applyEqRowLayout(bodyHtml);
         return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then((withImages) => {

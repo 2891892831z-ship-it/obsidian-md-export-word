@@ -1325,6 +1325,7 @@ var en = {
   "preview.banner": "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library; no pagination, page numbers approximate). <b>Ctrl+click</b> a citation or cross-reference number to jump to its target. Run the export when the result looks right.",
   "preview.working": "Building the dry-run preview\u2026",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
+  "preview.orphanTableLabels": "{count} table label(s) ({labels}) are inside table cells instead of a caption line, so those tables get no number (same as the Word export). To number them, add a caption line: : Caption text {#tbl:label}",
   "preview.bibMissing": "No bibliography in this note's frontmatter; citations stay as written. Add the library path to render them.",
   "preview.cslMissing": "The citation style file is missing on this machine ({path}); rendering with the default style. Put the style in the vault with a relative frontmatter path, or install a style with the same name in local Zotero.",
   "preview.pandocMissing": "Pandoc not found: install or repair the Word export runtime first.",
@@ -1682,6 +1683,7 @@ var zhCN = {
   "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b>\uFF1A\u6309\u5BFC\u51FA\u7BA1\u7EBF\u8FD1\u4F3C\u6E32\u67D3\uFF08\u5F15\u7528\u7531\u672C\u5730\u6587\u732E\u5E93\u6E32\u67D3\uFF0C\u65E0\u5206\u9875\uFF0C\u9875\u7801\u4E3A\u8FD1\u4F3C\u9875\u5E8F\uFF09\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u7528\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u5230\u5BF9\u5E94\u4F4D\u7F6E\uFF1B\u786E\u8BA4\u6548\u679C\u540E\u518D\u6267\u884C\u5BFC\u51FA\u3002",
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
   "preview.needMarkdown": "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A Markdown \u7B14\u8BB0\u518D\u9884\u89C8\u3002",
+  "preview.orphanTableLabels": "\u6709 {labels} \u5171 {count} \u4E2A\u8868\u6807\u7B7E\u5199\u5728\u4E86\u8868\u5934/\u8868\u4F53\u91CC\u800C\u4E0D\u662F\u9898\u6CE8\u884C\uFF0C\u8FD9\u4E9B\u8868\u5C06\u6CA1\u6709\u7F16\u53F7\uFF08\u4E0E\u5BFC\u51FA Word \u4E00\u81F4\uFF09\u3002\u5982\u9700\u7F16\u53F7\uFF0C\u8BF7\u53E6\u8D77\u4E00\u884C\u5199\uFF1A\uFF1A\u8868\u9898\u6587\u672C {#tbl:\u6807\u7B7E}",
   "preview.bibMissing": "\u5F53\u524D\u7B14\u8BB0\u672A\u914D\u7F6E bibliography\uFF0C\u5F15\u7528\u6309\u539F\u6837\u663E\u793A\uFF1B\u8BF7\u5728 frontmatter \u8865\u5145\u6587\u732E\u5E93\u8DEF\u5F84\u3002",
   "preview.cslMissing": "\u5F15\u7528\u6837\u5F0F\u6587\u4EF6\u5728\u672C\u673A\u4E0D\u5B58\u5728\uFF08{path}\uFF09\uFF0C\u9884\u89C8\u6539\u7528\u9ED8\u8BA4\u6837\u5F0F\u6E32\u67D3\uFF1B\u53EF\u628A\u6837\u5F0F\u6587\u4EF6\u653E\u8FDB\u5E93\u5185\u5E76\u5728 frontmatter \u7528\u76F8\u5BF9\u8DEF\u5F84\u5F15\u7528\uFF0C\u6216\u5728\u672C\u673A Zotero \u5B89\u88C5\u540C\u540D\u6837\u5F0F\u3002",
   "preview.pandocMissing": "\u672A\u627E\u5230 Pandoc\uFF1A\u8BF7\u5148\u5B89\u88C5\u6216\u4FEE\u590D Word \u5BFC\u51FA\u8FD0\u884C\u65F6\u3002",
@@ -2270,10 +2272,79 @@ function countLabelNumbers(text) {
     const match = /\{#(fig|tbl|eq):([A-Za-z0-9:_-]+)/.exec(line);
     if (match) {
       const map = maps[match[1]];
-      if (map && !map.has(match[2])) map.set(match[2], map.size + 1);
+      if (!map || map.has(match[2])) continue;
+      if (match[1] === "tbl" && !isTableCaptionLine(line)) continue;
+      map.set(match[2], map.size + 1);
     }
   }
   return maps;
+}
+function isTableCaptionLine(line) {
+  const trimmed = String(line || "").trim();
+  if (!trimmed.startsWith(":")) return false;
+  if (trimmed.startsWith(":::")) return false;
+  return true;
+}
+function collectTableCaptions(source) {
+  const out = [];
+  const lines = String(source || "").split(/\r?\n/);
+  let inFence = false;
+  let fenceMark = "";
+  let inFrontmatter = (lines[0] || "").trim() === "---";
+  const re = /^[ \t]*:([^:\n][^\n]*?)\s*\{#tbl:([A-Za-z0-9:_-]+)\}\s*$/;
+  for (const raw of lines) {
+    const line = raw.replace(/\r$/, "");
+    if (inFrontmatter) {
+      if (line.trim() === "---" || line.trim() === "...") inFrontmatter = false;
+      continue;
+    }
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (!inFence) {
+        inFence = true;
+        fenceMark = fence[1][0];
+      } else if (fence[1][0] === fenceMark) {
+        inFence = false;
+        fenceMark = "";
+      }
+      continue;
+    }
+    if (inFence) continue;
+    const m = re.exec(line);
+    if (m) out.push({ key: m[2], text: m[1].trim() });
+  }
+  return out;
+}
+function findOrphanTableLabels(source) {
+  const captionKeys = new Set(collectTableCaptions(source).map((c) => c.key));
+  const orphans = /* @__PURE__ */ new Set();
+  const lines = String(source || "").split(/\r?\n/);
+  let inFence = false;
+  let fenceMark = "";
+  let inFrontmatter = (lines[0] || "").trim() === "---";
+  for (const raw of lines) {
+    const line = raw.replace(/\r$/, "");
+    if (inFrontmatter) {
+      if (line.trim() === "---" || line.trim() === "...") inFrontmatter = false;
+      continue;
+    }
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (!inFence) {
+        inFence = true;
+        fenceMark = fence[1][0];
+      } else if (fence[1][0] === fenceMark) {
+        inFence = false;
+        fenceMark = "";
+      }
+      continue;
+    }
+    if (inFence || isTableCaptionLine(line)) continue;
+    const re = /\{#tbl:([A-Za-z0-9:_-]+)\}/g;
+    let m;
+    while (m = re.exec(line)) orphans.add(m[1]);
+  }
+  return [...orphans];
 }
 function replaceCrossReferences(text, targets) {
   text = text.replace(/\[(-?)@(fig|tbl|eq):([A-Za-z0-9:_-]+)((?:[ \t][^\]\r\n]*)?)\]/g, (_match, minus, kind, id) => {
@@ -2406,11 +2477,30 @@ function collectEnTableCaptions(html) {
   );
   return { html: cleaned, captions };
 }
-function applyTableCaptions(html, numbers, titles, enTableCaptions) {
+function applyTableCaptions(html, numbers, titles, enTableCaptions, tableCaptions) {
   const tblEntries = [...numbers.tbl.entries()];
+  const norm = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/\s+/g, "");
+  const byText = (tableCaptions || []).map((c) => ({ key: c.key, norm: norm(c.text) }));
+  const usedKeys = /* @__PURE__ */ new Set();
   let captionIndex = 0;
-  return html.replace(/<caption>([\s\S]*?)<\/caption>/g, (_m, originalCaption) => {
+  const resolveEntry = (originalCaption) => {
+    const text = norm(originalCaption);
+    if (byText.length && text.length >= 2) {
+      for (const candidate of byText) {
+        if (usedKeys.has(candidate.key) || !candidate.norm) continue;
+        if (candidate.norm === text || candidate.norm.startsWith(text) || text.startsWith(candidate.norm)) {
+          usedKeys.add(candidate.key);
+          const no = numbers.tbl.get(candidate.key);
+          if (no == null) return null;
+          return [candidate.key, no];
+        }
+      }
+    }
     const entry = tblEntries[captionIndex];
+    return entry ? entry : null;
+  };
+  return html.replace(/<caption>([\s\S]*?)<\/caption>/g, (_m, originalCaption) => {
+    const entry = resolveEntry(originalCaption);
     captionIndex++;
     if (!entry) return _m;
     const orderNo = entry[1];
@@ -3288,6 +3378,11 @@ async function runExportPreview(plugin, file, config, silent = false) {
   }
   return plugin.app.vault.read(file).then((source) => {
     const numbers = countLabelNumbers(source);
+    const tableCaptions = collectTableCaptions(source);
+    const orphanLabels = findOrphanTableLabels(source);
+    if (orphanLabels.length) {
+      new import_obsidian2.Notice(t("preview.orphanTableLabels", { labels: orphanLabels.join("\u3001"), count: String(orphanLabels.length) }), 15e3);
+    }
     const targets = [];
     const text = replaceCrossReferences(source, targets);
     const workDir = path4.join(os3.tmpdir(), "md-export-word-preview");
@@ -3403,7 +3498,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
       bodyHtml = applyTableNoteStyle(bodyHtml);
       bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
       const en2 = collectEnTableCaptions(bodyHtml);
-      bodyHtml = applyTableCaptions(en2.html, numbers, titles, en2.captions);
+      bodyHtml = applyTableCaptions(en2.html, numbers, titles, en2.captions, tableCaptions);
       bodyHtml = stripCellAlignment(bodyHtml);
       bodyHtml = applyEqRowLayout(bodyHtml);
       return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then((withImages) => {
