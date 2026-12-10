@@ -410,8 +410,6 @@ check("㉝ 表题按文本配对（缺题注表不导致后续编号错位回归
   // HTML 里只有表甲、表丙两个 caption；按位置配对会让表丙错拿表乙的号。
   const numbers = { tbl: new Map([["jia", 1], ["yib", 2], ["bing", 3]]) };
   const caps = [{ key: "jia", text: "表甲" }, { key: "bing", text: "表丙" }];
-  const html = "<table><caption>表丙</caption></table>".repeat(1)
-    .replace("表丙", "表丙");
   const html2 = "<table><caption>表甲</caption></table><table><caption>表丙</caption></table>";
   const out = lib.applyTableCaptions(html2, numbers, { tbl: "表" }, [], caps);
   assert.ok(out.includes("表 1　表甲"), "表甲按自身 key 编号 1");
