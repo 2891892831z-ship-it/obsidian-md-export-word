@@ -18,4 +18,4 @@ export {
   stripCellAlignment
 } from "./preview";
 export { fixCitationLanguageDoc, fixResidualCrossrefsDoc, smartTableColumnsDoc } from "./preview-logic";
-export { entryLanguageType, mapScrollRatio, parseBibLanguages } from "./preview-logic";
+export { computePageBreaks, entryLanguageType, mapScrollRatio, parseBibLanguages } from "./preview-logic";

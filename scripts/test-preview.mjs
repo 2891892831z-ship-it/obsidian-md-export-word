@@ -265,6 +265,23 @@ check("㉔ 滚动同步默认关闭（用户要求取消回归）", () => {
   assert.ok(!(settings.scrollSync === true), "未设置时不得开启同步");
 });
 
+check("㉕ 分页孤行控制：页尾标题随正文换页（Abstract 独占页回归）", () => {
+  const heights = [900, 40, 200, 100];
+  // 无标题信息时维持原行为
+  const plain = lib.computePageBreaks(heights, 931);
+  assert.equal(plain.length, 2);
+  assert.deepEqual(plain[0], [0]);
+  // 第 1 块是标题：900 放不下标题(40)时，标题不应独自留在页底
+  const groups = lib.computePageBreaks(heights, 931, (i) => i === 1);
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups[0], [0], "第一页只有块 0（标题被前移）");
+  assert.deepEqual(groups[1], [1, 2, 3], "标题 1 应移到下一页开头，与正文同页");
+  // 连续标题链：块 1、2 都是标题时一起移下去
+  const chain = lib.computePageBreaks(heights, 931, (i) => i === 1 || i === 2);
+  assert.deepEqual(chain[0], [0], "标题链整体前移");
+  assert.deepEqual(chain[1], [1, 2, 3], "标题链与正文同页");
+});
+
 check("⑱ 解析 bib 的 Zotero 语言字段（langid）", () => {
   const bib = [
     "@article{Guo2024,",

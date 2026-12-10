@@ -423,7 +423,10 @@ export class ExportPreviewView extends ItemView {
         heights.push(el.offsetHeight + (parseFloat(style.marginBottom) || 0));
       }
     }
-    const pageGroups = computePageBreaks(heights, avail);
+    // 标题孤行判定：h1-h6 视为标题，页尾标题随下一段一起换页
+    const pageGroups = computePageBreaks(heights, avail, (index) =>
+      /^h[1-6]$/i.test(nodes[index].tagName || "")
+    );
     // 按 group 重新分配元素到各页
     const containers = [];
     for (let p = 0; p < pageGroups.length; p++) {

@@ -2486,7 +2486,7 @@ function computeColumnWeights(rowLengths, colCount) {
   }
   return weights;
 }
-function computePageBreaks(heights, avail) {
+function computePageBreaks(heights, avail, isHeading) {
   const pages = [];
   let current = [];
   let used = 0;
@@ -2501,6 +2501,13 @@ function computePageBreaks(heights, avail) {
     used += height;
   });
   if (current.length) pages.push(current);
+  if (typeof isHeading === "function") {
+    for (let p = 0; p < pages.length - 1; p++) {
+      while (pages[p].length && isHeading(pages[p][pages[p].length - 1])) {
+        pages[p + 1].unshift(pages[p].pop());
+      }
+    }
+  }
   return pages;
 }
 function mapScrollRatio(sourceTop, sourceMax, targetMax) {
@@ -2975,7 +2982,11 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         heights.push(el.offsetHeight + (parseFloat(style.marginBottom) || 0));
       }
     }
-    const pageGroups = computePageBreaks(heights, avail);
+    const pageGroups = computePageBreaks(
+      heights,
+      avail,
+      (index) => /^h[1-6]$/i.test(nodes[index].tagName || "")
+    );
     const containers = [];
     for (let p = 0; p < pageGroups.length; p++) {
       containers.push(p === 0 ? content : newPage());

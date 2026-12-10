@@ -395,7 +395,7 @@ export function computeColumnWeights(rowLengths, colCount) {
 }
 
 // 分页决策：按元素高度与可用页高切页（不跨块拆分）。
-export function computePageBreaks(heights, avail) {
+export function computePageBreaks(heights, avail, isHeading) {
   const pages = [];
   let current = [];
   let used = 0;
@@ -410,6 +410,15 @@ export function computePageBreaks(heights, avail) {
     used += height;
   });
   if (current.length) pages.push(current);
+  // 孤行控制：页尾悬挂的标题（如 Abstract/章节标题独占页底、正文被分到
+  // 下一页）随正文一起移到下一页开头；连续标题链逐个上移。
+  if (typeof isHeading === "function") {
+    for (let p = 0; p < pages.length - 1; p++) {
+      while (pages[p].length && isHeading(pages[p][pages[p].length - 1])) {
+        pages[p + 1].unshift(pages[p].pop());
+      }
+    }
+  }
   return pages;
 }
 
