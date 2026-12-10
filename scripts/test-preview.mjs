@@ -236,5 +236,14 @@ check("⑯ 滚动同步比例映射（双向滚动回归）", () => {
   assert.equal(lib.mapScrollRatio(-5, 1000, 500), 0, "负值夹取到顶部");
 });
 
+check("⑰ 行距按 Word 单倍行高校准（页数 70≠81 回归）", () => {
+  const css = lib.buildPreviewCss({});
+  // Word「1.5 倍行距」实测 = 12pt × 1.3 × 1.5 = 23.4pt；浏览器需把倍数乘 1.3
+  assert.ok(css.includes("line-height:1.95;"), "正文 1.5 倍行距应渲染为 line-height 1.95（×1.3 校准）");
+  assert.ok(css.includes(".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:8px auto 10px;font-size:10px;line-height:1.3;"),
+    "表格 1 倍行距应渲染为 line-height 1.3");
+  assert.ok(css.includes(".mew-page p{margin:0;"), "正文段前段后应与 Word 一致为 0");
+});
+
 console.log(failures === 0 ? "\n=== 全部通过 ===" : `\n=== ${failures} 项失败 ===`);
 process.exit(failures === 0 ? 0 : 1);
