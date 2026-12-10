@@ -2155,7 +2155,7 @@ var path3 = __toESM(require("node:path"), 1);
 var PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
 var PLACEHOLDER_PATTERN = /MEXWRREF(\d+)END/g;
 var CROSSREF_PATTERN = /\[(-?)@((?:fig|tbl|eq):[A-Za-z0-9:_-]+)((?:[ \t][^\]\r\n]*)?)\]/g;
-var IMAGE_INLINE_LIMIT = 30 * 1024 * 1024;
+var REFRESH_DEBOUNCE_MS = 1500;
 function ptToPx(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.round(n * (4 / 3) * 10) / 10 + "px" : "";
@@ -2166,6 +2166,9 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.plugin = plugin;
     this.html = "";
     this.sourceName = "";
+    this.sourceFile = null;
+    this.previewConfig = null;
+    this.refreshTimer = null;
   }
   getViewType() {
     return PREVIEW_VIEW_TYPE;
@@ -2178,12 +2181,35 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   onOpen() {
     this.contentEl.empty();
     this.frame = this.contentEl.createEl("iframe", { cls: "mew-export-preview-frame" });
-    this.frame.setAttribute("sandbox", "allow-same-origin");
+    this.frame.setAttribute("sandbox", "allow-scripts");
+    this.frame.setAttribute("title", this.getDisplayText());
     this.applyHtml();
+    this.registerEvent(
+      this.plugin.app.vault.on("modify", (file) => {
+        if (!(this.sourceFile instanceof import_obsidian2.TFile) || !this.sourceFile) return;
+        if (!file || file.path !== this.sourceFile.path) return;
+        globalThis.clearTimeout(this.refreshTimer);
+        this.refreshTimer = globalThis.setTimeout(() => {
+          this.refreshTimer = null;
+          void this.refresh();
+        }, REFRESH_DEBOUNCE_MS);
+      })
+    );
   }
   onClose() {
+    globalThis.clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
     this.contentEl.empty();
     this.frame = null;
+  }
+  setPreviewContext(sourceFile, config) {
+    this.sourceFile = sourceFile instanceof import_obsidian2.TFile ? sourceFile : null;
+    this.previewConfig = config || null;
+  }
+  refresh() {
+    if (!this.sourceFile) return;
+    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true).catch(() => {
+    });
   }
   setPreview(html, sourceName) {
     this.html = html;
@@ -2233,7 +2259,13 @@ function replaceCrossReferences(text, targets) {
   });
 }
 function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
-  const value = decodeURIComponent(String(rawPath || "").trim());
+  let value = String(rawPath || "").trim();
+  if (!value) return null;
+  if (/^(https?:|data:|app:)/i.test(value)) return null;
+  try {
+    value = decodeURIComponent(value);
+  } catch {
+  }
   if (!value) return null;
   if (/^(https?:|data:|app:)/i.test(value)) return null;
   const candidates = path3.isAbsolute(value) ? [value] : [
@@ -2250,7 +2282,7 @@ function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   return null;
 }
 var IMAGE_MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp", ".bmp": "image/bmp", ".avif": "image/avif" };
-async function inlineVaultImages(plugin, html, sourcePath, vaultRoot) {
+async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
   const sourceDir = path3.join(vaultRoot, path3.dirname(sourcePath));
   const pattern = /(<img [^>]*src=")([^"]+)(")/g;
   const cache = /* @__PURE__ */ new Map();
@@ -2259,41 +2291,69 @@ async function inlineVaultImages(plugin, html, sourcePath, vaultRoot) {
   for (const match of matches) {
     const src = match[2];
     if (cache.has(src)) continue;
-    if (cache.size > 200) break;
+    if (cache.size > 300) {
+      cache.set(src, "");
+      continue;
+    }
+    let resourceUrl = "";
     const resolved = resolveVaultPath(vaultRoot, src, sourceDir);
-    if (!resolved) {
-      cache.set(src, "");
-      continue;
-    }
-    const extension = path3.extname(resolved).toLowerCase();
-    const mime = IMAGE_MIME[extension];
-    if (!mime) {
-      cache.set(src, "");
-      continue;
-    }
-    const relative2 = path3.relative(vaultRoot, resolved).replace(/\\/g, "/");
-    const abstract = plugin.app.vault.getAbstractFileByPath(relative2);
-    if (!abstract || typeof abstract.arrayBuffer !== "function") {
-      cache.set(src, "");
-      continue;
-    }
-    try {
-      const buffer = Buffer.from(await plugin.app.vault.readBinary(abstract));
-      if (total + buffer.length > IMAGE_INLINE_LIMIT) {
-        cache.set(src, "");
-        continue;
+    if (resolved) {
+      const relative2 = path3.relative(vaultRoot, resolved).replace(/\\/g, "/");
+      const abstract = plugin.app.vault.getAbstractFileByPath(relative2);
+      if (abstract && !abstract.isDirectory && typeof plugin.app.vault.getResourcePath === "function") {
+        resourceUrl = plugin.app.vault.getResourcePath(abstract);
+      } else {
+        const mime = IMAGE_MIME[path3.extname(resolved).toLowerCase()];
+        try {
+          const buffer = fs3.readFileSync(resolved);
+          if (total + buffer.length <= IMAGE_INLINE_LIMIT) {
+            total += buffer.length;
+            resourceUrl = "data:" + mime + ";base64," + buffer.toString("base64");
+          }
+        } catch {
+        }
       }
-      total += buffer.length;
-      cache.set(src, "data:" + mime + ";base64," + buffer.toString("base64"));
-    } catch {
-      cache.set(src, "");
     }
+    cache.set(src, resourceUrl);
   }
   return html.replace(pattern, (match, head, src, tail) => {
-    const data = cache.get(src);
-    return data ? head + data + tail : match;
+    const url = cache.get(src);
+    return url ? head + url + tail : match;
   });
 }
+var PAGINATION_SCRIPT = [
+  "<script>(function(){",
+  "function paginate(){",
+  "var body=document.body;if(!body||body.dataset.paginated==='1')return;",
+  "var nodes=[];for(var i=0;i<body.children.length;i++){var el=body.children[i];",
+  "var cl=el.classList;if(cl&&(cl.contains('mew-preview-banner')||cl.contains('mew-page')))continue;nodes.push(el);}",
+  "if(!nodes.length)return;body.dataset.paginated='1';",
+  "var PAGE_H=1123;",
+  "var pages=[];function newPage(){var p=document.createElement('div');p.className='mew-page';",
+  "var c=document.createElement('div');c.className='mew-page-content';p.appendChild(c);body.appendChild(p);pages.push(c);return c;}",
+  "var content=newPage();",
+  "var cs0=getComputedStyle(pages[0].parentNode);",
+  "var padY=parseFloat(cs0.paddingTop)||90;",
+  "var avail=PAGE_H-padY*2;",
+  "var used=0,first=true;",
+  "for(var j=0;j<nodes.length;j++){",
+  "var el=nodes[j];content.appendChild(el);",
+  "var cs2=getComputedStyle(el);",
+  "var h=el.getBoundingClientRect().height+(parseFloat(cs2.marginTop)||0)+(parseFloat(cs2.marginBottom)||0);",
+  "if(!first&&used+h>avail&&used>0){content.removeChild(el);content=newPage();used=0;content.appendChild(el);",
+  "cs2=getComputedStyle(el);h=el.getBoundingClientRect().height+(parseFloat(cs2.marginTop)||0)+(parseFloat(cs2.marginBottom)||0);}",
+  "first=false;used+=h;}",
+  "var banner=body.querySelector('.mew-preview-banner');",
+  "if(banner)body.insertBefore(banner,body.firstChild);",
+  "}",
+  "function start(){",
+  "var imgs=[].slice.call(document.images);",
+  "Promise.all(imgs.map(function(i){return i.complete?Promise.resolve():new Promise(function(r){i.onload=r;i.onerror=r;});}))",
+  ".then(function(){setTimeout(paginate,30);});",
+  "}",
+  "if(document.readyState==='complete')start();else window.addEventListener('load',start);",
+  "})();</script>"
+].join("\n");
 function buildPreviewCss(config = {}) {
   const f = {
     east_asia_font: "\u5B8B\u4F53",
@@ -2301,46 +2361,60 @@ function buildPreviewCss(config = {}) {
     body_size_pt: 12,
     body_line_spacing: 1.5,
     body_first_line_chars: 2,
-    heading_line_spacing: 1.5,
+    title_size_pt: 16,
+    title_line_spacing: 1.5,
     heading1_size_pt: 16,
     heading2_size_pt: 14,
     heading3_size_pt: 12,
+    heading4_size_pt: 12,
+    heading_line_spacing: 1.5,
     table_size_pt: 7.5,
+    table_line_spacing: 1,
     caption_size_pt: 10.5,
+    caption_line_spacing: 1,
+    formula_size_pt: 12,
+    margin_cm: 2.54,
     ...config
   };
   const indent = Number(f.body_first_line_chars);
+  const pagePad = Math.round(Number(f.margin_cm || 2.54) * 37.795);
   return [
-    "body{margin:0 auto;max-width:860px;padding:0 28px 32px;color:#1a1a1a;",
+    "body{margin:0;padding:34px 0 40px;background:#e3e3e3;color:#1a1a1a;",
     "font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;",
     "font-size:" + ptToPx(f.body_size_pt) + ";line-height:" + Number(f.body_line_spacing || 1.5) + ";}",
-    "p{margin:0 0 .35em;text-align:justify;text-indent:" + (Number.isFinite(indent) ? indent : 2) + "em;}",
-    "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:1.3;margin:2px 0;}",
-    "figure{margin:10px 0 2px;text-align:center;}figure img{max-width:100%;}",
-    "figcaption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:1.3;}",
-    "p:has(>img),p:has(math),p:has(.citation:first-child){text-indent:0;}",
-    "h1,h2,h3,h4,h5,h6{text-indent:0;font-weight:bold;line-height:" + Number(f.heading_line_spacing || 1.5) + ";margin:.8em 0 .4em;}",
-    "h1{font-size:" + ptToPx(f.heading1_size_pt) + ";text-align:center;}",
-    "h2{font-size:" + ptToPx(f.heading2_size_pt) + ";}",
-    "h3,h4{font-size:" + ptToPx(f.heading3_size_pt) + ";}",
-    "table{border-collapse:collapse;margin:8px auto;font-size:" + ptToPx(f.table_size_pt) + ";line-height:1.1;}",
-    "td,th{border:1px solid #5a5a5a;padding:2px 6px;}",
-    "caption{font-size:" + ptToPx(f.caption_size_pt) + ";margin-bottom:3px;}",
-    "math{font-size:95%;}",
-    "mark{padding:0 1px;}",
+    ".mew-preview-banner{position:fixed;top:0;left:0;right:0;z-index:9;background:#fff8e1;border-bottom:1px solid #dcc36a;color:#6b5b1e;",
+    "font-family:system-ui,sans-serif;font-size:12px;line-height:1.4;padding:5px 14px;text-indent:0;text-align:left;}",
+    ".mew-page{width:794px;min-height:1123px;padding:" + pagePad + "px;background:#ffffff;margin:12px auto;box-shadow:0 1px 5px rgba(0,0,0,.28);box-sizing:border-box;}",
+    ".mew-page-content{min-height:" + (1123 - pagePad * 2) + "px;}",
+    ".mew-page p{margin:0 0 .35em;text-align:justify;text-indent:" + (Number.isFinite(indent) ? indent : 2) + "em;}",
+    ".mew-page h1.title{font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + Number(f.title_line_spacing || 1.5) + ";}",
+    "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + Number(f.caption_line_spacing || 1) + ";margin:2px 0;}",
+    ".mew-page figure{margin:10px 0 2px;text-align:center;}.mew-page figure img{max-width:100%;}",
+    ".mew-page figcaption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + Number(f.caption_line_spacing || 1) + ";}",
+    ".mew-page p:has(>img){text-indent:0;text-align:center;}",
+    ".mew-page h1,.mew-page h2,.mew-page h3,.mew-page h4{text-indent:0;font-weight:bold;line-height:" + Number(f.heading_line_spacing || 1.5) + ";margin:.8em 0 .4em;}",
+    ".mew-page h1{font-size:" + ptToPx(f.heading1_size_pt) + ";text-align:center;}",
+    ".mew-page h2{font-size:" + ptToPx(f.heading2_size_pt) + ";}",
+    ".mew-page h3{font-size:" + ptToPx(f.heading3_size_pt) + ";}",
+    ".mew-page h4{font-size:" + ptToPx(f.heading4_size_pt) + ";}",
+    ".mew-page table{border-collapse:collapse;margin:8px auto;font-size:" + ptToPx(f.table_size_pt) + ";line-height:" + Number(f.table_line_spacing || 1) + ";border-top:2px solid #000;border-bottom:2px solid #000;}",
+    ".mew-page th,.mew-page td{border:none;padding:2px 6px;}",
+    ".mew-page thead th{border-bottom:1px solid #000;}",
+    ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + Number(f.caption_line_spacing || 1) + ";margin-bottom:3px;}",
+    ".mew-page math{font-size:" + ptToPx(f.formula_size_pt) + ";}",
+    ".mew-page mark{padding:0 1px;}",
+    // Word 导出后的 Zotero 正文引文为纯蓝、无下划线；文献表保持黑色。
+    ".mew-page span.citation{color:#0000ff;}",
     "div#refs{text-indent:0;}",
-    "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}",
-    ".mew-preview-banner{position:sticky;top:0;z-index:2;background:#fff8e1;border-bottom:1px solid #dcc36a;color:#6b5b1e;",
-    "font-family:system-ui,sans-serif;font-size:12px;line-height:1.4;padding:6px 14px;text-indent:0;text-align:left;}",
-    ".mew-preview-banner b{font-weight:600;}"
+    "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}"
   ].join("");
 }
 function wrapPreviewHtml(plugin, bodyHtml, config, sourcePath) {
-  const t = plugin.t.bind(this === void 0 ? plugin : plugin);
+  const t = plugin.t.bind(plugin);
   const css = buildPreviewCss(config);
   const banner = t("preview.banner");
   const safePath = String(sourcePath || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + safePath + "</title><style>" + css + '</style></head><body><div class="mew-preview-banner">' + banner + "</div>" + bodyHtml + "</body></html>";
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + safePath + "</title><style>" + css + '</style></head><body><div class="mew-preview-banner">' + banner + "</div>" + bodyHtml + PAGINATION_SCRIPT + "</body></html>";
 }
 function runPandoc(pandocPath, args, cwd, t) {
   return new Promise((resolve2, reject) => {
@@ -2364,28 +2438,21 @@ function runPandoc(pandocPath, args, cwd, t) {
     });
   });
 }
-async function runExportPreview(plugin, file, config) {
+async function buildPreviewHtml(plugin, file, config) {
   const t = plugin.t.bind(plugin);
-  if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
-    new Notice(t("preview.needMarkdown"));
-    return;
-  }
   const runtimeRoot = plugin.getRuntimeRoot();
   const runtimePaths = runtimeRoot ? plugin.runtimePaths(runtimeRoot) : null;
   const pandocPath = runtimePaths && runtimePaths.pandoc;
   if (!pandocPath || !fs3.existsSync(pandocPath)) {
-    new Notice(t("preview.pandocMissing"));
-    return;
+    throw new Error(t("preview.pandocMissing"));
   }
   const adapter = plugin.app.vault.adapter;
   const vaultRoot = String(
     typeof adapter.getPath === "function" && adapter.getPath() || adapter.basePath || ""
   ).trim();
   if (!vaultRoot) {
-    new Notice(t("preview.vaultPathMissing"));
-    return;
+    throw new Error(t("preview.vaultPathMissing"));
   }
-  new Notice(t("preview.working"));
   const source = await plugin.app.vault.read(file);
   const targets = [];
   const text = replaceCrossReferences(source, targets);
@@ -2449,8 +2516,19 @@ async function runExportPreview(plugin, file, config) {
     if (number == null) return "";
     return target.refOnly ? String(number) : label + " " + number;
   });
-  bodyHtml = await inlineVaultImages(plugin, bodyHtml, file.path, vaultRoot);
-  const page = wrapPreviewHtml(plugin, bodyHtml, config, file.path);
+  bodyHtml = await resolvePreviewImages(plugin, bodyHtml, file.path, vaultRoot);
+  return wrapPreviewHtml(plugin, bodyHtml, config, file.path);
+}
+async function runExportPreview(plugin, file, config, silent = false) {
+  const t = plugin.t.bind(plugin);
+  if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
+    new Notice(t("preview.needMarkdown"));
+    return;
+  }
+  if (!silent) {
+    new Notice(t("preview.working"));
+  }
+  const page = await buildPreviewHtml(plugin, file, config);
   const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
   const leaf = existing || plugin.app.workspace.getRightLeaf(false);
   if (!leaf) return;
@@ -2459,8 +2537,12 @@ async function runExportPreview(plugin, file, config) {
   }
   plugin.app.workspace.revealLeaf(leaf);
   const view = leaf.view;
-  if (view && view.setPreview) view.setPreview(page, file.basename);
-  else new Notice(t("preview.viewMissing"));
+  if (view && view.setPreview) {
+    view.setPreviewContext(file, config);
+    view.setPreview(page, file.basename);
+  } else if (!silent) {
+    new Notice(t("preview.viewMissing"));
+  }
 }
 
 // src/main.ts
