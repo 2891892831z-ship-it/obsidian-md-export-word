@@ -2225,6 +2225,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       ).then(() => {
         this.fixResidualCrossrefs(doc);
         this.fixCitationLanguage(doc);
+        this.smartTableColumns(doc);
         setTimeout(() => this.paginateFrame(), 30);
       });
     });
@@ -2396,10 +2397,38 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       return keys[0];
     }
   }
+  // 智能列宽：按各列内容长度（最长单元格字符数）分配表格宽度，
+  // 避免长文本列挤占宽度、短列（编号/名称）被压成一字一行。
+  smartTableColumns(doc) {
+    for (const table of Array.from(doc.querySelectorAll("table"))) {
+      if (table.dataset.colSized === "1") continue;
+      table.dataset.colSized = "1";
+      const firstRow = table.rows && table.rows[0];
+      if (!firstRow || !firstRow.cells.length) continue;
+      const colCount = firstRow.cells.length;
+      const weights = new Array(colCount).fill(4);
+      for (const row of Array.from(table.rows)) {
+        const cells = row.cells;
+        for (let c = 0; c < Math.min(cells.length, colCount); c++) {
+          const len = String(cells[c].textContent || "").trim().length || 1;
+          weights[c] = Math.max(weights[c], Math.min(len, 60));
+        }
+      }
+      const totalWeight = weights.reduce((a, b) => a + b, 0);
+      if (!totalWeight) continue;
+      const colgroup = doc.createElement("colgroup");
+      for (let c = 0; c < colCount; c++) {
+        const col = doc.createElement("col");
+        col.style.width = (weights[c] / totalWeight * 100).toFixed(2) + "%";
+        colgroup.appendChild(col);
+      }
+      table.insertBefore(colgroup, table.firstElementChild);
+    }
+  }
   scrollToElement(el) {
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.add("mew-flash");
-    setTimeout(() => el.classList.remove("mew-flash"), 1400);
+    setTimeout(() => el.classList.remove("mew-flash"), 4e3);
   }
   // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
   // 断页位置按块估算（不跨块拆分），与 Word 排版引擎存在一两段的差异。
@@ -2838,14 +2867,20 @@ async function runExportPreview(plugin, file, config, silent = false) {
   );
   const tblEntries = [...numbers.tbl.entries()];
   let captionIndex = 0;
-  bodyHtml = bodyHtml.replace(/<caption>/g, () => {
+  bodyHtml = bodyHtml.replace(/<caption id="tbl:/g, () => {
     const entry = tblEntries[captionIndex];
     captionIndex++;
-    return entry ? '<caption id="tbl:' + entry[0] + '">' + titles.tbl + entry[1] + "\u3000" : "<caption>";
+    const en2 = enTableCaptions[captionIndex - 1];
+    const enHtml = en2 ? "<br>" + en2 : "";
+    return entry ? '<caption id="tbl:' + entry[0] + '">' + titles.tbl + entry[1] + "\u3000" + enHtml + "</caption>" : '<caption id="tbl:">';
   });
+  const enTableCaptions = [];
   bodyHtml = bodyHtml.replace(
-    /<div data-custom-style="Table Caption EN"[^>]*>([\s\S]*?)<\/div>((?:(?!<table)[\s\S])*?)<table/gi,
-    (match, inner, between) => '<div data-custom-style="Table Caption EN">' + inner + "</div>" + between + "<table"
+    /<div data-custom-style="Table Caption EN"[^>]*>\s*(?:<p>\s*)?([\s\S]*?)(?:\s*<\/p>)?\s*<\/div>/gi,
+    (_match, inner) => {
+      enTableCaptions.push(String(inner).trim());
+      return "";
+    }
   );
   bodyHtml = bodyHtml.replace(
     /<p>\s*(<math[\s\S]*?<\/math>)\s*<span class="mew-eq-anchor" data-eqid="([A-Za-z0-9:_-]+)">([^<]*)<\/span>\s*<\/p>/g,

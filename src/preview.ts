@@ -92,6 +92,7 @@ export class ExportPreviewView extends ItemView {
       ).then(() => {
         this.fixResidualCrossrefs(doc);
         this.fixCitationLanguage(doc);
+        this.smartTableColumns(doc);
         setTimeout(() => this.paginateFrame(), 30);
       });
     });
@@ -275,10 +276,39 @@ export class ExportPreviewView extends ItemView {
     }
   }
 
+  // 智能列宽：按各列内容长度（最长单元格字符数）分配表格宽度，
+  // 避免长文本列挤占宽度、短列（编号/名称）被压成一字一行。
+  smartTableColumns(doc) {
+    for (const table of Array.from(doc.querySelectorAll("table"))) {
+      if (table.dataset.colSized === "1") continue;
+      table.dataset.colSized = "1";
+      const firstRow = table.rows && table.rows[0];
+      if (!firstRow || !firstRow.cells.length) continue;
+      const colCount = firstRow.cells.length;
+      const weights = new Array(colCount).fill(4); // 每列至少 4 字符宽
+      for (const row of Array.from(table.rows)) {
+        const cells = row.cells;
+        for (let c = 0; c < Math.min(cells.length, colCount); c++) {
+          const len = String(cells[c].textContent || "").trim().length || 1;
+          weights[c] = Math.max(weights[c], Math.min(len, 60)); // 单列权重上限，防独占
+        }
+      }
+      const totalWeight = weights.reduce((a, b) => a + b, 0);
+      if (!totalWeight) continue;
+      const colgroup = doc.createElement("colgroup");
+      for (let c = 0; c < colCount; c++) {
+        const col = doc.createElement("col");
+        col.style.width = ((weights[c] / totalWeight) * 100).toFixed(2) + "%";
+        colgroup.appendChild(col);
+      }
+      table.insertBefore(colgroup, table.firstElementChild);
+    }
+  }
+
   scrollToElement(el) {
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.add("mew-flash");
-    setTimeout(() => el.classList.remove("mew-flash"), 1400);
+    setTimeout(() => el.classList.remove("mew-flash"), 4000);
   }
 
   // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
@@ -736,18 +766,24 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   );
   const tblEntries = [...numbers.tbl.entries()];
   let captionIndex = 0;
-  bodyHtml = bodyHtml.replace(/<caption>/g, () => {
+  bodyHtml = bodyHtml.replace(/<caption id="tbl:/g, () => {
     const entry = tblEntries[captionIndex];
     captionIndex++;
-    return entry ? "<caption id=\"tbl:" + entry[0] + "\">" + titles.tbl + entry[1] + "　" : "<caption>";
+    const en = enTableCaptions[captionIndex - 1];
+    const enHtml = en ? "<br>" + en : "";
+    return entry ? "<caption id=\"tbl:" + entry[0] + "\">" + titles.tbl + entry[1] + "　" + enHtml + "</caption>" : "<caption id=\"tbl:\">";
   });
 
-  // 英文表题块（Table Caption EN）移到其对应表格的上方（中文表题之下），
-  // 与正式导出的表题排版一致；英文图题保持图下位置不动。
+  // 英文表题块（Table Caption EN）在源文档里位于其表格之后；导出排版会把
+  // 它移到表格上方（中文表题之下）。这里收集 EN 表题内容，注入对应表格的
+  // caption 内（第 k 个 EN 块对应第 k 个表格），中文之下换行呈现。
+  const enTableCaptions = [];
   bodyHtml = bodyHtml.replace(
-    /<div data-custom-style="Table Caption EN"[^>]*>([\s\S]*?)<\/div>((?:(?!<table)[\s\S])*?)<table/gi,
-    (match, inner, between) =>
-      "<div data-custom-style=\"Table Caption EN\">" + inner + "</div>" + between + "<table"
+    /<div data-custom-style="Table Caption EN"[^>]*>\s*(?:<p>\s*)?([\s\S]*?)(?:\s*<\/p>)?\s*<\/div>/gi,
+    (_match, inner) => {
+      enTableCaptions.push(String(inner).trim());
+      return "";
+    }
   );
 
   // 公式行布局：display 公式居中、编号靠右（Word 论文标准格式）。
