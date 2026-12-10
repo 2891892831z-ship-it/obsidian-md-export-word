@@ -2887,6 +2887,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
     const enHtml = en2 ? "<br>" + en2 : "";
     return '<caption id="tbl:' + entry[0] + '">' + titles.tbl + entry[1] + "\u3000" + enHtml + "</caption>";
   });
+  bodyHtml = bodyHtml.replace(/(<(?:td|th)[^>]*?)\s*style="text-align:[^"]*"/gi, "$1");
   bodyHtml = bodyHtml.replace(
     /<p>\s*(<math[\s\S]*?<\/math>)\s*<span class="mew-eq-anchor" data-eqid="([A-Za-z0-9:_-]+)">([^<]*)<\/span>\s*<\/p>/g,
     (_m, mathPart, eqId, no) => '<div class="mew-eq-row" id="eq:' + eqId + '"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"

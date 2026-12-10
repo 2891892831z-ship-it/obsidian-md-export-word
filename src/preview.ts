@@ -790,6 +790,10 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     return "<caption id=\"tbl:" + entry[0] + "\">" + titles.tbl + entry[1] + "　" + enHtml + "</caption>";
   });
 
+  // pandoc 的管道表格默认给单元格输出 text-align 内联样式（多数为右对齐），
+  // 覆盖样式表的居中规则；预览统一居中，删除这些内联对齐。
+  bodyHtml = bodyHtml.replace(/(<(?:td|th)[^>]*?)\s*style="text-align:[^"]*"/gi, "$1");
+
   // 公式行布局：display 公式居中、编号靠右（Word 论文标准格式）。
   // pandoc 把 $$ 块后的 {#eq:id} 占位符解析进公式所在段落；编号替换时
   // 该占位符输出为带 data-eqid 的锚 span，这里据此把整段重排为 flex 行
