@@ -238,7 +238,11 @@ export async function runExportPreview(plugin, file, config) {
     return;
   }
   const adapter = plugin.app.vault.adapter;
-  const vaultRoot = typeof adapter.getPath === "function" ? adapter.getPath() : "";
+  const vaultRoot = String(
+    (typeof adapter.getPath === "function" && adapter.getPath()) ||
+    adapter.basePath ||
+    ""
+  ).trim();
   if (!vaultRoot) {
     new Notice(t("preview.vaultPathMissing"));
     return;
