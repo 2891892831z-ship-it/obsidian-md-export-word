@@ -291,11 +291,14 @@ export class ExportPreviewView extends ItemView {
     if (frame.contentDocument && frame.contentDocument.body.dataset.paginated !== "1") {
       this.paginateFrame();
     }
-    new Notice(t("preview.pdfGuide"), 8000);
+    // 常驻提示 60 秒：打印写入无进度显示，提示期间用户不会误以为卡死。
+    const guideNotice = new Notice(t("preview.pdfGuide"), 0);
+    setTimeout(() => guideNotice.hide(), 60000);
     try {
       frame.contentWindow.focus();
       frame.contentWindow.print();
     } catch (error) {
+      guideNotice.hide();
       new Notice(t("preview.pdfFailed", { message: String(error?.message || error) }));
     }
   }

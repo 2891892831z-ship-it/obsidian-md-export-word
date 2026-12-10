@@ -1323,7 +1323,7 @@ var en = {
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
   "preview.pdf": "Export PDF",
-  "preview.pdfGuide": "The print job runs in the background: large documents take 1-2 minutes with no progress display. The file stays locked until writing completes \u2014 wait before opening.",
+  "preview.pdfGuide": "Print job running in background: large documents take 1-2 minutes, no progress display; this notice stays 60s. Opening the PDF before writing completes shows a file-in-use error. Live progress for Word export appears in its export dialog.",
   "preview.pdfFailed": "PDF export failed: {message}",
   "preview.refresh": "Refresh preview",
   "settings.title": "MD Export Word",
@@ -1669,7 +1669,7 @@ var zhCN = {
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
   "preview.viewMissing": "\u9884\u89C8\u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "preview.pdf": "\u5BFC\u51FA PDF",
-  "preview.pdfGuide": "\u6253\u5370\u4F5C\u4E1A\u5DF2\u5728\u540E\u53F0\u8FDB\u884C\uFF1A\u5927\u6587\u6863\u9700\u8981 1\uFF5E2 \u5206\u949F\u4E14\u65E0\u8FDB\u5EA6\u663E\u793A\uFF0C\u6587\u4EF6\u5199\u5165\u5B8C\u6210\u524D\u6253\u5F00\u4F1A\u63D0\u793A\u300C\u88AB\u5360\u7528\u300D\uFF0C\u8BF7\u7A0D\u5019\u518D\u6253\u5F00 PDF\u3002",
+  "preview.pdfGuide": "\u6253\u5370\u4F5C\u4E1A\u5DF2\u5728\u540E\u53F0\u8FDB\u884C\uFF1A\u5927\u6587\u6863\u7EA6\u9700 1\uFF5E2 \u5206\u949F\uFF0C\u7CFB\u7EDF\u5199\u5165\u671F\u95F4\u65E0\u8FDB\u5EA6\u663E\u793A\uFF0C\u6B64\u63D0\u793A\u4FDD\u7559 60 \u79D2\uFF1B\u5199\u5165\u5B8C\u6210\u524D\u6253\u5F00 PDF \u4F1A\u63D0\u793A\u300C\u88AB\u5360\u7528\u300D\u3002Word \u6B63\u5F0F\u5BFC\u51FA\u7684\u5B9E\u65F6\u8FDB\u5EA6\u8BF7\u89C1\u5BFC\u51FA\u5F39\u7A97\u3002",
   "preview.pdfFailed": "\u5BFC\u51FA PDF \u5931\u8D25\uFF1A{message}",
   "preview.refresh": "\u5237\u65B0\u9884\u89C8",
   "settings.title": "MD Export Word",
@@ -2679,11 +2679,13 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     if (frame.contentDocument && frame.contentDocument.body.dataset.paginated !== "1") {
       this.paginateFrame();
     }
-    new import_obsidian2.Notice(t("preview.pdfGuide"), 8e3);
+    const guideNotice = new import_obsidian2.Notice(t("preview.pdfGuide"), 0);
+    setTimeout(() => guideNotice.hide(), 6e4);
     try {
       frame.contentWindow.focus();
       frame.contentWindow.print();
     } catch (error) {
+      guideNotice.hide();
       new import_obsidian2.Notice(t("preview.pdfFailed", { message: String(error?.message || error) }));
     }
   }
