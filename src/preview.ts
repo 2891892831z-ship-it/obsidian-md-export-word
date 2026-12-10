@@ -20,6 +20,7 @@ import {
   countLabelNumbers,
   fixCitationLanguageDoc,
   fixResidualCrossrefsDoc,
+  ensureBundledPandocStyle,
   mapScrollRatio,
   pandocStyleFallback,
   parseBibLanguages,
@@ -676,15 +677,28 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     };
     return runPandoc(pandocPath, buildArgs(csl), vaultRoot, t)
       .catch((primaryError) => {
-        // pandoc 对个别嵌套 CSL（Zotero citeproc-js 可渲染）会报
-        // CiteprocParseError；同目录存在 "<名字>-pandoc.csl" 兼容版时改用重试。
+        // 样式失败的两级回退（都失败才抛原始错误）：
+        // ① 同目录存在 "<名字>-pandoc.csl" 兼容版（作者机器上的常见形态）；
+        // ② 插件内置的 pandoc 兼容 GB/T 样式（其他机器的保底，任何机器可用）。
         const sibling = pandocStyleFallback(csl);
-        if (!sibling) throw primaryError;
-        return runPandoc(pandocPath, buildArgs(sibling), vaultRoot, t)
-          .catch(() => {
-            // 兼容版也失败：以原始错误为准，避免误导排查方向
-            throw primaryError;
-          });
+        const bundled = ensureBundledPandocStyle(workDir);
+        if (sibling) {
+          return runPandoc(pandocPath, buildArgs(sibling), vaultRoot, t)
+            .catch((siblingError) => {
+              if (!bundled) throw siblingError;
+              return runPandoc(pandocPath, buildArgs(bundled), vaultRoot, t)
+                .catch(() => {
+                  throw primaryError;
+                });
+            });
+        }
+        if (bundled) {
+          return runPandoc(pandocPath, buildArgs(bundled), vaultRoot, t)
+            .catch(() => {
+              throw primaryError;
+            });
+        }
+        throw primaryError;
       })
       .then(() => {
         let bodyHtml = fs.readFileSync(htmlPath, "utf8");

@@ -321,6 +321,19 @@ check("㉗ pandoc 兼容样式回退（CiteprocParseError 回归）", () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+check("㉙ 内置兼容样式可落盘（对象机器 CiteprocParseError 回归）", () => {
+  const fs = require("node:fs");
+  const osp = require("node:path");
+  const tmp = fs.mkdtempSync(require("node:os").tmpdir() + osp.sep + "bundled-style-");
+  const file = lib.ensureBundledPandocStyle(tmp);
+  assert.ok(file && file.endsWith("-pandoc.csl"), "应返回落盘路径");
+  const content = fs.readFileSync(file, "utf8");
+  assert.ok(content.startsWith("<?xml"), "应为合法 CSL（xml 头）");
+  assert.ok(content.includes("creativecommons.org/licenses/by-sa"), "CC BY-SA 权利声明必须保留");
+  assert.ok(content.length > 5000, "样式内容不应为空壳");
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
 check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
   const source = [
     "前人研究[@GuoGang2024; @ZhongKai2018]指出。",

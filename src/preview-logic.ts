@@ -598,6 +598,22 @@ export function pandocStyleFallback(stylePath) {
   }
 }
 
+import { BUNDLED_GBT_PANDOC_CSL } from "./bundled-style";
+
+// 内置兼容样式落盘：把随插件分发的 pandoc 兼容 GB/T 样式写到临时目录，
+// 返回路径。作为引用样式的最终回退（frontmatter 样式缺失或 pandoc 无法
+// 解析时），保证任何机器都能渲染引用。
+export function ensureBundledPandocStyle(workDir) {
+  try {
+    fs.mkdirSync(workDir, { recursive: true });
+    const file = path.join(workDir, "JM-Chinese-GB7714-2015-author-date-QN-both-pandoc.csl");
+    fs.writeFileSync(file, BUNDLED_GBT_PANDOC_CSL, "utf8");
+    return file;
+  } catch {
+    return "";
+  }
+}
+
 // 从 Markdown 源提取被引用的 citekey（[@a; @b] 与行内 @a 两种形态）。
 // @fig:/@tbl:/@eq: 是图表交叉引用不是文献，剔除。
 export function extractCitedKeys(source) {
