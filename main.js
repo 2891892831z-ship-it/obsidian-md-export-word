@@ -2991,7 +2991,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
       bodyHtml = stripCellAlignment(bodyHtml);
       bodyHtml = applyEqRowLayout(bodyHtml);
       return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then((withImages) => {
-        const page = buildPreviewDocument(withImages, buildPreviewCss(config), t("preview.banner"), file.path);
+        const page = buildPreviewDocument(withImages, buildPreviewCss(config), t("preview.banner"), file.basename);
         const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
         const leaf = existing || plugin.app.workspace.getRightLeaf(false);
         if (!leaf) return;
