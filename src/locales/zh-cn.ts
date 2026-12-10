@@ -29,7 +29,7 @@ export const zhCN = {
   "preview.pandocFailed": "预览失败：{message}",
   "preview.viewMissing": "预览面板未就绪，请重试。",
   "preview.pdf": "导出 PDF",
-  "preview.pdfGuide": ""preview.pdfGuide": "打印作业已在后台进行：大文档需要 1～2 分钟且无进度显示，文件写入完成前打开会提示「被占用」，请稍候再打开 PDF。"",
+  "preview.pdfGuide": "打印作业已在后台进行：大文档需要 1～2 分钟且无进度显示，文件写入完成前打开会提示「被占用」，请稍候再打开 PDF。",
   "preview.pdfFailed": "导出 PDF 失败：{message}",
   "preview.refresh": "刷新预览",
   "settings.title": "MD Export Word",

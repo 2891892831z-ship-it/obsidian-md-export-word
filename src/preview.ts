@@ -612,7 +612,9 @@ export async function runExportPreview(plugin, file, config, silent = false) {
           if (target.kind === "eq") {
             return "<span class=\"mew-eq-anchor\" data-eqid=\"" + target.id + "\">" + text + "</span>";
           }
-          return "<span class=\"mew-xref\" data-kind=\"" + target.kind + "\" data-id=\"" + target.id + "\">" + text + "</span>";
+          // 包为内部锚链接：屏幕预览 Ctrl+点击跳转；打印/导出 PDF 时保留为
+          // PDF 内部链接，指向对应图表的 id（fig:/tbl:<id>）。
+          return "<a href=\"#" + target.kind + ":" + target.id + "\" class=\"mew-xref\" data-kind=\"" + target.kind + "\" data-id=\"" + target.id + "\">" + text + "</a>";
         });
         // 引用簇条目级拆分：把 citeproc 渲染的文本按分号切成独立条目 span，
         // 每条携带对应的 citekey——点击跳转零推算、精确命中。
@@ -666,7 +668,7 @@ export function splitCitationClusterItems(html) {
       for (let i = 0; i < rawParts.length; i++) {
         const key = keys[i] || "";
         parts.push(
-          '<span class="mew-cite-item" data-key="' + key + '">' + rawParts[i] + (i < rawParts.length - 1 ? ";" : "") + "</span>"
+          '<a href="#ref:' + key + '" class="mew-cite-item" data-key="' + key + '">' + rawParts[i] + (i < rawParts.length - 1 ? ";" : "") + "</a>"
         );
       }
       return head + parts.join("") + tail;

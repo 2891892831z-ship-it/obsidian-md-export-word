@@ -1322,7 +1322,8 @@ var en = {
   "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
-  "preview.pdf": "Export PDF (print dialog)",
+  "preview.pdf": "Export PDF",
+  "preview.pdfGuide": "The print job runs in the background: large documents take 1-2 minutes with no progress display. The file stays locked until writing completes \u2014 wait before opening.",
   "preview.pdfFailed": "PDF export failed: {message}",
   "preview.refresh": "Refresh preview",
   "settings.title": "MD Export Word",
@@ -1667,7 +1668,8 @@ var zhCN = {
   "preview.vaultPathMissing": "\u65E0\u6CD5\u786E\u5B9A\u5E93\u8DEF\u5F84\uFF0C\u9884\u89C8\u4E2D\u6B62\u3002",
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
   "preview.viewMissing": "\u9884\u89C8\u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u3002",
-  "preview.pdf": "\u5BFC\u51FA PDF\uFF08\u6253\u5370\u5BF9\u8BDD\u6846\uFF09",
+  "preview.pdf": "\u5BFC\u51FA PDF",
+  "preview.pdfGuide": "\u6253\u5370\u4F5C\u4E1A\u5DF2\u5728\u540E\u53F0\u8FDB\u884C\uFF1A\u5927\u6587\u6863\u9700\u8981 1\uFF5E2 \u5206\u949F\u4E14\u65E0\u8FDB\u5EA6\u663E\u793A\uFF0C\u6587\u4EF6\u5199\u5165\u5B8C\u6210\u524D\u6253\u5F00\u4F1A\u63D0\u793A\u300C\u88AB\u5360\u7528\u300D\uFF0C\u8BF7\u7A0D\u5019\u518D\u6253\u5F00 PDF\u3002",
   "preview.pdfFailed": "\u5BFC\u51FA PDF \u5931\u8D25\uFF1A{message}",
   "preview.refresh": "\u5237\u65B0\u9884\u89C8",
   "settings.title": "MD Export Word",
@@ -2552,7 +2554,8 @@ function smartTableColumnsDoc(doc) {
 function isChineseEntry2(text) {
   const value = String(text || "");
   const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
-  return value.length > 0 && han / value.length >= 0.08;
+  const latin = (value.match(/[A-Za-z]/g) || []).length;
+  return value.length > 0 && han > latin;
 }
 function computeColumnWeights(rowLengths, colCount) {
   const weights = new Array(colCount).fill(4);
@@ -2667,9 +2670,8 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     );
     menu.showAtMouseEvent(event);
   }
-  // 导出 PDF：调起浏览器打印对话框（另存为 PDF）。
-  // 预览的 A4 纸张结构与 @page 规则匹配，浏览器打印引擎按纸张逐页输出，
-  // 中文/公式/表格保真度高于任何纯前端 PDF 库。
+  // 导出 PDF：调起浏览器打印对话框。Obsidian 沙箱内没有直接生成 PDF
+  // 文件的接口，用户在打印对话框选择 Microsoft Print to PDF 即可保存。
   exportPdf() {
     const t = this.plugin.t.bind(this.plugin);
     const frame = this.frame;
@@ -2677,6 +2679,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     if (frame.contentDocument && frame.contentDocument.body.dataset.paginated !== "1") {
       this.paginateFrame();
     }
+    new import_obsidian2.Notice(t("preview.pdfGuide"), 8e3);
     try {
       frame.contentWindow.focus();
       frame.contentWindow.print();
@@ -2733,6 +2736,16 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     if (xref && xref.dataset) {
       const anchorId = xref.dataset.kind + ":" + xref.dataset.id;
       const el = doc.getElementById(anchorId);
+      if (el) {
+        event.preventDefault();
+        this.scrollToElement(el);
+      }
+      return;
+    }
+    const item = targetEl.closest(".mew-cite-item");
+    if (item && item.dataset && item.dataset.key) {
+      const key = item.dataset.key;
+      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
       if (el) {
         event.preventDefault();
         this.scrollToElement(el);
@@ -2965,8 +2978,9 @@ async function runExportPreview(plugin, file, config, silent = false) {
         if (target.kind === "eq") {
           return '<span class="mew-eq-anchor" data-eqid="' + target.id + '">' + text2 + "</span>";
         }
-        return '<span class="mew-xref" data-kind="' + target.kind + '" data-id="' + target.id + '">' + text2 + "</span>";
+        return '<a href="#' + target.kind + ":" + target.id + '" class="mew-xref" data-kind="' + target.kind + '" data-id="' + target.id + '">' + text2 + "</a>";
       });
+      bodyHtml = splitCitationClusterItems(bodyHtml);
       bodyHtml = applyCitationLanguageFix(bodyHtml);
       bodyHtml = applyTableNoteStyle(bodyHtml);
       bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
@@ -3002,6 +3016,25 @@ async function runExportPreview(plugin, file, config, silent = false) {
       }
     );
   });
+}
+function splitCitationClusterItems(html) {
+  return html.replace(
+    /(<span class="citation"[^>]*data-cites="([^"]+)"[^>]*>)([\s\S]*?)(<\/span>)/gi,
+    (match, head, keysAttr, body, tail) => {
+      const keys = keysAttr.split(/\s+/).filter(Boolean);
+      if (keys.length <= 1) return match;
+      const rawParts = body.split(/;/);
+      if (rawParts.length !== keys.length) return match;
+      const parts = [];
+      for (let i = 0; i < rawParts.length; i++) {
+        const key = keys[i] || "";
+        parts.push(
+          '<a href="#ref:' + key + '" class="mew-cite-item" data-key="' + key + '">' + rawParts[i] + (i < rawParts.length - 1 ? ";" : "") + "</a>"
+        );
+      }
+      return head + parts.join("") + tail;
+    }
+  );
 }
 function runPandoc(pandocPath, args, cwd, t) {
   return new Promise((resolve2, reject) => {
