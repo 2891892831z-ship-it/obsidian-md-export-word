@@ -2649,6 +2649,8 @@ function buildPreviewCss(config = {}) {
     caption_size_pt: 10.5,
     caption_line_spacing: 1,
     formula_size_pt: 12,
+    note_size_pt: 7.5,
+    note_line_spacing: 1.2,
     margin_cm: 2.54,
     ...config
   };
@@ -2678,7 +2680,7 @@ function buildPreviewCss(config = {}) {
     ".mew-page h3{font-size:" + ptToPx(f.heading3_size_pt) + ";}",
     ".mew-page h4{font-size:" + ptToPx(f.heading4_size_pt) + ";}",
     ".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:8px auto 10px;font-size:" + ptToPx(f.table_size_pt) + ";line-height:" + Number(f.table_line_spacing || 1) + ";border-top:2px solid #000;border-bottom:2px solid #000;}",
-    ".mew-page th,.mew-page td{border:none;padding:3px 6px;vertical-align:middle;text-align:center;text-indent:0;min-width:3.5em;word-break:break-word;}",
+    ".mew-page th,.mew-page td{border:none;padding:3px 6px;vertical-align:middle !important;text-align:center !important;text-indent:0;min-width:3.5em;word-break:break-word;}",
     ".mew-page thead th{border-bottom:1px solid #000;font-weight:normal;}",
     ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + Number(f.caption_line_spacing || 1) + ";margin-bottom:3px;}",
     ".mew-page math{font-size:" + ptToPx(f.formula_size_pt) + ";}",
@@ -2688,6 +2690,7 @@ function buildPreviewCss(config = {}) {
     ".mew-page mark{padding:0 1px;}",
     // Word 导出后的 Zotero 正文引文为纯蓝、无下划线；文献表保持黑色。
     ".mew-page span.citation{color:#0000ff;cursor:pointer;}",
+    ".mew-page p.mew-table-note{font-size:" + ptToPx(f.note_size_pt) + ";line-height:" + Number(f.note_line_spacing || 1.2) + ";color:#2a2a2a;}",
     ".mew-page span.citation:hover{text-decoration:underline;}",
     ".mew-page .mew-xref{cursor:pointer;}",
     ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:var(--mew-xref-hover,#888);}",
@@ -2845,6 +2848,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
     }
     return '<span class="mew-xref" data-kind="' + kind + '" data-id="' + target.id + '">' + text2 + "</span>";
   });
+  bodyHtml = bodyHtml.replace(/<p>((?:<[^>]+>\s*)*注[：:])/g, (_m, head) => '<p class="mew-table-note">' + head);
   bodyHtml = bodyHtml.replace(/(<span class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
     if (!body.includes("\u7B49")) return match;
     let out = "";
@@ -2865,15 +2869,6 @@ async function runExportPreview(plugin, file, config, silent = false) {
       return '<figure id="fig:' + id + '">' + middle + "<figcaption" + figAttr + ">" + titles.fig + number + "\u3000";
     }
   );
-  const tblEntries = [...numbers.tbl.entries()];
-  let captionIndex = 0;
-  bodyHtml = bodyHtml.replace(/<caption id="tbl:/g, () => {
-    const entry = tblEntries[captionIndex];
-    captionIndex++;
-    const en2 = enTableCaptions[captionIndex - 1];
-    const enHtml = en2 ? "<br>" + en2 : "";
-    return entry ? '<caption id="tbl:' + entry[0] + '">' + titles.tbl + entry[1] + "\u3000" + enHtml + "</caption>" : '<caption id="tbl:">';
-  });
   const enTableCaptions = [];
   bodyHtml = bodyHtml.replace(
     /<div data-custom-style="Table Caption EN"[^>]*>\s*(?:<p>\s*)?([\s\S]*?)(?:\s*<\/p>)?\s*<\/div>/gi,
@@ -2882,6 +2877,16 @@ async function runExportPreview(plugin, file, config, silent = false) {
       return "";
     }
   );
+  const tblEntries = [...numbers.tbl.entries()];
+  let captionIndex = 0;
+  bodyHtml = bodyHtml.replace(/<caption>/g, () => {
+    const entry = tblEntries[captionIndex];
+    captionIndex++;
+    if (!entry) return "<caption></caption>";
+    const en2 = enTableCaptions[captionIndex - 1];
+    const enHtml = en2 ? "<br>" + en2 : "";
+    return '<caption id="tbl:' + entry[0] + '">' + titles.tbl + entry[1] + "\u3000" + enHtml + "</caption>";
+  });
   bodyHtml = bodyHtml.replace(
     /<p>\s*(<math[\s\S]*?<\/math>)\s*<span class="mew-eq-anchor" data-eqid="([A-Za-z0-9:_-]+)">([^<]*)<\/span>\s*<\/p>/g,
     (_m, mathPart, eqId, no) => '<div class="mew-eq-row" id="eq:' + eqId + '"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"

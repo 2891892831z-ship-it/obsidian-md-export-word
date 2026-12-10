@@ -545,6 +545,8 @@ function buildPreviewCss(config = {}) {
     caption_size_pt: 10.5,
     caption_line_spacing: 1,
     formula_size_pt: 12,
+    note_size_pt: 7.5,
+    note_line_spacing: 1.2,
     margin_cm: 2.54,
     ...config
   };
@@ -574,7 +576,7 @@ function buildPreviewCss(config = {}) {
     ".mew-page h3{font-size:" + ptToPx(f.heading3_size_pt) + ";}",
     ".mew-page h4{font-size:" + ptToPx(f.heading4_size_pt) + ";}",
     ".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:8px auto 10px;font-size:" + ptToPx(f.table_size_pt) + ";line-height:" + Number(f.table_line_spacing || 1) + ";border-top:2px solid #000;border-bottom:2px solid #000;}",
-    ".mew-page th,.mew-page td{border:none;padding:3px 6px;vertical-align:middle;text-align:center;text-indent:0;min-width:3.5em;word-break:break-word;}",
+    ".mew-page th,.mew-page td{border:none;padding:3px 6px;vertical-align:middle !important;text-align:center !important;text-indent:0;min-width:3.5em;word-break:break-word;}",
     ".mew-page thead th{border-bottom:1px solid #000;font-weight:normal;}",
     ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + Number(f.caption_line_spacing || 1) + ";margin-bottom:3px;}",
     ".mew-page math{font-size:" + ptToPx(f.formula_size_pt) + ";}",
@@ -584,6 +586,7 @@ function buildPreviewCss(config = {}) {
     ".mew-page mark{padding:0 1px;}",
     // Word 导出后的 Zotero 正文引文为纯蓝、无下划线；文献表保持黑色。
     ".mew-page span.citation{color:#0000ff;cursor:pointer;}",
+    ".mew-page p.mew-table-note{font-size:" + ptToPx(f.note_size_pt) + ";line-height:" + Number(f.note_line_spacing || 1.2) + ";color:#2a2a2a;}",
     ".mew-page span.citation:hover{text-decoration:underline;}",
     ".mew-page .mew-xref{cursor:pointer;}",
     ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:var(--mew-xref-hover,#888);}",
@@ -745,6 +748,8 @@ export async function runExportPreview(plugin, file, config, silent = false) {
 
   // GB/T 中文样式把英文条目的 et al. 渲染成「等」；按条目语言改回
   //（条目按分号切分，含汉字 ≥8% 视为中文条目），与正式导出口径一致。
+  // 表注/图注（“注：”开头段落）按表注字号渲染。
+  bodyHtml = bodyHtml.replace(/<p>((?:<[^>]+>\s*)*注[：:])/g, (_m, head) => "<p class=\"mew-table-note\">" + head);
   bodyHtml = bodyHtml.replace(/(<span class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
     if (!body.includes("等")) return match;
     let out = "";
@@ -764,18 +769,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
       return "<figure id=\"fig:" + id + "\">" + middle + "<figcaption" + figAttr + ">" + titles.fig + number + "　";
     }
   );
-  const tblEntries = [...numbers.tbl.entries()];
-  let captionIndex = 0;
-  bodyHtml = bodyHtml.replace(/<caption id="tbl:/g, () => {
-    const entry = tblEntries[captionIndex];
-    captionIndex++;
-    const en = enTableCaptions[captionIndex - 1];
-    const enHtml = en ? "<br>" + en : "";
-    return entry ? "<caption id=\"tbl:" + entry[0] + "\">" + titles.tbl + entry[1] + "　" + enHtml + "</caption>" : "<caption id=\"tbl:\">";
-  });
-
-  // 英文表题块（Table Caption EN）在源文档里位于其表格之后；导出排版会把
-  // 它移到表格上方（中文表题之下）。这里收集 EN 表题内容，注入对应表格的
+  // EN 表题收集（占位符替换后进行，内容已带编号）；随后注入对应表格的
   // caption 内（第 k 个 EN 块对应第 k 个表格），中文之下换行呈现。
   const enTableCaptions = [];
   bodyHtml = bodyHtml.replace(
@@ -785,6 +779,16 @@ export async function runExportPreview(plugin, file, config, silent = false) {
       return "";
     }
   );
+  const tblEntries = [...numbers.tbl.entries()];
+  let captionIndex = 0;
+  bodyHtml = bodyHtml.replace(/<caption>/g, () => {
+    const entry = tblEntries[captionIndex];
+    captionIndex++;
+    if (!entry) return "<caption></caption>";
+    const en = enTableCaptions[captionIndex - 1];
+    const enHtml = en ? "<br>" + en : "";
+    return "<caption id=\"tbl:" + entry[0] + "\">" + titles.tbl + entry[1] + "　" + enHtml + "</caption>";
+  });
 
   // 公式行布局：display 公式居中、编号靠右（Word 论文标准格式）。
   // pandoc 把 $$ 块后的 {#eq:id} 占位符解析进公式所在段落；编号替换时
