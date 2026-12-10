@@ -620,11 +620,11 @@ export function extractBibEntries(bibText, citedKeys) {
   const wantedLower = new Set(wanted.map((k) => k.toLowerCase()));
   // 边界用宽匹配（@type{ 后不强制逗号）：@comment{} 等非条目块也要作为
   // 分界，否则其内容会被并进上一个条目的切片。
-  const headRe = /@([A-Za-z]+)\s*\{/g;
+  const headRe = /@([A-Za-z]+)\s*\{\s*([^,\s{}]*)/g;
   const heads = [];
   let m;
   while ((m = headRe.exec(text))) {
-    heads.push({ type: m[1].toLowerCase(), key: m[2], start: m.index });
+    heads.push({ type: m[1].toLowerCase(), key: (m[2] || "").trim(), start: m.index });
   }
   const parts = [];
   const foundLower = new Set();

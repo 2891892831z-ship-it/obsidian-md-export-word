@@ -2701,11 +2701,11 @@ function extractBibEntries(bibText, citedKeys) {
   const text = String(bibText || "");
   const wanted = (Array.isArray(citedKeys) ? citedKeys : []).map((k) => String(k));
   const wantedLower = new Set(wanted.map((k) => k.toLowerCase()));
-  const headRe = /@([A-Za-z]+)\s*\{/g;
+  const headRe = /@([A-Za-z]+)\s*\{\s*([^,\s{}]*)/g;
   const heads = [];
   let m;
   while (m = headRe.exec(text)) {
-    heads.push({ type: m[1].toLowerCase(), key: m[2], start: m.index });
+    heads.push({ type: m[1].toLowerCase(), key: (m[2] || "").trim(), start: m.index });
   }
   const parts = [];
   const foundLower = /* @__PURE__ */ new Set();
