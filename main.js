@@ -2811,6 +2811,9 @@ async function runExportPreview(plugin, file, config, silent = false) {
     const number = map ? map.get(target.id) : null;
     if (number == null) return "";
     const text2 = target.refOnly ? String(number) : label + " " + number;
+    if (target.kind === "eq") {
+      return '<span class="mew-eq-anchor" data-eqid="' + target.id + '">' + text2 + "</span>";
+    }
     return '<span class="mew-xref" data-kind="' + kind + '" data-id="' + target.id + '">' + text2 + "</span>";
   });
   bodyHtml = bodyHtml.replace(/(<span class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
@@ -2844,22 +2847,9 @@ async function runExportPreview(plugin, file, config, silent = false) {
     /<div data-custom-style="Table Caption EN"[^>]*>([\s\S]*?)<\/div>((?:(?!<table)[\s\S])*?)<table/gi,
     (match, inner, between) => '<div data-custom-style="Table Caption EN">' + inner + "</div>" + between + "<table"
   );
-  bodyHtml = bodyHtml.replace(/<p>MEXWRREF(\d+)END<\/p>/g, (m, index) => {
-    const t2 = targets[Number(index)];
-    if (!t2 || t2.kind !== "eq") return m;
-    return '<p data-eqid="eq:' + t2.id + '">MEXWRREF' + index + "END</p>";
-  });
   bodyHtml = bodyHtml.replace(
-    /(<p[^>]*data-eqid="([^"]+)"[^>]*>)\s*(<math[\s\S]*?<\/math>)\s*((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)\s*<\/p>/g,
-    (_m, pHead, eqId, mathPart, no) => '<div class="mew-eq-row" id="' + eqId + '"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"
-  );
-  bodyHtml = bodyHtml.replace(
-    /<p>\s*(<math[\s\S]*?<\/math>)\s*((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)\s*<\/p>/g,
-    (_m, mathPart, no) => '<div class="mew-eq-row"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"
-  );
-  bodyHtml = bodyHtml.replace(
-    /<p>(<math[\s\S]*?<\/math>)<\/p>\s*<p>((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)<\/p>/g,
-    (_m, mathPart, no) => '<div class="mew-eq-row"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"
+    /<p>\s*(<math[\s\S]*?<\/math>)\s*<span class="mew-eq-anchor" data-eqid="([A-Za-z0-9:_-]+)">([^<]*)<\/span>\s*<\/p>/g,
+    (_m, mathPart, eqId, no) => '<div class="mew-eq-row" id="eq:' + eqId + '"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"
   );
   bodyHtml = await resolvePreviewImages(plugin, bodyHtml, file.path, vaultRoot);
   const page = wrapPreviewHtml(plugin, bodyHtml, config, file.path);

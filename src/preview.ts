@@ -705,6 +705,10 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     const number = map ? map.get(target.id) : null;
     if (number == null) return "";
     const text = target.refOnly ? String(number) : label + " " + number;
+    // 公式编号输出为带 data-eqid 的锚 span：公式行重排据此生成行锚点。
+    if (target.kind === "eq") {
+      return "<span class=\"mew-eq-anchor\" data-eqid=\"" + target.id + "\">" + text + "</span>";
+    }
     // 包为可点击的引用 span：预览面板点击后跳转到对应图表/公式。
     return "<span class=\"mew-xref\" data-kind=\"" + kind + "\" data-id=\"" + target.id + "\">" + text + "</span>";
   });
@@ -747,33 +751,13 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   );
 
   // 公式行布局：display 公式居中、编号靠右（Word 论文标准格式）。
-  // pandoc 会把 $$ 块后的 {#eq:id} 占位符解析进公式所在段落，这里把它
-  // 重排为 flex 行；行上保留 id 供点击跳转定位。
-  bodyHtml = bodyHtml.replace(/<p>MEXWRREF(\d+)END<\/p>/g, (m, index) => {
-    const t = targets[Number(index)];
-    if (!t || t.kind !== "eq") return m;
-    return "<p data-eqid=\"eq:" + t.id + "\">MEXWRREF" + index + "END</p>";
-  });
+  // pandoc 把 $$ 块后的 {#eq:id} 占位符解析进公式所在段落；编号替换时
+  // 该占位符输出为带 data-eqid 的锚 span，这里据此把整段重排为 flex 行
+  // 并将锚 id 提升到行上，供正文"式 N"点击跳转定位。
   bodyHtml = bodyHtml.replace(
-    /(<p[^>]*data-eqid="([^"]+)"[^>]*>)\s*(<math[\s\S]*?<\/math>)\s*((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)\s*<\/p>/g,
-    (_m, pHead, eqId, mathPart, no) =>
-      "<div class=\"mew-eq-row\" id=\"" + eqId + "\"><span class=\"mew-eq-body\">" + mathPart +
-      "</span><span class=\"mew-eq-no\">" + no + "</span></div>"
-  );
-
-  // 公式行布局：display 公式居中、编号靠右（Word 论文标准格式）。
-  // pandoc 会把 $$ 块后的 {#eq:id} 占位符解析进公式所在段落，这里把它
-  // 重排为 flex 行；编号独立成段的形式也一并合并。
-  bodyHtml = bodyHtml.replace(
-    /<p>\s*(<math[\s\S]*?<\/math>)\s*((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)\s*<\/p>/g,
-    (_m, mathPart, no) =>
-      "<div class=\"mew-eq-row\"><span class=\"mew-eq-body\">" + mathPart +
-      "</span><span class=\"mew-eq-no\">" + no + "</span></div>"
-  );
-  bodyHtml = bodyHtml.replace(
-    /<p>(<math[\s\S]*?<\/math>)<\/p>\s*<p>((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)<\/p>/g,
-    (_m, mathPart, no) =>
-      "<div class=\"mew-eq-row\"><span class=\"mew-eq-body\">" + mathPart +
+    /<p>\s*(<math[\s\S]*?<\/math>)\s*<span class="mew-eq-anchor" data-eqid="([A-Za-z0-9:_-]+)">([^<]*)<\/span>\s*<\/p>/g,
+    (_m, mathPart, eqId, no) =>
+      "<div class=\"mew-eq-row\" id=\"eq:" + eqId + "\"><span class=\"mew-eq-body\">" + mathPart +
       "</span><span class=\"mew-eq-no\">" + no + "</span></div>"
   );
 
