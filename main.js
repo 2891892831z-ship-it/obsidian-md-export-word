@@ -2762,6 +2762,14 @@ async function runExportPreview(plugin, file, config, silent = false) {
     captionIndex++;
     return entry ? "<caption>" + titles.tbl + entry[1] + "\u3000" : "<caption>";
   });
+  bodyHtml = bodyHtml.replace(
+    /<p>\s*(<math[\s\S]*?<\/math>)\s*((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)\s*<\/p>/g,
+    (_m, mathPart, no) => '<div class="mew-eq-row"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"
+  );
+  bodyHtml = bodyHtml.replace(
+    /<p>(<math[\s\S]*?<\/math>)<\/p>\s*<p>((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)<\/p>/g,
+    (_m, mathPart, no) => '<div class="mew-eq-row"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"
+  );
   bodyHtml = await resolvePreviewImages(plugin, bodyHtml, file.path, vaultRoot);
   const page = wrapPreviewHtml(plugin, bodyHtml, config, file.path);
   const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];

@@ -656,6 +656,22 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     return entry ? "<caption>" + titles.tbl + entry[1] + "　" : "<caption>";
   });
 
+  // 公式行布局：display 公式居中、编号靠右（Word 论文标准格式）。
+  // pandoc 会把 $$ 块后的 {#eq:id} 占位符解析进公式所在段落，这里把它
+  // 重排为 flex 行；编号独立成段的形式也一并合并。
+  bodyHtml = bodyHtml.replace(
+    /<p>\s*(<math[\s\S]*?<\/math>)\s*((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)\s*<\/p>/g,
+    (_m, mathPart, no) =>
+      "<div class=\"mew-eq-row\"><span class=\"mew-eq-body\">" + mathPart +
+      "</span><span class=\"mew-eq-no\">" + no + "</span></div>"
+  );
+  bodyHtml = bodyHtml.replace(
+    /<p>(<math[\s\S]*?<\/math>)<\/p>\s*<p>((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)<\/p>/g,
+    (_m, mathPart, no) =>
+      "<div class=\"mew-eq-row\"><span class=\"mew-eq-body\">" + mathPart +
+      "</span><span class=\"mew-eq-no\">" + no + "</span></div>"
+  );
+
   bodyHtml = await resolvePreviewImages(plugin, bodyHtml, file.path, vaultRoot);
   const page = wrapPreviewHtml(plugin, bodyHtml, config, file.path);
 

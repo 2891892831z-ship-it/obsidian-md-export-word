@@ -105,3 +105,17 @@
 .mew-export-preview-frame {
   height: calc(100% - 29px);
 }
+.mew-eq-row {
+  display: flex;
+  align-items: center;
+  margin: 6px 0;
+}
+.mew-eq-body {
+  flex: 1;
+  text-align: center;
+}
+.mew-eq-no {
+  flex-shrink: 0;
+  margin-left: 1em;
+  text-indent: 0;
+}
