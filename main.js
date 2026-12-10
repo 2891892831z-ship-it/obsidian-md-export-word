@@ -2169,9 +2169,9 @@ var IMAGE_MIME = {
   ".bmp": "image/bmp",
   ".avif": "image/avif"
 };
-var IMAGE_INLINE_LIMIT = 30 * 1024 * 1024;
-var IMAGE_PREVIEW_WIDTH = 700;
-var IMAGE_DECODE_LIMIT = 12 * 1024 * 1024;
+var IMAGE_INLINE_LIMIT = 40 * 1024 * 1024;
+var IMAGE_PREVIEW_WIDTH = 1200;
+var IMAGE_DECODE_LIMIT = 25 * 1024 * 1024;
 var REFRESH_DEBOUNCE_MS = 1500;
 function ptToPx(value) {
   const n = Number(value);
@@ -2347,6 +2347,13 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       first = false;
       used += height;
     }
+    for (let p = 0; p < pages.length; p++) {
+      const pageEl = pages[p].parentNode;
+      const pageNo = doc.createElement("div");
+      pageNo.className = "mew-page-no";
+      pageNo.textContent = p + 1 + " / " + pages.length;
+      pageEl.appendChild(pageNo);
+    }
     const banner = doc.body.querySelector(".mew-preview-banner");
     if (banner) doc.body.insertBefore(banner, doc.body.firstChild);
   }
@@ -2476,7 +2483,7 @@ function downscaleImage(buffer, mime, maxWidth) {
           const context = canvas.getContext("2d");
           context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
           if (bitmap.close) bitmap.close();
-          resolve2(canvas.toDataURL("image/jpeg", 0.78));
+          resolve2(canvas.toDataURL("image/jpeg", 0.88));
         } catch (error) {
           if (bitmap.close) bitmap.close();
           resolve2("");
@@ -2517,8 +2524,12 @@ function buildPreviewCss(config = {}) {
     "font-size:" + ptToPx(f.body_size_pt) + ";line-height:" + Number(f.body_line_spacing || 1.5) + ";}",
     ".mew-preview-banner{position:fixed;top:0;left:0;right:0;z-index:9;background:#fff8e1;border-bottom:1px solid #dcc36a;color:#6b5b1e;",
     "font-family:system-ui,sans-serif;font-size:12px;line-height:1.4;padding:5px 14px;text-indent:0;text-align:left;}",
-    ".mew-page{width:794px;min-height:1123px;padding:" + pagePad + "px;background:#ffffff;margin:12px auto;box-shadow:0 1px 5px rgba(0,0,0,.28);box-sizing:border-box;}",
+    ".mew-page{width:794px;min-height:1123px;padding:" + pagePad + "px;background:#ffffff;margin:12px auto;box-shadow:0 1px 5px rgba(0,0,0,.28);box-sizing:border-box;position:relative;}",
     ".mew-page-content{min-height:" + (1123 - pagePad * 2) + "px;}",
+    ".mew-page-no{position:absolute;bottom:" + Math.round(pagePad / 2.5) + "px;left:0;right:0;text-align:center;color:#4a4a4a;",
+    "font-size:" + ptToPx(9) + ";font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;text-indent:0;}",
+    "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
+    "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
     ".mew-page p{margin:0 0 .35em;text-align:justify;text-indent:" + (Number.isFinite(indent) ? indent : 2) + "em;}",
     ".mew-page h1.title{font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + Number(f.title_line_spacing || 1.5) + ";}",
     "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + Number(f.caption_line_spacing || 1) + ";margin:2px 0;}",
