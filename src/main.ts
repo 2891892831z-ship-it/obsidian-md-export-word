@@ -2047,6 +2047,18 @@ class MdExportWordSettingTab extends PluginSettingTab {
           })
       );
 
+    new Setting(containerEl)
+      .setName(t("settings.scrollSync.name"))
+      .setDesc(t("settings.scrollSync.desc"))
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.exportSettings.scrollSync !== false)
+          .onChange(async (value) => {
+            this.plugin.exportSettings.scrollSync = value;
+            await this.plugin.saveData(this.plugin.exportSettings);
+          })
+      );
+
     const detectedTarget = detectedRuntimeTargetId();
     new Setting(containerEl)
       .setName(t("settings.runtimePlatform.name"))

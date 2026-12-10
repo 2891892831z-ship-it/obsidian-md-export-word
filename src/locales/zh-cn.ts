@@ -45,6 +45,9 @@ export const zhCN = {
   "settings.autoOpen.name": "导出成功后自动打开 Word",
   "settings.autoOpen.desc":
     "默认开启；只有导出和自动自检均成功时才会打开生成的 .docx。",
+  "settings.scrollSync.name": "预览与编辑器双向滚动同步",
+  "settings.scrollSync.desc":
+    "默认开启：滚动右侧导出效果预览时左侧编辑器跟随，反之亦然；关闭后两侧各自独立滚动。",
   "settings.runtimePlatform.name": "运行时平台",
   "settings.runtimePlatform.desc":
     "默认自动识别；仅在 Apple Silicon Mac 需要用 Rosetta 运行 Intel 二进制时手动调整。",

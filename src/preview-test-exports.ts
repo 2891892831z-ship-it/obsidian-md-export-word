@@ -3,6 +3,7 @@
 // obsidian 在测试中被 stub（见 scripts/test-preview.mjs）。
 export {
   PLACEHOLDER_PATTERN,
+  annotateCitationAnchors,
   buildPreviewCss,
   applyCitationLanguageFix,
   applyEqRowLayout,
@@ -16,3 +17,4 @@ export {
   stripCellAlignment
 } from "./preview";
 export { fixCitationLanguageDoc, fixResidualCrossrefsDoc, smartTableColumnsDoc } from "./preview";
+export { mapScrollRatio } from "./preview-logic";

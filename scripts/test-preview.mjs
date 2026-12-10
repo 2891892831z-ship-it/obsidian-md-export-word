@@ -185,5 +185,56 @@ check("⑪ DOM 层 et al. 修正（英文条目回归）", () => {
 
 // ── 历史问题清单完 ──
 
+check("⑫ 重排簇的锚点归一化（点郭刚跳钟锴回归）", () => {
+  // GB/T 样式按引用编号重排簇内条目：源顺序 A;B，渲染顺序 B;A。
+  // 每条锚点必须用自己 href 里的 key，绝不能按位置配 data-cites 的 key。
+  const rendered =
+    '<span class="citation" data-cites="ZhongKai2018 GuoGang2024">' +
+    '(<a href="#ref-GuoGang2024" role="doc-biblioref">郭刚 et al., 2024</a>; ' +
+    '<a href="#ref-ZhongKai2018" role="doc-biblioref">钟锴 et al., 2018</a>)</span>';
+  const out = lib.annotateCitationAnchors(rendered);
+  const anchors = [...out.matchAll(/<a href="#ref-([^"]+)" class="mew-cite-item" data-key="([^"]+)"/g)];
+  assert.equal(anchors.length, 2, "两条锚点都应补齐 class 与 data-key");
+  assert.equal(anchors[0][1], "GuoGang2024", "第一条（渲染为郭刚）href 应保持自身 key");
+  assert.equal(anchors[0][2], "GuoGang2024", "第一条 data-key 必须是郭刚（渲染顺序无关源顺序）");
+  assert.equal(anchors[1][2], "ZhongKai2018", "第二条 data-key 必须是钟锴");
+  assert.ok(!out.includes("#ref:"), "旧版 #ref: 冒号 href 应绝迹（它指向不存在的 id，原生跳转变空白）");
+});
+
+check("⑬ 无锚点簇兜底拆分仍指向真实条目 id", () => {
+  const rendered =
+    '<span class="citation" data-cites="KeyA KeyB">(甲 et al., 2020; 乙 et al., 2021)</span>';
+  const out = lib.annotateCitationAnchors(rendered);
+  assert.ok(out.includes('href="#ref-KeyA"'), "兜底 href 应为 #ref-KeyA（横线，真实 id）");
+  assert.ok(out.includes('href="#ref-KeyB"'), "兜底 href 应为 #ref-KeyB");
+  assert.ok(!out.includes("#ref:"), "兜底也不应再产生 #ref: 冒号 href");
+});
+
+check("⑭ 引用无下划线仅蓝色（PDF 下划线回归）", () => {
+  const css = lib.buildPreviewCss({});
+  assert.ok(css.includes(".mew-page span.citation a,.mew-page a.mew-cite-item{color:#0000ff;text-decoration:none;}"),
+    "引用锚点必须显式压掉浏览器默认下划线");
+  assert.ok(!css.includes(".mew-page span.citation:hover{text-decoration:underline;}"),
+    "引用簇悬停不应再出现下划线");
+});
+
+check("⑮ 打印分页几何（PDF 分割漂移回归）", () => {
+  const css = lib.buildPreviewCss({});
+  assert.ok(css.includes(".mew-page{width:210mm;min-height:0;height:297mm;"),
+    "打印页高必须与 @page 精确相等（297mm），1123px 会逐页累积 0.5px 漂移");
+  assert.ok(css.includes(".mew-page:last-of-type{page-break-after:auto;"),
+    "末页必须取消 break-after，避免多出空白尾页");
+});
+
+check("⑯ 滚动同步比例映射（双向滚动回归）", () => {
+  assert.equal(lib.mapScrollRatio(0, 1000, 500), 0, "顶部映到顶部");
+  assert.equal(lib.mapScrollRatio(1000, 1000, 500), 500, "底部映到底部");
+  assert.equal(lib.mapScrollRatio(500, 1000, 500), 250, "中点比例映射");
+  assert.equal(lib.mapScrollRatio(500, 0, 500), 0, "源不可滚动时为 0（防除零）");
+  assert.equal(lib.mapScrollRatio(500, 1000, 0), 0, "目标不可滚动时为 0（防除零）");
+  assert.equal(lib.mapScrollRatio(2000, 1000, 500), 500, "超界夹取到底部");
+  assert.equal(lib.mapScrollRatio(-5, 1000, 500), 0, "负值夹取到顶部");
+});
+
 console.log(failures === 0 ? "\n=== 全部通过 ===" : `\n=== ${failures} 项失败 ===`);
 process.exit(failures === 0 ? 0 : 1);

@@ -20,6 +20,7 @@ import {
   countLabelNumbers,
   fixCitationLanguageDoc,
   fixResidualCrossrefsDoc,
+  mapScrollRatio,
   replaceCrossReferences,
   resolveBibliographyConfig,
   resolvePreviewImages,
@@ -44,6 +45,13 @@ export {
 
 export const PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
 const REFRESH_DEBOUNCE_MS = 1500;
+// 双向滚动同步的防乒乓锁：程序化滚动触发的事件在此时间窗内被忽略。
+const SYNC_LOCK_MS = 160;
+
+// decodeURIComponent 的安全版：编码异常时退回原串，不阻断跳转。
+function decodeURIComponentSafe(text) {
+  try { return decodeURIComponent(text); } catch { return text; }
+}
 
 // ── DOM 层处理（标准 DOM API，linkedom 可测）──
 
@@ -186,6 +194,8 @@ export class ExportPreviewView extends ItemView {
     this.refreshTimer = null;
     this.labelNumbers = null;
     this.labelTitles = null;
+    this.syncLock = 0;
+    this.mdSyncFrame = 0;
   }
 
   getViewType() {
@@ -227,6 +237,11 @@ export class ExportPreviewView extends ItemView {
       doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
       // 点击跳转：图表/公式引用 → 对应位置；文献引用 → 文献表条目
       doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
+      // 预览滚动 → MD 编辑器跟随（文档随刷新整体替换，监听器随之销毁，无需手动解绑）
+      const previewScroller = doc.scrollingElement || doc.documentElement;
+      if (previewScroller) {
+        previewScroller.addEventListener("scroll", () => this.syncFromPreview(previewScroller), { passive: true });
+      }
       const images = Array.from(doc.images);
       void Promise.all(
         images.map((image) =>
@@ -259,6 +274,14 @@ export class ExportPreviewView extends ItemView {
           void this.refresh();
         }, REFRESH_DEBOUNCE_MS);
       })
+    );
+    // MD 编辑器滚动 → 预览跟随：捕获阶段监听主窗口全部滚动事件，
+    // 处理器内部再过滤出源笔记编辑器的滚动容器（叶子开关不影响此单一绑定）。
+    this.registerDomEvent(
+      window,
+      "scroll",
+      (event) => this.handleWindowScrollCapture(event),
+      { capture: true }
     );
   }
 
@@ -306,6 +329,10 @@ export class ExportPreviewView extends ItemView {
   onClose() {
     globalThis.clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
+    if (this.mdSyncFrame) {
+      globalThis.cancelAnimationFrame(this.mdSyncFrame);
+      this.mdSyncFrame = 0;
+    }
     this.contentEl.empty();
     this.frame = null;
   }
@@ -351,27 +378,29 @@ export class ExportPreviewView extends ItemView {
     });
   }
 
-  // 预览内点击跳转：图表/公式引用 span → 图表位置；文献引用 → 文献表条目。
-  // 仅 Ctrl/Cmd+点击 触发，普通点击保持阅读不被打断。
+  // 预览内点击跳转：文献引用 → 文献表条目；图表/公式引用 → 对应位置。
+  // 仅 Ctrl/Cmd+点击 触发跳转；无论是否按 Ctrl 都拦截引用锚点的原生跳转
+  //（不按 Ctrl 时点击不应发生任何事，避免 iframe 原生锚点跳到顶部出现"空白"）。
   handlePreviewClick(event, doc) {
-    if (!(event.ctrlKey || event.metaKey)) return;
     const targetEl = event.target;
     if (!targetEl || typeof targetEl.closest !== "function") return;
+    // 文献引用锚点：citeproc/归一化输出的每条 <a href="#ref-KEY"> 自带
+    // 正确 key（与簇内渲染顺序无关），直接按 href 定位，零推算。
+    const anchor = targetEl.closest("a.mew-cite-item");
+    if (anchor) {
+      event.preventDefault();
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = (anchor.dataset && anchor.dataset.key) || decodeURIComponentSafe((anchor.getAttribute("href") || "").replace(/^#ref-/, ""));
+      if (!key) return;
+      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
+      if (el) this.scrollToElement(el);
+      return;
+    }
+    if (!(event.ctrlKey || event.metaKey)) return;
     const xref = targetEl.closest(".mew-xref");
     if (xref && xref.dataset) {
       const anchorId = xref.dataset.kind + ":" + xref.dataset.id;
       const el = doc.getElementById(anchorId);
-      if (el) {
-        event.preventDefault();
-        this.scrollToElement(el);
-      }
-      return;
-    }
-    // 条目级 span（拆分后的单条引用）优先：直接按 data-key 跳转
-    const item = targetEl.closest(".mew-cite-item");
-    if (item && item.dataset && item.dataset.key) {
-      const key = item.dataset.key;
-      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
       if (el) {
         event.preventDefault();
         this.scrollToElement(el);
@@ -395,6 +424,82 @@ export class ExportPreviewView extends ItemView {
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.add("mew-flash");
     setTimeout(() => el.classList.remove("mew-flash"), 4000);
+  }
+
+  // ── 双向滚动同步：MD 编辑器 ⇄ 预览面板 ──
+  // 预览侧滚动容器是 iframe 内部文档（页高跟随内容）；
+  // MD 侧是各叶子编辑器的 CM6 scrollDOM。两侧都按可滚动范围等比例映射，
+  // 程序化滚动用时间戳锁防止乒乓。
+
+  syncEnabled() {
+    const settings = this.plugin.exportSettings;
+    return !settings || settings.scrollSync !== false;
+  }
+
+  // 源笔记当前在所有 markdown 叶子中的编辑器滚动容器（可能多窗格打开）。
+  getMarkdownScrollers() {
+    const out = [];
+    if (!(this.sourceFile instanceof TFile)) return out;
+    let leaves = [];
+    try { leaves = this.plugin.app.workspace.getLeavesOfType("markdown") || []; } catch { return out; }
+    for (const leaf of leaves) {
+      const view = leaf && leaf.view;
+      if (!view || typeof view.getFile !== "function") continue;
+      let file = null;
+      try { file = view.getFile(); } catch { continue; }
+      if (!file || file.path !== this.sourceFile.path) continue;
+      const scroller = view.editor && view.editor.cm && view.editor.cm.scrollDOM;
+      if (scroller) out.push(scroller);
+    }
+    return out;
+  }
+
+  // MD 编辑器滚动 → 预览跟随（rAF 节流，一帧最多写一次）。
+  syncFromMarkdown(scroller) {
+    if (this.mdSyncFrame) return;
+    this.mdSyncFrame = globalThis.requestAnimationFrame(() => {
+      this.mdSyncFrame = 0;
+      if (!this.syncEnabled() || Date.now() < this.syncLock) return;
+      const doc = this.frame && this.frame.contentDocument;
+      const target = doc && (doc.scrollingElement || doc.documentElement);
+      if (!target || !scroller || !scroller.isConnected) return;
+      const top = mapScrollRatio(
+        scroller.scrollTop,
+        scroller.scrollHeight - scroller.clientHeight,
+        target.scrollHeight - target.clientHeight
+      );
+      if (Math.abs(target.scrollTop - top) < 2) return;
+      this.syncLock = Date.now() + SYNC_LOCK_MS;
+      target.scrollTop = top;
+    });
+  }
+
+  // 预览滚动 → MD 编辑器跟随。
+  syncFromPreview(previewScroller) {
+    if (!this.syncEnabled() || Date.now() < this.syncLock) return;
+    const scrollers = this.getMarkdownScrollers();
+    if (!scrollers.length) return;
+    const srcMax = previewScroller.scrollHeight - previewScroller.clientHeight;
+    for (const scroller of scrollers) {
+      const top = mapScrollRatio(
+        previewScroller.scrollTop,
+        srcMax,
+        scroller.scrollHeight - scroller.clientHeight
+      );
+      if (Math.abs(scroller.scrollTop - top) < 2) continue;
+      this.syncLock = Date.now() + SYNC_LOCK_MS;
+      scroller.scrollTop = top;
+    }
+  }
+
+  // 主窗口捕获阶段滚动：只认源笔记编辑器的滚动容器，其余（设置页、
+  // 其他笔记窗格等）一律忽略。单一绑定不随叶子开合失效。
+  handleWindowScrollCapture(event) {
+    const target = event && event.target;
+    if (!target || target.nodeType !== 1) return;
+    const scrollers = this.getMarkdownScrollers();
+    if (!scrollers.length || scrollers.indexOf(target) === -1) return;
+    this.syncFromMarkdown(target);
   }
 
   // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
@@ -429,16 +534,26 @@ export class ExportPreviewView extends ItemView {
     const rootStyle = win.getComputedStyle(pages[0].parentNode);
     const padY = parseFloat(rootStyle.paddingTop) || 90;
     const avail = PAGE_H - padY * 2;
-    // 先把元素放进首页测实际高度（页宽会影响折行），再按高度决策分页。
+    // 先把元素放进首页测实际堆叠位置（页宽会影响折行）。超高图片先压到
+    // 版心内（与 Word 导出的纵向缩放行为一致），否则它在任何页都放不下。
+    for (const el of nodes) content.appendChild(el);
+    for (const img of Array.from(content.querySelectorAll("img"))) {
+      if (img.getBoundingClientRect().height > avail - 24) {
+        img.style.maxHeight = (avail - 24) + "px";
+        img.style.width = "auto";
+      }
+    }
+    // 相邻元素 offsetTop 之差即净高：自动计入外边距折叠，比逐个累加
+    // margin 更接近真实排版，分页点更准。
     const heights = [];
-    for (const el of nodes) {
-      content.appendChild(el);
-      const style = win.getComputedStyle(el);
-      heights.push(
-        el.getBoundingClientRect().height +
-        (parseFloat(style.marginTop) || 0) +
-        (parseFloat(style.marginBottom) || 0)
-      );
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (i < nodes.length - 1) {
+        heights.push(nodes[i + 1].offsetTop - el.offsetTop);
+      } else {
+        const style = win.getComputedStyle(el);
+        heights.push(el.offsetHeight + (parseFloat(style.marginBottom) || 0));
+      }
     }
     const pageGroups = computePageBreaks(heights, avail);
     // 按 group 重新分配元素到各页
@@ -579,6 +694,10 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     const args = [
       sourcePath, "--from", "markdown", "--to", "html5",
       "--citeproc", "--mathml", "--output", htmlPath,
+      // link-citations：citeproc 给每条引用输出自带正确 key 的锚点
+      //（<a href="#ref-KEY">）。GB/T 等样式会按引用编号重排簇内条目，
+      // 渲染顺序与源顺序不一致，只有 citeproc 自己的锚点能做到点哪条跳哪条。
+      "-M", "link-citations=true",
       "--resource-path", vaultRoot
     ];
     // 注意：这里刻意不加载 pandoc-crossref——实测该过滤器与本版 Pandoc 的
@@ -619,9 +738,10 @@ export async function runExportPreview(plugin, file, config, silent = false) {
           // PDF 内部链接，指向对应图表的 id（fig:/tbl:<id>）。
           return "<a href=\"#" + target.kind + ":" + target.id + "\" class=\"mew-xref\" data-kind=\"" + target.kind + "\" data-id=\"" + target.id + "\">" + text + "</a>";
         });
-        // 引用簇条目级拆分：把 citeproc 渲染的文本按分号切成独立条目 span，
-        // 每条携带对应的 citekey——点击跳转零推算、精确命中。
-        bodyHtml = splitCitationClusterItems(bodyHtml);
+        // 引用条目锚点归一化：citeproc（link-citations）已为每条引用生成
+        // 带正确 key 的锚点，这里补 data-key 供点击跳转与样式使用；
+        // 无锚点的残留簇退回文本拆分兜底。
+        bodyHtml = annotateCitationAnchors(bodyHtml);
         bodyHtml = applyCitationLanguageFix(bodyHtml);
         bodyHtml = applyTableNoteStyle(bodyHtml);
         bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
@@ -656,28 +776,41 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   });
 }
 
-// 引用簇条目级拆分：citeproc 渲染的文本按分号切成独立条目 span，
-// 每条携带对应的 citekey（data-key 与 data-cites 的顺序一致），
-// 点击跳转直接按 data-key 定位文献表条目，无需坐标推算。
-export function splitCitationClusterItems(html) {
-  return html.replace(
+// 引用条目锚点归一化。citeproc 在 link-citations 下输出
+// <a href="#ref-KEY" role="doc-biblioref">作者, 年份</a>，锚点自带正确 key，
+// 与簇内渲染顺序无关（GB/T 样式会重排，按位置配 key 必然错位——历史教训）。
+// 本函数：①给每个 #ref- 锚点补 class="mew-cite-item" 与 data-key；
+// ②簇内没有锚点时（citeproc 未链接的异常路径）退回按分号文本拆分兜底，
+// 兜底仅在 key 数与段数一致时生效，href 统一指向文献表条目 id（ref-KEY）。
+export function annotateCitationAnchors(html) {
+  let anchored = html.replace(
+    /<a href="#ref-([^"]+)"/g,
+    (_match, rawKey) => {
+      let key = rawKey;
+      try { key = decodeURIComponent(rawKey); } catch { /* 保留原样 */ }
+      return '<a href="#ref-' + rawKey + '" class="mew-cite-item" data-key="' + key + '"';
+    }
+  );
+  // 兜底：未被 citeproc 链接的多条目簇（span 内无 <a），按分号拆分。
+  anchored = anchored.replace(
     /(<span class="citation"[^>]*data-cites="([^"]+)"[^>]*>)([\s\S]*?)(<\/span>)/gi,
     (match, head, keysAttr, body, tail) => {
+      if (/<a\s/i.test(body)) return match; // 已有锚点，交给上面的归一化结果
       const keys = keysAttr.split(/\s+/).filter(Boolean);
       if (keys.length <= 1) return match;
-      // 按分号切段；段内可能含 <math>/<strong> 等内联标签，原样保留
       const rawParts = body.split(/;/);
       if (rawParts.length !== keys.length) return match; // 段数与 key 数不符时保持原样
       const parts = [];
       for (let i = 0; i < rawParts.length; i++) {
         const key = keys[i] || "";
         parts.push(
-          '<a href="#ref:' + key + '" class="mew-cite-item" data-key="' + key + '">' + rawParts[i] + (i < rawParts.length - 1 ? ";" : "") + "</a>"
+          '<a href="#ref-' + key + '" class="mew-cite-item" data-key="' + key + '">' + rawParts[i] + (i < rawParts.length - 1 ? ";" : "") + "</a>"
         );
       }
       return head + parts.join("") + tail;
     }
   );
+  return anchored;
 }
 
 function runPandoc(pandocPath, args, cwd, t) {

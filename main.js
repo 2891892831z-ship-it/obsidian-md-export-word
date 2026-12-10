@@ -1337,6 +1337,8 @@ var en = {
   "settings.repository.placeholder": "owner/obsidian-md-export-word",
   "settings.autoOpen.name": "Open Word after a successful export",
   "settings.autoOpen.desc": "Enabled by default. The generated .docx opens only after export and automatic checks both succeed.",
+  "settings.scrollSync.name": "Two-way scroll sync (preview \u21C4 editor)",
+  "settings.scrollSync.desc": "Enabled by default: scrolling the export preview follows the editor and vice versa. Turn off to scroll each side independently.",
   "settings.runtimePlatform.name": "Runtime platform",
   "settings.runtimePlatform.desc": "Detected automatically. Change this only when an Apple Silicon Mac must run Intel binaries through Rosetta.",
   "settings.runtimePlatform.auto": "Auto-detect ({target})",
@@ -1683,6 +1685,8 @@ var zhCN = {
   "settings.repository.placeholder": "owner/obsidian-md-export-word",
   "settings.autoOpen.name": "\u5BFC\u51FA\u6210\u529F\u540E\u81EA\u52A8\u6253\u5F00 Word",
   "settings.autoOpen.desc": "\u9ED8\u8BA4\u5F00\u542F\uFF1B\u53EA\u6709\u5BFC\u51FA\u548C\u81EA\u52A8\u81EA\u68C0\u5747\u6210\u529F\u65F6\u624D\u4F1A\u6253\u5F00\u751F\u6210\u7684 .docx\u3002",
+  "settings.scrollSync.name": "\u9884\u89C8\u4E0E\u7F16\u8F91\u5668\u53CC\u5411\u6EDA\u52A8\u540C\u6B65",
+  "settings.scrollSync.desc": "\u9ED8\u8BA4\u5F00\u542F\uFF1A\u6EDA\u52A8\u53F3\u4FA7\u5BFC\u51FA\u6548\u679C\u9884\u89C8\u65F6\u5DE6\u4FA7\u7F16\u8F91\u5668\u8DDF\u968F\uFF0C\u53CD\u4E4B\u4EA6\u7136\uFF1B\u5173\u95ED\u540E\u4E24\u4FA7\u5404\u81EA\u72EC\u7ACB\u6EDA\u52A8\u3002",
   "settings.runtimePlatform.name": "\u8FD0\u884C\u65F6\u5E73\u53F0",
   "settings.runtimePlatform.desc": "\u9ED8\u8BA4\u81EA\u52A8\u8BC6\u522B\uFF1B\u4EC5\u5728 Apple Silicon Mac \u9700\u8981\u7528 Rosetta \u8FD0\u884C Intel \u4E8C\u8FDB\u5236\u65F6\u624B\u52A8\u8C03\u6574\u3002",
   "settings.runtimePlatform.auto": "\u81EA\u52A8\u68C0\u6D4B\uFF08{target}\uFF09",
@@ -2365,6 +2369,15 @@ function applyEqRowLayout(html) {
     (_m, mathPart, eqId, no) => '<div class="mew-eq-row" id="eq:' + eqId + '"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"
   );
 }
+function mapScrollRatio(sourceTop, sourceMax, targetMax) {
+  const sMax = Number(sourceMax);
+  const tMax = Number(targetMax);
+  const sTop = Number(sourceTop);
+  if (!(sMax > 0) || !(tMax > 0)) return 0;
+  if (!(sTop > 0)) return 0;
+  const ratio = Math.min(1, Math.max(0, sTop / sMax));
+  return Math.round(ratio * tMax);
+}
 function buildPreviewCss(config = {}) {
   const f = {
     east_asia_font: "\u5B8B\u4F53",
@@ -2423,16 +2436,24 @@ function buildPreviewCss(config = {}) {
     ".mew-eq-no{flex-shrink:0;margin-left:1em;text-indent:0;}",
     ".mew-page mark{padding:0 1px;}",
     // Word 导出后的 Zotero 正文引文为纯蓝、无下划线；文献表保持黑色。
-    ".mew-page span.citation{color:#0000ff;cursor:pointer;}",
+    // 引用条目是真实锚点（<a>），必须显式压掉浏览器默认的下划线与配色。
+    ".mew-page span.citation{color:#0000ff;}",
+    ".mew-page span.citation a,.mew-page a.mew-cite-item{color:#0000ff;text-decoration:none;}",
+    ".mew-page span.citation a:hover,.mew-page a.mew-cite-item:hover{color:#0000ff;text-decoration:none;}",
     ".mew-page p.mew-table-note{font-size:" + ptToPx(f.note_size_pt) + ";line-height:" + Number(f.note_line_spacing || 1.2) + ";color:#2a2a2a;}",
-    ".mew-page span.citation:hover{text-decoration:underline;}",
     ".mew-page .mew-xref{cursor:pointer;}",
+    ".mew-page .mew-xref{text-decoration:none;}",
     ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:#888;}",
     ".mew-flash{background:#fff3a3;outline:2px solid #f59e0b;outline-offset:2px;transition:background .8s ease,outline-color .8s ease;}",
     "div#refs{text-indent:0;}",
     "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}",
-    // 打印 / 导出 PDF：隐藏界面元素、每张 A4 纸独占一页
-    "@media print{body{background:#ffffff;padding:0;}.mew-preview-banner{display:none !important;}.mew-page{margin:0;box-shadow:none;page-break-after:always;}}",
+    // 打印 / 导出 PDF：隐藏界面元素、每张 A4 纸独占一页。打印页高必须用
+    // 297mm 与 @page 精确相等——用 1123px 会让每页多出约 0.5px，逐页累积
+    // 后 PDF 分割线漂移、出现窄条空白页。末页取消 break-after，避免多出
+    // 一张空白尾页。
+    "@media print{body{background:#ffffff;padding:0;}.mew-preview-banner{display:none !important;}",
+    ".mew-page{width:210mm;min-height:0;height:297mm;margin:0;box-shadow:none;page-break-after:always;break-after:page;overflow:hidden;}",
+    ".mew-page:last-of-type{page-break-after:auto;break-after:auto;}}",
     "@page{size:A4;margin:0;}"
   ].join("");
 }
@@ -2475,6 +2496,14 @@ function resolveBibliographyConfig(frontmatter, vaultRoot) {
 // src/preview.ts
 var PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
 var REFRESH_DEBOUNCE_MS = 1500;
+var SYNC_LOCK_MS = 160;
+function decodeURIComponentSafe(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
 function fixResidualCrossrefsDoc(doc, labelNumbers, labelTitles) {
   const maps = labelNumbers;
   const titles = labelTitles || { fig: "\u56FE", tbl: "\u8868", eq: "\u5F0F" };
@@ -2594,6 +2623,8 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.refreshTimer = null;
     this.labelNumbers = null;
     this.labelTitles = null;
+    this.syncLock = 0;
+    this.mdSyncFrame = 0;
   }
   getViewType() {
     return PREVIEW_VIEW_TYPE;
@@ -2628,6 +2659,10 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       if (!doc || !doc.body) return;
       doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
       doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
+      const previewScroller = doc.scrollingElement || doc.documentElement;
+      if (previewScroller) {
+        previewScroller.addEventListener("scroll", () => this.syncFromPreview(previewScroller), { passive: true });
+      }
       const images = Array.from(doc.images);
       void Promise.all(
         images.map(
@@ -2656,6 +2691,12 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           void this.refresh();
         }, REFRESH_DEBOUNCE_MS);
       })
+    );
+    this.registerDomEvent(
+      window,
+      "scroll",
+      (event) => this.handleWindowScrollCapture(event),
+      { capture: true }
     );
   }
   showContextMenu(event) {
@@ -2692,6 +2733,10 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   onClose() {
     globalThis.clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
+    if (this.mdSyncFrame) {
+      globalThis.cancelAnimationFrame(this.mdSyncFrame);
+      this.mdSyncFrame = 0;
+    }
     this.contentEl.empty();
     this.frame = null;
   }
@@ -2728,26 +2773,27 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true).catch(() => {
     });
   }
-  // 预览内点击跳转：图表/公式引用 span → 图表位置；文献引用 → 文献表条目。
-  // 仅 Ctrl/Cmd+点击 触发，普通点击保持阅读不被打断。
+  // 预览内点击跳转：文献引用 → 文献表条目；图表/公式引用 → 对应位置。
+  // 仅 Ctrl/Cmd+点击 触发跳转；无论是否按 Ctrl 都拦截引用锚点的原生跳转
+  //（不按 Ctrl 时点击不应发生任何事，避免 iframe 原生锚点跳到顶部出现"空白"）。
   handlePreviewClick(event, doc) {
-    if (!(event.ctrlKey || event.metaKey)) return;
     const targetEl = event.target;
     if (!targetEl || typeof targetEl.closest !== "function") return;
+    const anchor = targetEl.closest("a.mew-cite-item");
+    if (anchor) {
+      event.preventDefault();
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = anchor.dataset && anchor.dataset.key || decodeURIComponentSafe((anchor.getAttribute("href") || "").replace(/^#ref-/, ""));
+      if (!key) return;
+      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
+      if (el) this.scrollToElement(el);
+      return;
+    }
+    if (!(event.ctrlKey || event.metaKey)) return;
     const xref = targetEl.closest(".mew-xref");
     if (xref && xref.dataset) {
       const anchorId = xref.dataset.kind + ":" + xref.dataset.id;
       const el = doc.getElementById(anchorId);
-      if (el) {
-        event.preventDefault();
-        this.scrollToElement(el);
-      }
-      return;
-    }
-    const item = targetEl.closest(".mew-cite-item");
-    if (item && item.dataset && item.dataset.key) {
-      const key = item.dataset.key;
-      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
       if (el) {
         event.preventDefault();
         this.scrollToElement(el);
@@ -2770,6 +2816,84 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.add("mew-flash");
     setTimeout(() => el.classList.remove("mew-flash"), 4e3);
+  }
+  // ── 双向滚动同步：MD 编辑器 ⇄ 预览面板 ──
+  // 预览侧滚动容器是 iframe 内部文档（页高跟随内容）；
+  // MD 侧是各叶子编辑器的 CM6 scrollDOM。两侧都按可滚动范围等比例映射，
+  // 程序化滚动用时间戳锁防止乒乓。
+  syncEnabled() {
+    const settings = this.plugin.exportSettings;
+    return !settings || settings.scrollSync !== false;
+  }
+  // 源笔记当前在所有 markdown 叶子中的编辑器滚动容器（可能多窗格打开）。
+  getMarkdownScrollers() {
+    const out = [];
+    if (!(this.sourceFile instanceof import_obsidian2.TFile)) return out;
+    let leaves = [];
+    try {
+      leaves = this.plugin.app.workspace.getLeavesOfType("markdown") || [];
+    } catch {
+      return out;
+    }
+    for (const leaf of leaves) {
+      const view = leaf && leaf.view;
+      if (!view || typeof view.getFile !== "function") continue;
+      let file = null;
+      try {
+        file = view.getFile();
+      } catch {
+        continue;
+      }
+      if (!file || file.path !== this.sourceFile.path) continue;
+      const scroller = view.editor && view.editor.cm && view.editor.cm.scrollDOM;
+      if (scroller) out.push(scroller);
+    }
+    return out;
+  }
+  // MD 编辑器滚动 → 预览跟随（rAF 节流，一帧最多写一次）。
+  syncFromMarkdown(scroller) {
+    if (this.mdSyncFrame) return;
+    this.mdSyncFrame = globalThis.requestAnimationFrame(() => {
+      this.mdSyncFrame = 0;
+      if (!this.syncEnabled() || Date.now() < this.syncLock) return;
+      const doc = this.frame && this.frame.contentDocument;
+      const target = doc && (doc.scrollingElement || doc.documentElement);
+      if (!target || !scroller || !scroller.isConnected) return;
+      const top = mapScrollRatio(
+        scroller.scrollTop,
+        scroller.scrollHeight - scroller.clientHeight,
+        target.scrollHeight - target.clientHeight
+      );
+      if (Math.abs(target.scrollTop - top) < 2) return;
+      this.syncLock = Date.now() + SYNC_LOCK_MS;
+      target.scrollTop = top;
+    });
+  }
+  // 预览滚动 → MD 编辑器跟随。
+  syncFromPreview(previewScroller) {
+    if (!this.syncEnabled() || Date.now() < this.syncLock) return;
+    const scrollers = this.getMarkdownScrollers();
+    if (!scrollers.length) return;
+    const srcMax = previewScroller.scrollHeight - previewScroller.clientHeight;
+    for (const scroller of scrollers) {
+      const top = mapScrollRatio(
+        previewScroller.scrollTop,
+        srcMax,
+        scroller.scrollHeight - scroller.clientHeight
+      );
+      if (Math.abs(scroller.scrollTop - top) < 2) continue;
+      this.syncLock = Date.now() + SYNC_LOCK_MS;
+      scroller.scrollTop = top;
+    }
+  }
+  // 主窗口捕获阶段滚动：只认源笔记编辑器的滚动容器，其余（设置页、
+  // 其他笔记窗格等）一律忽略。单一绑定不随叶子开合失效。
+  handleWindowScrollCapture(event) {
+    const target = event && event.target;
+    if (!target || target.nodeType !== 1) return;
+    const scrollers = this.getMarkdownScrollers();
+    if (!scrollers.length || scrollers.indexOf(target) === -1) return;
+    this.syncFromMarkdown(target);
   }
   // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
   // 断页位置按块估算（不跨块拆分），与 Word 排版引擎存在一两段的差异。
@@ -2803,13 +2927,22 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     const rootStyle = win.getComputedStyle(pages[0].parentNode);
     const padY = parseFloat(rootStyle.paddingTop) || 90;
     const avail = PAGE_H - padY * 2;
+    for (const el of nodes) content.appendChild(el);
+    for (const img of Array.from(content.querySelectorAll("img"))) {
+      if (img.getBoundingClientRect().height > avail - 24) {
+        img.style.maxHeight = avail - 24 + "px";
+        img.style.width = "auto";
+      }
+    }
     const heights = [];
-    for (const el of nodes) {
-      content.appendChild(el);
-      const style = win.getComputedStyle(el);
-      heights.push(
-        el.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
-      );
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (i < nodes.length - 1) {
+        heights.push(nodes[i + 1].offsetTop - el.offsetTop);
+      } else {
+        const style = win.getComputedStyle(el);
+        heights.push(el.offsetHeight + (parseFloat(style.marginBottom) || 0));
+      }
     }
     const pageGroups = computePageBreaks(heights, avail);
     const containers = [];
@@ -2943,6 +3076,11 @@ async function runExportPreview(plugin, file, config, silent = false) {
       "--mathml",
       "--output",
       htmlPath,
+      // link-citations：citeproc 给每条引用输出自带正确 key 的锚点
+      //（<a href="#ref-KEY">）。GB/T 等样式会按引用编号重排簇内条目，
+      // 渲染顺序与源顺序不一致，只有 citeproc 自己的锚点能做到点哪条跳哪条。
+      "-M",
+      "link-citations=true",
       "--resource-path",
       vaultRoot
     ];
@@ -2982,7 +3120,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
         }
         return '<a href="#' + target.kind + ":" + target.id + '" class="mew-xref" data-kind="' + target.kind + '" data-id="' + target.id + '">' + text2 + "</a>";
       });
-      bodyHtml = splitCitationClusterItems(bodyHtml);
+      bodyHtml = annotateCitationAnchors(bodyHtml);
       bodyHtml = applyCitationLanguageFix(bodyHtml);
       bodyHtml = applyTableNoteStyle(bodyHtml);
       bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
@@ -3019,10 +3157,22 @@ async function runExportPreview(plugin, file, config, silent = false) {
     );
   });
 }
-function splitCitationClusterItems(html) {
-  return html.replace(
+function annotateCitationAnchors(html) {
+  let anchored = html.replace(
+    /<a href="#ref-([^"]+)"/g,
+    (_match, rawKey) => {
+      let key = rawKey;
+      try {
+        key = decodeURIComponent(rawKey);
+      } catch {
+      }
+      return '<a href="#ref-' + rawKey + '" class="mew-cite-item" data-key="' + key + '"';
+    }
+  );
+  anchored = anchored.replace(
     /(<span class="citation"[^>]*data-cites="([^"]+)"[^>]*>)([\s\S]*?)(<\/span>)/gi,
     (match, head, keysAttr, body, tail) => {
+      if (/<a\s/i.test(body)) return match;
       const keys = keysAttr.split(/\s+/).filter(Boolean);
       if (keys.length <= 1) return match;
       const rawParts = body.split(/;/);
@@ -3031,12 +3181,13 @@ function splitCitationClusterItems(html) {
       for (let i = 0; i < rawParts.length; i++) {
         const key = keys[i] || "";
         parts.push(
-          '<a href="#ref:' + key + '" class="mew-cite-item" data-key="' + key + '">' + rawParts[i] + (i < rawParts.length - 1 ? ";" : "") + "</a>"
+          '<a href="#ref-' + key + '" class="mew-cite-item" data-key="' + key + '">' + rawParts[i] + (i < rawParts.length - 1 ? ";" : "") + "</a>"
         );
       }
       return head + parts.join("") + tail;
     }
   );
+  return anchored;
 }
 function runPandoc(pandocPath, args, cwd, t) {
   return new Promise((resolve2, reject) => {
@@ -4695,6 +4846,12 @@ var MdExportWordSettingTab = class extends import_obsidian3.PluginSettingTab {
     new import_obsidian3.Setting(containerEl).setName(t("settings.autoOpen.name")).setDesc(t("settings.autoOpen.desc")).addToggle(
       (toggle) => toggle.setValue(this.plugin.exportSettings.autoOpen !== false).onChange(async (value) => {
         this.plugin.exportSettings.autoOpen = value;
+        await this.plugin.saveData(this.plugin.exportSettings);
+      })
+    );
+    new import_obsidian3.Setting(containerEl).setName(t("settings.scrollSync.name")).setDesc(t("settings.scrollSync.desc")).addToggle(
+      (toggle) => toggle.setValue(this.plugin.exportSettings.scrollSync !== false).onChange(async (value) => {
+        this.plugin.exportSettings.scrollSync = value;
         await this.plugin.saveData(this.plugin.exportSettings);
       })
     );

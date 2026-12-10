@@ -345,6 +345,18 @@ export function computePageBreaks(heights, avail) {
   return pages;
 }
 
+// 双向滚动同步的比例映射：按双方可滚动范围等比例换算 scrollTop，并夹取到
+// 合法区间。任一侧不可滚动（max<=0）时返回 0，避免除零。
+export function mapScrollRatio(sourceTop, sourceMax, targetMax) {
+  const sMax = Number(sourceMax);
+  const tMax = Number(targetMax);
+  const sTop = Number(sourceTop);
+  if (!(sMax > 0) || !(tMax > 0)) return 0;
+  if (!(sTop > 0)) return 0;
+  const ratio = Math.min(1, Math.max(0, sTop / sMax));
+  return Math.round(ratio * tMax);
+}
+
 export function buildPreviewCss(config = {}) {
   const f = {
     east_asia_font: "宋体",
@@ -403,16 +415,24 @@ export function buildPreviewCss(config = {}) {
     ".mew-eq-no{flex-shrink:0;margin-left:1em;text-indent:0;}",
     ".mew-page mark{padding:0 1px;}",
     // Word 导出后的 Zotero 正文引文为纯蓝、无下划线；文献表保持黑色。
-    ".mew-page span.citation{color:#0000ff;cursor:pointer;}",
+    // 引用条目是真实锚点（<a>），必须显式压掉浏览器默认的下划线与配色。
+    ".mew-page span.citation{color:#0000ff;}",
+    ".mew-page span.citation a,.mew-page a.mew-cite-item{color:#0000ff;text-decoration:none;}",
+    ".mew-page span.citation a:hover,.mew-page a.mew-cite-item:hover{color:#0000ff;text-decoration:none;}",
     ".mew-page p.mew-table-note{font-size:" + ptToPx(f.note_size_pt) + ";line-height:" + Number(f.note_line_spacing || 1.2) + ";color:#2a2a2a;}",
-    ".mew-page span.citation:hover{text-decoration:underline;}",
     ".mew-page .mew-xref{cursor:pointer;}",
+    ".mew-page .mew-xref{text-decoration:none;}",
     ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:#888;}",
     ".mew-flash{background:#fff3a3;outline:2px solid #f59e0b;outline-offset:2px;transition:background .8s ease,outline-color .8s ease;}",
     "div#refs{text-indent:0;}",
     "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}",
-    // 打印 / 导出 PDF：隐藏界面元素、每张 A4 纸独占一页
-    "@media print{body{background:#ffffff;padding:0;}.mew-preview-banner{display:none !important;}.mew-page{margin:0;box-shadow:none;page-break-after:always;}}",
+    // 打印 / 导出 PDF：隐藏界面元素、每张 A4 纸独占一页。打印页高必须用
+    // 297mm 与 @page 精确相等——用 1123px 会让每页多出约 0.5px，逐页累积
+    // 后 PDF 分割线漂移、出现窄条空白页。末页取消 break-after，避免多出
+    // 一张空白尾页。
+    "@media print{body{background:#ffffff;padding:0;}.mew-preview-banner{display:none !important;}",
+    ".mew-page{width:210mm;min-height:0;height:297mm;margin:0;box-shadow:none;page-break-after:always;break-after:page;overflow:hidden;}",
+    ".mew-page:last-of-type{page-break-after:auto;break-after:auto;}}",
     "@page{size:A4;margin:0;}"
   ].join("");
 }

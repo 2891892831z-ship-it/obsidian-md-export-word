@@ -50,6 +50,9 @@ export const en: Record<TranslationKey, string> = {
   "settings.autoOpen.name": "Open Word after a successful export",
   "settings.autoOpen.desc":
     "Enabled by default. The generated .docx opens only after export and automatic checks both succeed.",
+  "settings.scrollSync.name": "Two-way scroll sync (preview ⇄ editor)",
+  "settings.scrollSync.desc":
+    "Enabled by default: scrolling the export preview follows the editor and vice versa. Turn off to scroll each side independently.",
   "settings.runtimePlatform.name": "Runtime platform",
   "settings.runtimePlatform.desc":
     "Detected automatically. Change this only when an Apple Silicon Mac must run Intel binaries through Rosetta.",
