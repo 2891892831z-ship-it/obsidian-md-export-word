@@ -168,19 +168,30 @@ check("⑩ 预览文档残留引用兜底（sweep）", () => {
   assert.ok(document.body.textContent.includes("（图 4）。"), "残留裸引用应被兜底替换为编号");
 });
 
-check("⑪ DOM 层 et al. 修正（英文条目回归）", () => {
+check("⑪ DOM 层文献表 et al./等 修正（英文条目回归）", () => {
   const { document } = parseHTML(
-    '<body><p><span class="citation">（Marfurt K 等, 1998; 陶士振 等, 2024）</span></p>' +
-    '<div id="refs"><div class="csl-entry">Marfurt K J 等. Seismic attributes.</div>' +
-    '<div class="csl-entry">陶士振 等. 氦气成藏.</div></div></body>'
+    '<body><div id="refs">' +
+    '<div id="ref-En2020"><div class="csl-entry">Marfurt K J 等. Seismic attributes.</div></div>' +
+    '<div id="ref-Zhong2018"><div class="csl-entry">陶士振 等. 氦气成藏.</div></div>' +
+    '</div></body>'
   );
-  lib.fixCitationLanguageDoc(document);
-  const cite = document.querySelector("span.citation");
-  assert.ok(cite.textContent.includes("Marfurt K et al."), "簇内拉丁条目应改为 et al.");
-  assert.ok(cite.textContent.includes("陶士振 等"), "簇内中文条目保持 等");
+  const langMap = new Map([["en2020", "english"], ["zhong2018", "chinese"]]);
+  lib.fixCitationLanguageDoc(document, langMap);
   const entries = document.querySelectorAll(".csl-entry");
-  assert.ok(entries[0].textContent.includes("et al."), "文献表拉丁条目应改为 et al.");
-  assert.ok(entries[1].textContent.includes("等"), "文献表中文条目保持 等");
+  assert.ok(entries[0].textContent.includes("et al."), "Zotero 字段 english 的条目应改为 et al.");
+  assert.ok(entries[1].textContent.includes("等"), "Zotero 字段 chinese 的条目保持 等");
+});
+
+check("⑪b DOM 层不压平引用簇锚点（跳转被破坏回归）", () => {
+  const { document } = parseHTML(
+    '<!DOCTYPE html><html><head></head><body><p><span class="citation" data-cites="A B">' +
+    '<a href="#ref-A" class="mew-cite-item" data-key="A">甲 等, 2020</a>; ' +
+    '<a href="#ref-B" class="mew-cite-item" data-key="B">乙 等, 2021</a></span></p>' +
+    '<div id="refs"><div id="ref-C"><div class="csl-entry">丙 等. 某文.</div></div></div></body></html>'
+  );
+  lib.fixCitationLanguageDoc(document, new Map());
+  const anchors = document.querySelectorAll("a.mew-cite-item");
+  assert.equal(anchors.length, 2, "引用簇内的条目锚点必须原样保留（旧版 textContent 重写会压平锚点）");
 });
 
 // ── 历史问题清单完 ──
@@ -243,6 +254,89 @@ check("⑰ 行距按 Word 单倍行高校准（页数 70≠81 回归）", () => 
   assert.ok(css.includes(".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:8px auto 10px;font-size:10px;line-height:1.3;"),
     "表格 1 倍行距应渲染为 line-height 1.3");
   assert.ok(css.includes(".mew-page p{margin:0;"), "正文段前段后应与 Word 一致为 0");
+});
+
+check("⑱ 解析 bib 的 Zotero 语言字段（langid）", () => {
+  const bib = [
+    "@article{Guo2024,",
+    "  title = {{测试}},",
+    "  langid = {chinese},",
+    "}",
+    "@article{Chen2020,",
+    "  title = {Granite helium},",
+    "  langid = {english},",
+    "}",
+    "@book{US2021,",
+    "  langid = {american},",
+    "}"
+  ].join("\n");
+  const map = lib.parseBibLanguages(bib);
+  assert.equal(map.get("guo2024"), "chinese");
+  assert.equal(map.get("chen2020"), "english");
+  assert.equal(map.get("us2021"), "american");
+});
+
+check("⑲ 语言归类以 Zotero 字段为准（不再猜字符）", () => {
+  assert.equal(lib.entryLanguageType("english", ""), "west");
+  assert.equal(lib.entryLanguageType("EN", ""), "west");
+  assert.equal(lib.entryLanguageType("chinese", ""), "zh");
+  assert.equal(lib.entryLanguageType("zh-CN", ""), "zh");
+  assert.equal(lib.entryLanguageType("american", ""), "west");
+  // 字段缺失：退回与 Word 导出一致的汉字占比推断
+  assert.equal(lib.entryLanguageType(undefined, "郭刚, 吴斌. 构造演化."), "zh");
+  assert.equal(lib.entryLanguageType("", "Chen J. Granite helium 2020."), "west");
+});
+
+check("⑳ 等/et al. 按语言字段逐条修正（中文被换掉回归）", () => {
+  const rendered =
+    '<span class="citation" data-cites="Guo2024 Chen2020">' +
+    '(<a href="#ref-Guo2024" class="mew-cite-item" data-key="Guo2024">郭刚 et al., 2024</a>; ' +
+    '<a href="#ref-Chen2020" class="mew-cite-item" data-key="Chen2020">Chen J 等, 2020</a>)</span>';
+  const langMap = new Map([["guo2024", "chinese"], ["chen2020", "english"]]);
+  const out = lib.applyCitationLanguageFix(rendered, langMap);
+  assert.ok(out.includes("郭刚 等, 2024"), "中文条目误渲染的 et al. 应回改为 等");
+  assert.ok(out.includes("Chen J et al., 2020"), "英文条目应为 et al.");
+  assert.ok(!out.includes("郭刚 et al."), "中文条目不应残留 et al.");
+});
+
+check("㉑ 点击判定：普通点击必须拦截且不跳转（空白回归）", () => {
+  const { document } = parseHTML(
+    '<!DOCTYPE html><html><head></head><body><p><span class="citation" data-cites="Guo2024">' +
+    '<a href="#ref-Guo2024" class="mew-cite-item" data-key="Guo2024">郭刚 等, 2024</a></span></p>' +
+    '<div id="ref-Guo2024">郭刚条目</div></body></html>'
+  );
+  const anchor = document.querySelector("a.mew-cite-item");
+  // 普通点击（不按 Ctrl）：返回动作（供 preventDefault），requiresCtrl=true → 不滚动
+  const plain = lib.resolvePreviewClickAction(anchor, document, { ctrlKey: false });
+  assert.ok(plain && plain.type === "cite" && plain.requiresCtrl, "普通点击应返回拦截动作");
+  assert.ok(!lib.resolvePreviewClickAction(null, document, {}) , "空目标不动作");
+  // Ctrl 点击：按锚点自身 key 定位
+  const jump = lib.resolvePreviewClickAction(anchor, document, { ctrlKey: true });
+  assert.equal(jump.key, "Guo2024", "Ctrl 点击应取锚点自身的 key");
+  const el = document.getElementById("ref-" + jump.key);
+  assert.ok(el && el.textContent.includes("郭刚"), "跳转目标必须是郭刚的条目");
+});
+
+check("㉒ 点击判定：无 class 的 #ref 锚点也拦截（兜底）", () => {
+  const { document } = parseHTML(
+    '<!DOCTYPE html><html><body><a href="#ref-KeyA">A 等, 2020</a></body></html>'
+  );
+  const a = document.querySelector("a");
+  const action = lib.resolvePreviewClickAction(a, document, { ctrlKey: false });
+  assert.ok(action && action.type === "cite" && action.key === "KeyA", "未归一化锚点应按 href 取 key 并拦截");
+});
+
+check("㉓ 点击判定：图表编号与分隔符就近定位", () => {
+  const { document } = parseHTML(
+    '<!DOCTYPE html><html><body><span class="mew-xref" data-kind="fig" data-id="3-2-e">6</span>' +
+    '<span class="citation" data-cites="A B">(甲 et al., 2020; 乙 et al., 2021)</span></body></html>'
+  );
+  const xref = document.querySelector(".mew-xref");
+  const ax = lib.resolvePreviewClickAction(xref, document, { ctrlKey: true });
+  assert.ok(ax.type === "xref" && ax.anchorId === "fig:3-2-e", "图表编号应返回 xref 动作");
+  const cite = document.querySelector("span.citation");
+  const sep = lib.resolvePreviewClickAction(cite, document, { ctrlKey: true });
+  assert.ok(sep && sep.type === "cite" && sep.key === "A", "点在分隔符上应退回偏移推算定位第一条");
 });
 
 console.log(failures === 0 ? "\n=== 全部通过 ===" : `\n=== ${failures} 项失败 ===`);

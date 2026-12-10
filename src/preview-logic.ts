@@ -34,6 +34,38 @@ export function isChineseEntry(text) {
   return value.length > 0 && han / value.length >= 0.08;
 }
 
+// 从 .bib 文本解析每条文献的 langid/language 字段（Better BibTeX 从
+// Zotero 的「语言」字段导出，如 english/chinese）。返回 citekey → 原始值。
+// 只做字段级正则，不引入完整 bib 解析器；key 一律按小写存取。
+export function parseBibLanguages(bibText) {
+  const map = new Map();
+  const text = String(bibText || "");
+  const headRe = /@([A-Za-z]+)\s*\{\s*([^,\s]+)\s*,/g;
+  const heads = [];
+  let m;
+  while ((m = headRe.exec(text))) {
+    heads.push({ type: m[1].toLowerCase(), key: m[2], start: m.index });
+  }
+  for (let i = 0; i < heads.length; i++) {
+    const entry = heads[i];
+    if (["comment", "string", "preamble"].includes(entry.type)) continue;
+    const body = text.slice(entry.start, i + 1 < heads.length ? heads[i + 1].start : text.length);
+    const field = body.match(/(?:^|\r?\n\s*)(?:language|langid)\s*=\s*[{\s"]*([^\s}",]+)/i);
+    if (field) map.set(entry.key.toLowerCase(), field[1]);
+  }
+  return map;
+}
+
+// 条目语言归类，供 等/et al. 判定：优先 Zotero 语言字段（用户明确要求以
+// Zotero 元数据为准，不做字符猜测）；字段缺失时退回与 Word 导出一致的
+// 汉字占比推断。返回 "zh" | "west"。
+export function entryLanguageType(langRaw, text) {
+  const lang = String(langRaw || "").trim().toLowerCase();
+  if (/^(zh|ch|cn)/.test(lang)) return "zh";
+  if (lang) return "west";
+  return isChineseEntry(text) ? "zh" : "west";
+}
+
 // 按文档顺序给 fig/tbl/eq 标签编号（跳过 frontmatter 与代码围栏），
 // 口径与 pandoc-crossref 在当前导出模板下的顺序编号一致。
 export function countLabelNumbers(text) {
@@ -149,16 +181,49 @@ export async function resolvePreviewImages(html, sourcePath, vaultRoot, downscal
 
 // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；按条目汉字占比
 //（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.（与正式导出口径一致）。
-export function applyCitationLanguageFix(html) {
+// 等/et al. 修正：逐条引用按其 Zotero 语言字段（langMap）归类，字段缺失时
+// 才按条目文字（剥离标签后）推断。langMap 由 parseBibLanguages 生成。
+// 有锚点（link-citations）时逐锚点处理——锚点自带 key，簇内渲染顺序无关，
+// 双向改写（中文条目误渲染的 et al. 也改回 等）；无锚点的残留簇退回按
+// 分号拆分 + 剥离标签后的汉字占比（历史 bug：href 等标签字母参与占比，
+// 中文条目被误判成英文、等被换成 et al.）。
+export function applyCitationLanguageFix(html, langMap) {
   return html.replace(/(<span class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
-    if (!body.includes("等")) return match;
+    if (!body.includes("等") && !body.includes("et al.")) return match;
+    const getLang = (key) => (langMap && typeof langMap.get === "function" ? langMap.get(String(key || "").toLowerCase()) : undefined);
     let out = "";
-    for (const segment of body.split(/(;(?:\s*)?)/)) {
-      if (!segment || /^;/.test(segment)) { out += segment; continue; }
-      out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
+    let last = 0;
+    const anchorRe = /<a\b[^>]*class="mew-cite-item"[^>]*data-key="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
+    let am;
+    while ((am = anchorRe.exec(body))) {
+      out += fixLegacySegmentText(body.slice(last, am.index));
+      out += am[0].slice(0, am[0].indexOf(">") + 1) + fixItemLanguageText(am[2], getLang(am[1])) + "</a>";
+      last = am.index + am[0].length;
     }
+    out += fixLegacySegmentText(body.slice(last));
     return head + out + tail;
   });
+}
+
+// 单条引用文本：按语言双向归一（zh→等，west→et al.）。
+function fixItemLanguageText(text, langRaw) {
+  if (!text.includes("等") && !text.includes("et al.")) return text;
+  const plain = text.replace(/<[^>]*>/g, "");
+  if (!plain.trim()) return text;
+  const type = entryLanguageType(langRaw, plain);
+  return type === "zh"
+    ? text.replace(/et al\./gi, "等")
+    : text.replace(/等/g, "et al.");
+}
+
+// 无 key 的文本段（锚点间分隔符或未锚点的整簇）：按分号切段，
+// 每段剥标签后按汉字占比归类（字段缺失时的兜底，与 Word 导出一致）。
+function fixLegacySegmentText(segment) {
+  if (!segment.includes("等") && !segment.includes("et al.")) return segment;
+  return segment
+    .split(/(;)/)
+    .map((part) => (!part || part === ";" ? part : fixItemLanguageText(part, undefined)))
+    .join("");
 }
 
 // 表注/图注（“注：”开头段落）按表注字号渲染。
@@ -248,14 +313,16 @@ export function fixResidualCrossrefsDoc(doc, labelNumbers, labelTitles) {
     if (/@(fig|tbl|eq):[A-Za-z0-9:_-]+/.test(node.textContent || "")) nodes.push(node);
   }
   for (node of nodes) {
-    node.textContent = (node.textContent || "").replace(
+    node.nodeValue = (node.nodeValue || "").replace(
       /(?:\[?-\[?)?@(fig|tbl|eq):([A-Za-z0-9:_-]+)\]?/g,
       (match, kind, id) => {
         const map = maps[kind];
         const number = map ? map.get(id) : null;
         if (number == null) return match;
         const label = labels[kind] || "";
-        return /-/.test(match) ? String(number) : label + " " + number;
+        // 减号引用（[-@fig:id]）只出编号；判据是 @ 前的 [- 前缀，
+        // 不能看整串是否含 "-"——id 里的连字符（如 basement-granite）会误判。
+        return /^\[-\[?@/.test(match) ? String(number) : label + " " + number;
       }
     );
   }
@@ -263,27 +330,28 @@ export function fixResidualCrossrefsDoc(doc, labelNumbers, labelTitles) {
 
 // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
 // 按条目汉字占比（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.。
-export function fixCitationLanguageDoc(doc) {
-  for (const span of Array.from(doc.querySelectorAll("span.citation"))) {
-    const text = span.textContent || "";
-    if (!text.includes("等")) continue;
-    let out = "";
-    for (const segment of text.split(/(;(?:s*)?)/)) {
-      if (!segment || /^;/.test(segment)) { out += segment; continue; }
-      out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
-    }
-    if (out !== text) span.textContent = out;
-  }
+// DOM 层 等/et al. 兜底：只处理文献表条目（csl-entry）。正文引用簇已由
+// 字符串层（applyCitationLanguageFix）在 iframe 载入前处理完，这里不再
+// 碰 span.citation——旧版在此处用 span.textContent 重写，会把簇内的
+// 条目锚点压平成纯文本，破坏点击跳转。条目语言同样优先 Zotero 字段。
+export function fixCitationLanguageDoc(doc, langMap) {
+  const getLang = (key) => (langMap && typeof langMap.get === "function" ? langMap.get(String(key || "").toLowerCase()) : undefined);
   for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
     const text = entry.textContent || "";
-    if (!text.includes("等") || isChineseEntry(text)) continue;
-    const walker = doc.createTreeWalker(entry, 4);
+    if (!text.includes("等") && !text.includes("et al.")) continue;
+    const host = entry.closest("[id]") || entry.parentNode;
+    const id = host && host.id ? host.id : "";
+    const langRaw = getLang(id.replace(/^ref-/, ""));
+    const type = entryLanguageType(langRaw, text);
+    const want = type === "zh" ? "等" : "et al.";
+    const other = type === "zh" ? /et al\./gi : /等/g;
+    const walker = doc.createTreeWalker(entry, 4); // SHOW_TEXT
     const nodes = [];
     let node;
     while ((node = walker.nextNode())) {
-      if (node.textContent && node.textContent.includes("等")) nodes.push(node);
+      if (node.textContent && (node.textContent.includes("等") || /et al\./i.test(node.textContent))) nodes.push(node);
     }
-    for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
+    for (node of nodes) node.nodeValue = node.nodeValue.replace(other, want);
   }
 }
 

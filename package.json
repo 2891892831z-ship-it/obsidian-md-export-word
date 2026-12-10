@@ -17,6 +17,7 @@
     "check": "npm run typecheck && npm run lint && npm run test:installer && npm run test:i18n && npm run test:runtime-download && npm run test:zotero-styles && npm run test:preview && npm run test:preview-xref && npm run validate",
     "version": "node scripts/version-bump.mjs && git add manifest.json versions.json runtime/runtime-manifest.json",
     "test:preview": "node scripts/test-preview.mjs",
+    "test:preview-e2e": "node scripts/test-preview-e2e.mjs",
     "test:preview-xref": "node scripts/test-preview-xref.mjs"
   },
   "keywords": [

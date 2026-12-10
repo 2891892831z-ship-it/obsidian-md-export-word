@@ -2195,6 +2195,30 @@ function isChineseEntry(text) {
   const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
   return value.length > 0 && han / value.length >= 0.08;
 }
+function parseBibLanguages(bibText) {
+  const map = /* @__PURE__ */ new Map();
+  const text = String(bibText || "");
+  const headRe = /@([A-Za-z]+)\s*\{\s*([^,\s]+)\s*,/g;
+  const heads = [];
+  let m;
+  while (m = headRe.exec(text)) {
+    heads.push({ type: m[1].toLowerCase(), key: m[2], start: m.index });
+  }
+  for (let i = 0; i < heads.length; i++) {
+    const entry = heads[i];
+    if (["comment", "string", "preamble"].includes(entry.type)) continue;
+    const body = text.slice(entry.start, i + 1 < heads.length ? heads[i + 1].start : text.length);
+    const field = body.match(/(?:^|\r?\n\s*)(?:language|langid)\s*=\s*[{\s"]*([^\s}",]+)/i);
+    if (field) map.set(entry.key.toLowerCase(), field[1]);
+  }
+  return map;
+}
+function entryLanguageType(langRaw, text) {
+  const lang = String(langRaw || "").trim().toLowerCase();
+  if (/^(zh|ch|cn)/.test(lang)) return "zh";
+  if (lang) return "west";
+  return isChineseEntry(text) ? "zh" : "west";
+}
 function countLabelNumbers(text) {
   const maps = { fig: /* @__PURE__ */ new Map(), tbl: /* @__PURE__ */ new Map(), eq: /* @__PURE__ */ new Map() };
   const lines = text.split(/\r?\n/);
@@ -2306,19 +2330,33 @@ async function resolvePreviewImages(html, sourcePath, vaultRoot, downscaleFn) {
     return dataUri ? head + dataUri + tail : match;
   });
 }
-function applyCitationLanguageFix(html) {
+function applyCitationLanguageFix(html, langMap) {
   return html.replace(/(<span class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
-    if (!body.includes("\u7B49")) return match;
+    if (!body.includes("\u7B49") && !body.includes("et al.")) return match;
+    const getLang = (key) => langMap && typeof langMap.get === "function" ? langMap.get(String(key || "").toLowerCase()) : void 0;
     let out = "";
-    for (const segment of body.split(/(;(?:\s*)?)/)) {
-      if (!segment || /^;/.test(segment)) {
-        out += segment;
-        continue;
-      }
-      out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
+    let last = 0;
+    const anchorRe = /<a\b[^>]*class="mew-cite-item"[^>]*data-key="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
+    let am;
+    while (am = anchorRe.exec(body)) {
+      out += fixLegacySegmentText(body.slice(last, am.index));
+      out += am[0].slice(0, am[0].indexOf(">") + 1) + fixItemLanguageText(am[2], getLang(am[1])) + "</a>";
+      last = am.index + am[0].length;
     }
+    out += fixLegacySegmentText(body.slice(last));
     return head + out + tail;
   });
+}
+function fixItemLanguageText(text, langRaw) {
+  if (!text.includes("\u7B49") && !text.includes("et al.")) return text;
+  const plain = text.replace(/<[^>]*>/g, "");
+  if (!plain.trim()) return text;
+  const type = entryLanguageType(langRaw, plain);
+  return type === "zh" ? text.replace(/et al\./gi, "\u7B49") : text.replace(/等/g, "et al.");
+}
+function fixLegacySegmentText(segment) {
+  if (!segment.includes("\u7B49") && !segment.includes("et al.")) return segment;
+  return segment.split(/(;)/).map((part) => !part || part === ";" ? part : fixItemLanguageText(part, void 0)).join("");
 }
 function applyTableNoteStyle(html) {
   return html.replace(/<p>((?:<[^>]+>\s*)*注[：:])/g, (_m, head) => '<p class="mew-table-note">' + head);
@@ -2368,6 +2406,102 @@ function applyEqRowLayout(html) {
     /<p>\s*(<math[\s\S]*?<\/math>)\s*<span class="mew-eq-anchor" data-eqid="([A-Za-z0-9:_-]+)">([^<]*)<\/span>\s*<\/p>/g,
     (_m, mathPart, eqId, no) => '<div class="mew-eq-row" id="eq:' + eqId + '"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"
   );
+}
+function fixResidualCrossrefsDoc(doc, labelNumbers, labelTitles) {
+  const maps = labelNumbers;
+  const titles = labelTitles || { fig: "\u56FE", tbl: "\u8868", eq: "\u5F0F" };
+  if (!maps) return;
+  const labels = { fig: titles.fig, tbl: titles.tbl, eq: titles.eq };
+  const walker = doc.createTreeWalker(doc.body, 4);
+  const nodes = [];
+  let node;
+  while (node = walker.nextNode()) {
+    if (/@(fig|tbl|eq):[A-Za-z0-9:_-]+/.test(node.textContent || "")) nodes.push(node);
+  }
+  for (node of nodes) {
+    node.nodeValue = (node.nodeValue || "").replace(
+      /(?:\[?-\[?)?@(fig|tbl|eq):([A-Za-z0-9:_-]+)\]?/g,
+      (match, kind, id) => {
+        const map = maps[kind];
+        const number = map ? map.get(id) : null;
+        if (number == null) return match;
+        const label = labels[kind] || "";
+        return /^\[-\[?@/.test(match) ? String(number) : label + " " + number;
+      }
+    );
+  }
+}
+function fixCitationLanguageDoc(doc, langMap) {
+  const getLang = (key) => langMap && typeof langMap.get === "function" ? langMap.get(String(key || "").toLowerCase()) : void 0;
+  for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
+    const text = entry.textContent || "";
+    if (!text.includes("\u7B49") && !text.includes("et al.")) continue;
+    const host = entry.closest("[id]") || entry.parentNode;
+    const id = host && host.id ? host.id : "";
+    const langRaw = getLang(id.replace(/^ref-/, ""));
+    const type = entryLanguageType(langRaw, text);
+    const want = type === "zh" ? "\u7B49" : "et al.";
+    const other = type === "zh" ? /et al\./gi : /等/g;
+    const walker = doc.createTreeWalker(entry, 4);
+    const nodes = [];
+    let node;
+    while (node = walker.nextNode()) {
+      if (node.textContent && (node.textContent.includes("\u7B49") || /et al\./i.test(node.textContent))) nodes.push(node);
+    }
+    for (node of nodes) node.nodeValue = node.nodeValue.replace(other, want);
+  }
+}
+function smartTableColumnsDoc(doc) {
+  for (const table of Array.from(doc.querySelectorAll("table"))) {
+    if (table.getAttribute("data-col-sized") === "1") continue;
+    table.setAttribute("data-col-sized", "1");
+    const rows = Array.from(table.querySelectorAll("tr"));
+    if (!rows.length) continue;
+    const headerCells = rows[0].querySelectorAll("td,th");
+    const colCount = headerCells.length;
+    if (!colCount) continue;
+    const rowLengths = rows.map(
+      (row) => Array.from(row.querySelectorAll("td,th")).map(
+        (cell) => String(cell.textContent || "").trim().length || 1
+      )
+    );
+    const weights = computeColumnWeights(rowLengths, colCount);
+    const totalWeight = weights.reduce((a, b) => a + b, 0);
+    if (!totalWeight) continue;
+    const colgroup = doc.createElement("colgroup");
+    for (let c = 0; c < colCount; c++) {
+      const col = doc.createElement("col");
+      col.style.width = (weights[c] / totalWeight * 100).toFixed(2) + "%";
+      colgroup.appendChild(col);
+    }
+    table.insertBefore(colgroup, table.firstElementChild);
+  }
+}
+function computeColumnWeights(rowLengths, colCount) {
+  const weights = new Array(colCount).fill(4);
+  for (const lengths of rowLengths) {
+    for (let c = 0; c < Math.min(lengths.length, colCount); c++) {
+      weights[c] = Math.max(weights[c], Math.min(lengths[c] || 1, 60));
+    }
+  }
+  return weights;
+}
+function computePageBreaks(heights, avail) {
+  const pages = [];
+  let current = [];
+  let used = 0;
+  heights.forEach((height, index) => {
+    if (current.length && used + height > avail) {
+      pages.push(current);
+      current = [index];
+      used = height;
+      return;
+    }
+    current.push(index);
+    used += height;
+  });
+  if (current.length) pages.push(current);
+  return pages;
 }
 function mapScrollRatio(sourceTop, sourceMax, targetMax) {
   const sMax = Number(sourceMax);
@@ -2510,114 +2644,6 @@ function decodeURIComponentSafe(text) {
     return text;
   }
 }
-function fixResidualCrossrefsDoc(doc, labelNumbers, labelTitles) {
-  const maps = labelNumbers;
-  const titles = labelTitles || { fig: "\u56FE", tbl: "\u8868", eq: "\u5F0F" };
-  if (!maps) return;
-  const labels = { fig: titles.fig, tbl: titles.tbl, eq: titles.eq };
-  const walker = doc.createTreeWalker(doc.body, 4);
-  const nodes = [];
-  let node;
-  while (node = walker.nextNode()) {
-    if (/@(fig|tbl|eq):[A-Za-z0-9:_-]+/.test(node.textContent || "")) nodes.push(node);
-  }
-  for (node of nodes) {
-    node.textContent = (node.textContent || "").replace(
-      /(?:\[?-\[?)?@(fig|tbl|eq):([A-Za-z0-9:_-]+)\]?/g,
-      (match, kind, id) => {
-        const map = maps[kind];
-        const number = map ? map.get(id) : null;
-        if (number == null) return match;
-        const label = labels[kind] || "";
-        return label + " " + number;
-      }
-    );
-  }
-}
-function fixCitationLanguageDoc(doc) {
-  for (const span of Array.from(doc.querySelectorAll("span.citation"))) {
-    const text = span.textContent || "";
-    if (!text.includes("\u7B49")) continue;
-    let out = "";
-    for (const segment of text.split(/;(?:" + BS + "s*)?/)) {
-      if (!segment || /^;/.test(segment)) {
-        out += segment;
-        continue;
-      }
-      out += isChineseEntry2(segment) ? segment : segment.replace(/等/g, "et al.");
-    }
-    if (out !== text) span.textContent = out;
-  }
-  for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
-    const text = entry.textContent || "";
-    if (!text.includes("\u7B49") || isChineseEntry2(text)) continue;
-    const walker = doc.createTreeWalker(entry, 4);
-    const nodes = [];
-    let node;
-    while (node = walker.nextNode()) {
-      if (node.textContent && node.textContent.includes("\u7B49")) nodes.push(node);
-    }
-    for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
-  }
-}
-function smartTableColumnsDoc(doc) {
-  for (const table of Array.from(doc.querySelectorAll("table"))) {
-    if (table.getAttribute("data-col-sized") === "1") continue;
-    table.setAttribute("data-col-sized", "1");
-    const rows = Array.from(table.querySelectorAll("tr"));
-    if (!rows.length) continue;
-    const headerCells = rows[0].querySelectorAll("td,th");
-    const colCount = headerCells.length;
-    if (!colCount) continue;
-    const rowLengths = rows.map(
-      (row) => Array.from(row.querySelectorAll("td,th")).map(
-        (cell) => String(cell.textContent || "").trim().length || 1
-      )
-    );
-    const weights = computeColumnWeights(rowLengths, colCount);
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
-    if (!totalWeight) continue;
-    const colgroup = doc.createElement("colgroup");
-    for (let c = 0; c < colCount; c++) {
-      const col = doc.createElement("col");
-      col.style.width = (weights[c] / totalWeight * 100).toFixed(2) + "%";
-      colgroup.appendChild(col);
-    }
-    table.insertBefore(colgroup, table.firstElementChild);
-  }
-}
-function isChineseEntry2(text) {
-  const value = String(text || "");
-  const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
-  const latin = (value.match(/[A-Za-z]/g) || []).length;
-  return value.length > 0 && han > latin;
-}
-function computeColumnWeights(rowLengths, colCount) {
-  const weights = new Array(colCount).fill(4);
-  for (const lengths of rowLengths) {
-    for (let c = 0; c < Math.min(lengths.length, colCount); c++) {
-      weights[c] = Math.max(weights[c], Math.min(lengths[c] || 1, 60));
-    }
-  }
-  return weights;
-}
-function computePageBreaks(heights, avail) {
-  const pages = [];
-  let current = [];
-  let used = 0;
-  heights.forEach((height, index) => {
-    if (current.length && used + height > avail) {
-      pages.push(current);
-      current = [index];
-      used = height;
-      return;
-    }
-    current.push(index);
-    used += height;
-  });
-  if (current.length) pages.push(current);
-  return pages;
-}
 var ExportPreviewView = class extends import_obsidian2.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
@@ -2631,6 +2657,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.labelTitles = null;
     this.syncLock = 0;
     this.mdSyncFrame = 0;
+    this.langMap = /* @__PURE__ */ new Map();
   }
   getViewType() {
     return PREVIEW_VIEW_TYPE;
@@ -2750,11 +2777,12 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.sourceFile = sourceFile instanceof import_obsidian2.TFile ? sourceFile : null;
     this.previewConfig = config || null;
   }
-  setPreview(html, sourceName, labelNumbers, titles) {
+  setPreview(html, sourceName, labelNumbers, titles, langMap) {
     this.html = html;
     this.sourceName = sourceName || "";
     if (labelNumbers) this.labelNumbers = labelNumbers;
     if (titles) this.labelTitles = titles;
+    if (langMap) this.langMap = langMap;
     this.applyHtml();
   }
   applyHtml() {
@@ -2766,9 +2794,9 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     fixResidualCrossrefsDoc(doc, this.labelNumbers, this.labelTitles);
   }
   // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
-  // 按条目汉字占比把拉丁条目的「等」改回 et al.。
+  // 优先按 Zotero 语言字段（langMap）逐条修正，字段缺失才按文字推断。
   fixCitationLanguage(doc) {
-    fixCitationLanguageDoc(doc);
+    fixCitationLanguageDoc(doc, this.langMap);
   }
   // 智能列宽：按各列内容长度分配表格宽度，避免短列被压成一字一行。
   smartTableColumns(doc) {
@@ -2780,42 +2808,25 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     });
   }
   // 预览内点击跳转：文献引用 → 文献表条目；图表/公式引用 → 对应位置。
-  // 仅 Ctrl/Cmd+点击 触发跳转；无论是否按 Ctrl 都拦截引用锚点的原生跳转
-  //（不按 Ctrl 时点击不应发生任何事，避免 iframe 原生锚点跳到顶部出现"空白"）。
+  // 判定逻辑在 resolvePreviewClickAction（纯函数，可单测）；无论是否按
+  // Ctrl 都拦截锚点原生跳转（普通点击不动作，避免 iframe 原生锚点跳到
+  // 空白处），按住 Ctrl/Cmd 才实际滚动。
   handlePreviewClick(event, doc) {
-    const targetEl = event.target;
-    if (!targetEl || typeof targetEl.closest !== "function") return;
-    const anchor = targetEl.closest("a.mew-cite-item");
-    if (anchor) {
-      event.preventDefault();
-      if (!(event.ctrlKey || event.metaKey)) return;
-      const key = anchor.dataset && anchor.dataset.key || decodeURIComponentSafe((anchor.getAttribute("href") || "").replace(/^#ref-/, ""));
-      if (!key) return;
-      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
+    const action = resolvePreviewClickAction(event.target, doc, {
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      clientX: event.clientX,
+      clientY: event.clientY
+    });
+    if (!action) return;
+    event.preventDefault();
+    if (action.requiresCtrl && !(event.ctrlKey || event.metaKey)) return;
+    if (action.type === "cite") {
+      const el = doc.getElementById("ref-" + action.key) || doc.getElementById("ref-" + action.key.toLowerCase());
       if (el) this.scrollToElement(el);
-      return;
-    }
-    if (!(event.ctrlKey || event.metaKey)) return;
-    const xref = targetEl.closest(".mew-xref");
-    if (xref && xref.dataset) {
-      const anchorId = xref.dataset.kind + ":" + xref.dataset.id;
-      const el = doc.getElementById(anchorId);
-      if (el) {
-        event.preventDefault();
-        this.scrollToElement(el);
-      }
-      return;
-    }
-    const cite = targetEl.closest("span.citation");
-    if (cite && cite.dataset && cite.dataset.cites) {
-      const keys = String(cite.dataset.cites).split(/\s+/).filter(Boolean);
-      if (!keys.length) return;
-      const key = keyAtClickSegment(cite, event, doc, keys);
-      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
-      if (el) {
-        event.preventDefault();
-        this.scrollToElement(el);
-      }
+    } else if (action.type === "xref") {
+      const el = doc.getElementById(action.anchorId);
+      if (el) this.scrollToElement(el);
     }
   }
   scrollToElement(el) {
@@ -2980,10 +2991,58 @@ function keyIndexAtOffset(text, offset, keys) {
   }
   return Math.min(count, keys.length - 1);
 }
-function keyAtClickSegment(cite, event, doc, keys) {
+function resolvePreviewClickAction(targetEl, doc, opts) {
+  const o = opts || {};
+  const ctrl = !!(o.ctrlKey || o.metaKey);
+  if (!targetEl || typeof targetEl.closest !== "function") return null;
+  const anchor = targetEl.closest("a.mew-cite-item");
+  if (anchor) {
+    const key = anchor.dataset && anchor.dataset.key || decodeURIComponentSafe((anchor.getAttribute("href") || "").replace(/^#ref-/, ""));
+    return key ? { type: "cite", key, requiresCtrl: true } : null;
+  }
+  const refAnchor = targetEl.closest('a[href^="#ref"]');
+  if (refAnchor) {
+    const key = decodeURIComponentSafe((refAnchor.getAttribute("href") || "").replace(/^#ref[:-]/, ""));
+    return key ? { type: "cite", key, requiresCtrl: true } : null;
+  }
+  const xref = targetEl.closest(".mew-xref");
+  if (xref && xref.dataset && xref.dataset.kind && xref.dataset.id) {
+    return { type: "xref", anchorId: xref.dataset.kind + ":" + xref.dataset.id, requiresCtrl: true };
+  }
+  const cite = targetEl.closest("span.citation");
+  if (cite && cite.dataset && cite.dataset.cites) {
+    const keys = String(cite.dataset.cites).split(/\s+/).filter(Boolean);
+    if (!keys.length) return null;
+    let key = "";
+    const items = cite.querySelectorAll("a.mew-cite-item[data-key]");
+    if (items.length && typeof items[0].getBoundingClientRect === "function") {
+      let best = null;
+      let bestDist = Infinity;
+      let anyRect = false;
+      for (const item of items) {
+        const r = item.getBoundingClientRect();
+        if (r && (r.width > 0 || r.height > 0)) {
+          anyRect = true;
+          const dx = (o.clientX || 0) - (r.left + r.width / 2);
+          const dy = (o.clientY || 0) - (r.top + r.height / 2);
+          const d = dx * dx + dy * dy;
+          if (d < bestDist) {
+            bestDist = d;
+            best = item;
+          }
+        }
+      }
+      if (anyRect && best) key = best.dataset.key;
+    }
+    if (!key) key = keyAtClickSegment(cite, o.clientX, o.clientY, doc, keys);
+    return key ? { type: "cite", key, requiresCtrl: true } : null;
+  }
+  return null;
+}
+function keyAtClickSegment(cite, clientX, clientY, doc, keys) {
   try {
     if (!doc.caretRangeFromPoint) return keys[0];
-    const range = doc.caretRangeFromPoint(event.clientX, event.clientY);
+    const range = doc.caretRangeFromPoint(clientX, clientY);
     if (!range) return keys[0];
     const text = cite.textContent || "";
     let offset = -1;
@@ -3072,6 +3131,15 @@ async function runExportPreview(plugin, file, config, silent = false) {
     if (!bibliography) {
       new import_obsidian2.Notice(t("preview.bibMissing"));
     }
+    let langMap = /* @__PURE__ */ new Map();
+    if (bibliography) {
+      try {
+        const bibPath = path4.isAbsolute(bibliography) ? bibliography : path4.join(vaultRoot, bibliography);
+        langMap = parseBibLanguages(fs4.readFileSync(bibPath, "utf8"));
+      } catch {
+        langMap = /* @__PURE__ */ new Map();
+      }
+    }
     const args = [
       sourcePath,
       "--from",
@@ -3127,7 +3195,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
         return '<a href="#' + target.kind + ":" + target.id + '" class="mew-xref" data-kind="' + target.kind + '" data-id="' + target.id + '">' + text2 + "</a>";
       });
       bodyHtml = annotateCitationAnchors(bodyHtml);
-      bodyHtml = applyCitationLanguageFix(bodyHtml);
+      bodyHtml = applyCitationLanguageFix(bodyHtml, langMap);
       bodyHtml = applyTableNoteStyle(bodyHtml);
       bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
       const en2 = collectEnTableCaptions(bodyHtml);
@@ -3146,7 +3214,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
         const view = leaf.view;
         if (view && view.setPreview) {
           view.setPreviewContext(file, config);
-          view.setPreview(page, file.basename, numbers, titles);
+          view.setPreview(page, file.basename, numbers, titles, langMap);
         } else if (!silent) {
           new import_obsidian2.Notice(t("preview.viewMissing"));
         }
@@ -3165,7 +3233,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
 }
 function annotateCitationAnchors(html) {
   let anchored = html.replace(
-    /<a href="#ref-([^"]+)"/g,
+    /<a\s+href="#ref-([^"]+)"/g,
     (_match, rawKey) => {
       let key = rawKey;
       try {

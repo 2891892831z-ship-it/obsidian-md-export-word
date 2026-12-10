@@ -14,7 +14,8 @@ export {
   countLabelNumbers,
   keyIndexAtOffset,
   replaceCrossReferences,
+  resolvePreviewClickAction,
   stripCellAlignment
 } from "./preview";
-export { fixCitationLanguageDoc, fixResidualCrossrefsDoc, smartTableColumnsDoc } from "./preview";
-export { mapScrollRatio } from "./preview-logic";
+export { fixCitationLanguageDoc, fixResidualCrossrefsDoc, smartTableColumnsDoc } from "./preview-logic";
+export { entryLanguageType, mapScrollRatio, parseBibLanguages } from "./preview-logic";

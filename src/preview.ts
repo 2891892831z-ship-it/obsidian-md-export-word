@@ -21,6 +21,7 @@ import {
   fixCitationLanguageDoc,
   fixResidualCrossrefsDoc,
   mapScrollRatio,
+  parseBibLanguages,
   replaceCrossReferences,
   resolveBibliographyConfig,
   resolvePreviewImages,
@@ -53,136 +54,6 @@ function decodeURIComponentSafe(text) {
   try { return decodeURIComponent(text); } catch { return text; }
 }
 
-// ── DOM 层处理（标准 DOM API，linkedom 可测）──
-
-// 深度兜底：预览文档里残留的 @fig:/@tbl:/@eq: 引用文本直接替换为编号
-//（正常管线已在 Pandoc 前占位符化，这里只在异常路径下兜住）。
-export function fixResidualCrossrefsDoc(doc, labelNumbers, labelTitles) {
-  const maps = labelNumbers;
-  const titles = labelTitles || { fig: "图", tbl: "表", eq: "式" };
-  if (!maps) return;
-  const labels = { fig: titles.fig, tbl: titles.tbl, eq: titles.eq };
-  const walker = doc.createTreeWalker(doc.body, 4); // NodeFilter.SHOW_TEXT
-  const nodes = [];
-  let node;
-  while ((node = walker.nextNode())) {
-    if (/@(fig|tbl|eq):[A-Za-z0-9:_-]+/.test(node.textContent || "")) nodes.push(node);
-  }
-  for (node of nodes) {
-    node.textContent = (node.textContent || "").replace(
-      /(?:\[?-\[?)?@(fig|tbl|eq):([A-Za-z0-9:_-]+)\]?/g,
-      (match, kind, id) => {
-        const map = maps[kind];
-        const number = map ? map.get(id) : null;
-        if (number == null) return match;
-        const label = labels[kind] || "";
-        return label + " " + number;
-      }
-    );
-  }
-}
-
-// GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
-// 按条目汉字占比（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.。
-export function fixCitationLanguageDoc(doc) {
-  for (const span of Array.from(doc.querySelectorAll("span.citation"))) {
-    const text = span.textContent || "";
-    if (!text.includes("等")) continue;
-    let out = "";
-    for (const segment of text.split(/;(?:" + BS + "s*)?/)) {
-      if (!segment || /^;/.test(segment)) { out += segment; continue; }
-      out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
-    }
-    if (out !== text) span.textContent = out;
-  }
-  for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
-    const text = entry.textContent || "";
-    if (!text.includes("等") || isChineseEntry(text)) continue;
-    const walker = doc.createTreeWalker(entry, 4);
-    const nodes = [];
-    let node;
-    while ((node = walker.nextNode())) {
-      if (node.textContent && node.textContent.includes("等")) nodes.push(node);
-    }
-    for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
-  }
-}
-
-// 智能列宽：按各列内容长度分配表格宽度，避免短列被压成一字一行。
-// 只用通用 DOM API，不用 table.rows/cells 这类 HTML 表格专属属性。
-export function smartTableColumnsDoc(doc) {
-  for (const table of Array.from(doc.querySelectorAll("table"))) {
-    if (table.getAttribute("data-col-sized") === "1") continue;
-    table.setAttribute("data-col-sized", "1");
-    const rows = Array.from(table.querySelectorAll("tr"));
-    if (!rows.length) continue;
-    const headerCells = rows[0].querySelectorAll("td,th");
-    const colCount = headerCells.length;
-    if (!colCount) continue;
-    const rowLengths = rows.map((row) =>
-      Array.from(row.querySelectorAll("td,th")).map(
-        (cell) => String(cell.textContent || "").trim().length || 1
-      )
-    );
-    const weights = computeColumnWeights(rowLengths, colCount);
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
-    if (!totalWeight) continue;
-    const colgroup = doc.createElement("colgroup");
-    for (let c = 0; c < colCount; c++) {
-      const col = doc.createElement("col");
-      col.style.width = ((weights[c] / totalWeight) * 100).toFixed(2) + "%";
-      colgroup.appendChild(col);
-    }
-    table.insertBefore(colgroup, table.firstElementChild);
-  }
-}
-
-// ── 基础工具（与 preview-logic 共享实现口径）──
-
-export function ptToPx(value) {
-  const n = Number(value);
-  return Number.isFinite(n) && n > 0 ? Math.round(n * (4 / 3) * 10) / 10 + "px" : "";
-}
-
-export function isChineseEntry(text) {
-  const value = String(text || "");
-  const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
-  const latin = (value.match(/[A-Za-z]/g) || []).length;
-  // 汉字多于拉丁字母才算中文条目：拼音作者+「等」的短条目（如
-  // Cao Q 等, 2022）按占比判定会被误判为中文。
-  return value.length > 0 && han > latin;
-}
-
-// 列宽权重：每列权重 = 该列最长单元格的字符数（下限 4、上限 60 防独占）。
-export function computeColumnWeights(rowLengths, colCount) {
-  const weights = new Array(colCount).fill(4);
-  for (const lengths of rowLengths) {
-    for (let c = 0; c < Math.min(lengths.length, colCount); c++) {
-      weights[c] = Math.max(weights[c], Math.min(lengths[c] || 1, 60));
-    }
-  }
-  return weights;
-}
-
-// 分页决策：按元素高度与可用页高切页（不跨块拆分）。
-export function computePageBreaks(heights, avail) {
-  const pages = [];
-  let current = [];
-  let used = 0;
-  heights.forEach((height, index) => {
-    if (current.length && used + height > avail) {
-      pages.push(current);
-      current = [index];
-      used = height;
-      return;
-    }
-    current.push(index);
-    used += height;
-  });
-  if (current.length) pages.push(current);
-  return pages;
-}
-
 export class ExportPreviewView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
@@ -196,6 +67,7 @@ export class ExportPreviewView extends ItemView {
     this.labelTitles = null;
     this.syncLock = 0;
     this.mdSyncFrame = 0;
+    this.langMap = new Map();
   }
 
   getViewType() {
@@ -342,11 +214,12 @@ export class ExportPreviewView extends ItemView {
     this.previewConfig = config || null;
   }
 
-  setPreview(html, sourceName, labelNumbers, titles) {
+  setPreview(html, sourceName, labelNumbers, titles, langMap) {
     this.html = html;
     this.sourceName = sourceName || "";
     if (labelNumbers) this.labelNumbers = labelNumbers;
     if (titles) this.labelTitles = titles;
+    if (langMap) this.langMap = langMap;
     this.applyHtml();
   }
 
@@ -361,9 +234,9 @@ export class ExportPreviewView extends ItemView {
   }
 
   // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
-  // 按条目汉字占比把拉丁条目的「等」改回 et al.。
+  // 优先按 Zotero 语言字段（langMap）逐条修正，字段缺失才按文字推断。
   fixCitationLanguage(doc) {
-    fixCitationLanguageDoc(doc);
+    fixCitationLanguageDoc(doc, this.langMap);
   }
 
   // 智能列宽：按各列内容长度分配表格宽度，避免短列被压成一字一行。
@@ -379,44 +252,25 @@ export class ExportPreviewView extends ItemView {
   }
 
   // 预览内点击跳转：文献引用 → 文献表条目；图表/公式引用 → 对应位置。
-  // 仅 Ctrl/Cmd+点击 触发跳转；无论是否按 Ctrl 都拦截引用锚点的原生跳转
-  //（不按 Ctrl 时点击不应发生任何事，避免 iframe 原生锚点跳到顶部出现"空白"）。
+  // 判定逻辑在 resolvePreviewClickAction（纯函数，可单测）；无论是否按
+  // Ctrl 都拦截锚点原生跳转（普通点击不动作，避免 iframe 原生锚点跳到
+  // 空白处），按住 Ctrl/Cmd 才实际滚动。
   handlePreviewClick(event, doc) {
-    const targetEl = event.target;
-    if (!targetEl || typeof targetEl.closest !== "function") return;
-    // 文献引用锚点：citeproc/归一化输出的每条 <a href="#ref-KEY"> 自带
-    // 正确 key（与簇内渲染顺序无关），直接按 href 定位，零推算。
-    const anchor = targetEl.closest("a.mew-cite-item");
-    if (anchor) {
-      event.preventDefault();
-      if (!(event.ctrlKey || event.metaKey)) return;
-      const key = (anchor.dataset && anchor.dataset.key) || decodeURIComponentSafe((anchor.getAttribute("href") || "").replace(/^#ref-/, ""));
-      if (!key) return;
-      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
+    const action = resolvePreviewClickAction(event.target, doc, {
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      clientX: event.clientX,
+      clientY: event.clientY
+    });
+    if (!action) return;
+    event.preventDefault();
+    if (action.requiresCtrl && !(event.ctrlKey || event.metaKey)) return;
+    if (action.type === "cite") {
+      const el = doc.getElementById("ref-" + action.key) || doc.getElementById("ref-" + action.key.toLowerCase());
       if (el) this.scrollToElement(el);
-      return;
-    }
-    if (!(event.ctrlKey || event.metaKey)) return;
-    const xref = targetEl.closest(".mew-xref");
-    if (xref && xref.dataset) {
-      const anchorId = xref.dataset.kind + ":" + xref.dataset.id;
-      const el = doc.getElementById(anchorId);
-      if (el) {
-        event.preventDefault();
-        this.scrollToElement(el);
-      }
-      return;
-    }
-    const cite = targetEl.closest("span.citation");
-    if (cite && cite.dataset && cite.dataset.cites) {
-      const keys = String(cite.dataset.cites).split(/\s+/).filter(Boolean);
-      if (!keys.length) return;
-      const key = keyAtClickSegment(cite, event, doc, keys);
-      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
-      if (el) {
-        event.preventDefault();
-        this.scrollToElement(el);
-      }
+    } else if (action.type === "xref") {
+      const el = doc.getElementById(action.anchorId);
+      if (el) this.scrollToElement(el);
     }
   }
 
@@ -591,10 +445,66 @@ export function keyIndexAtOffset(text, offset, keys) {
   return Math.min(count, keys.length - 1);
 }
 
-function keyAtClickSegment(cite, event, doc, keys) {
+// 预览点击行为判定（纯函数，可单测）。返回值：
+//   {type:"cite", key, requiresCtrl:true}  文献条目跳转（Ctrl 才滚动）
+//   {type:"xref", anchorId, requiresCtrl:true} 图表/公式跳转
+// 全部结果都要求调用方 preventDefault（拦截 iframe 原生锚点导航——
+// 不按 Ctrl 的点击必须什么都不发生，而不是跳到空白处）。
+export function resolvePreviewClickAction(targetEl, doc, opts) {
+  const o = opts || {};
+  const ctrl = !!(o.ctrlKey || o.metaKey);
+  if (!targetEl || typeof targetEl.closest !== "function") return null;
+  // ① 条目级引用锚点：每条自带 key（link-citations，与簇内渲染顺序无关）
+  const anchor = targetEl.closest("a.mew-cite-item");
+  if (anchor) {
+    const key = (anchor.dataset && anchor.dataset.key) || decodeURIComponentSafe((anchor.getAttribute("href") || "").replace(/^#ref-/, ""));
+    return key ? { type: "cite", key, requiresCtrl: true } : null;
+  }
+  // ② 未归一化的文献表锚点兜底：同样拦截并按 href 的 key 定位
+  const refAnchor = targetEl.closest('a[href^="#ref"]');
+  if (refAnchor) {
+    const key = decodeURIComponentSafe((refAnchor.getAttribute("href") || "").replace(/^#ref[:-]/, ""));
+    return key ? { type: "cite", key, requiresCtrl: true } : null;
+  }
+  // ③ 图表/公式编号锚点
+  const xref = targetEl.closest(".mew-xref");
+  if (xref && xref.dataset && xref.dataset.kind && xref.dataset.id) {
+    return { type: "xref", anchorId: xref.dataset.kind + ":" + xref.dataset.id, requiresCtrl: true };
+  }
+  // ④ 点在引用簇的括号/分隔符上：取簇内离点击处最近的条目锚点（有布局时）；
+  //    无布局（测试环境）或无锚点时退回字符偏移推算。
+  const cite = targetEl.closest("span.citation");
+  if (cite && cite.dataset && cite.dataset.cites) {
+    const keys = String(cite.dataset.cites).split(/\s+/).filter(Boolean);
+    if (!keys.length) return null;
+    let key = "";
+    const items = cite.querySelectorAll("a.mew-cite-item[data-key]");
+    if (items.length && typeof items[0].getBoundingClientRect === "function") {
+      let best = null;
+      let bestDist = Infinity;
+      let anyRect = false;
+      for (const item of items) {
+        const r = item.getBoundingClientRect();
+        if (r && (r.width > 0 || r.height > 0)) {
+          anyRect = true;
+          const dx = (o.clientX || 0) - (r.left + r.width / 2);
+          const dy = (o.clientY || 0) - (r.top + r.height / 2);
+          const d = dx * dx + dy * dy;
+          if (d < bestDist) { bestDist = d; best = item; }
+        }
+      }
+      if (anyRect && best) key = best.dataset.key;
+    }
+    if (!key) key = keyAtClickSegment(cite, o.clientX, o.clientY, doc, keys);
+    return key ? { type: "cite", key, requiresCtrl: true } : null;
+  }
+  return null;
+}
+
+function keyAtClickSegment(cite, clientX, clientY, doc, keys) {
   try {
     if (!doc.caretRangeFromPoint) return keys[0];
-    const range = doc.caretRangeFromPoint(event.clientX, event.clientY);
+    const range = doc.caretRangeFromPoint(clientX, clientY);
     if (!range) return keys[0];
     const text = cite.textContent || "";
     let offset = -1;
@@ -691,6 +601,16 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     if (!bibliography) {
       new Notice(t("preview.bibMissing"));
     }
+    // 逐条文献的 Zotero 语言字段（langid/language），供 等/et al. 精确判定。
+    let langMap = new Map();
+    if (bibliography) {
+      try {
+        const bibPath = path.isAbsolute(bibliography) ? bibliography : path.join(vaultRoot, bibliography);
+        langMap = parseBibLanguages(fs.readFileSync(bibPath, "utf8"));
+      } catch { // 文献库读取失败不阻断预览，语言判定退回文字推断
+        langMap = new Map();
+      }
+    }
     const args = [
       sourcePath, "--from", "markdown", "--to", "html5",
       "--citeproc", "--mathml", "--output", htmlPath,
@@ -742,7 +662,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         // 带正确 key 的锚点，这里补 data-key 供点击跳转与样式使用；
         // 无锚点的残留簇退回文本拆分兜底。
         bodyHtml = annotateCitationAnchors(bodyHtml);
-        bodyHtml = applyCitationLanguageFix(bodyHtml);
+        bodyHtml = applyCitationLanguageFix(bodyHtml, langMap);
         bodyHtml = applyTableNoteStyle(bodyHtml);
         bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
         const en = collectEnTableCaptions(bodyHtml);
@@ -763,7 +683,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
           const view = leaf.view;
           if (view && view.setPreview) {
             view.setPreviewContext(file, config);
-            view.setPreview(page, file.basename, numbers, titles);
+            view.setPreview(page, file.basename, numbers, titles, langMap);
           } else if (!silent) {
             new Notice(t("preview.viewMissing"));
           }
@@ -783,8 +703,9 @@ export async function runExportPreview(plugin, file, config, silent = false) {
 // ②簇内没有锚点时（citeproc 未链接的异常路径）退回按分号文本拆分兜底，
 // 兜底仅在 key 数与段数一致时生效，href 统一指向文献表条目 id（ref-KEY）。
 export function annotateCitationAnchors(html) {
+  // 注意：pandoc html5 writer 会在标签内折行（<a\nhref=...>），属性间必须允许任意空白
   let anchored = html.replace(
-    /<a href="#ref-([^"]+)"/g,
+    /<a\s+href="#ref-([^"]+)"/g,
     (_match, rawKey) => {
       let key = rawKey;
       try { key = decodeURIComponent(rawKey); } catch { /* 保留原样 */ }
