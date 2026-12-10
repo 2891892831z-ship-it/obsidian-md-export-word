@@ -3447,7 +3447,7 @@ function runPandoc(pandocPath, args, cwd, t) {
 }
 
 // src/main.ts
-var PLUGIN_VERSION = "1.7.2";
+var PLUGIN_VERSION = "1.7.3";
 var RUNTIME_MANIFEST = "runtime-manifest.json";
 var PROGRESS_PREFIX = "@@MD_EXPORT_PROGRESS@@";
 var RUNTIME_DOWNLOAD_MAX_ATTEMPTS = 3;
