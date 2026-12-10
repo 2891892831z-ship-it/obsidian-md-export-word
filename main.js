@@ -2755,12 +2755,26 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     }
     const guideNotice = new import_obsidian2.Notice(t("preview.pdfGuide"), 0);
     setTimeout(() => guideNotice.hide(), 6e4);
+    const prevTitle = window.document.title;
+    const name = this.sourceName || prevTitle;
     try {
+      window.document.title = name;
+    } catch {
+    }
+    try {
+      if (frame.contentDocument) frame.contentDocument.title = name;
       frame.contentWindow.focus();
       frame.contentWindow.print();
     } catch (error) {
       guideNotice.hide();
       new import_obsidian2.Notice(t("preview.pdfFailed", { message: String(error?.message || error) }));
+    } finally {
+      setTimeout(() => {
+        try {
+          window.document.title = prevTitle;
+        } catch {
+        }
+      }, 5e3);
     }
   }
   onClose() {

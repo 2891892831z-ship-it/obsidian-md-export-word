@@ -189,12 +189,26 @@ export class ExportPreviewView extends ItemView {
     // 常驻提示 60 秒：打印写入无进度显示，提示期间用户不会误以为卡死。
     const guideNotice = new Notice(t("preview.pdfGuide"), 0);
     setTimeout(() => guideNotice.hide(), 60000);
+    // 打印对话框的建议文件名取自"打印任务名"（Chromium 从文档标题生成）。
+    // 从沙箱 srcdoc iframe 发起打印时 Chromium 常拿不到 iframe 标题（文件名
+    // 变空白），故打印期间把顶层窗口标题与 iframe 标题同时临时设为笔记名，
+    // 结束后恢复（Obsidian 自身也会在切换文件时重写窗口标题，不受影响）。
+    const prevTitle = window.document.title;
+    const name = this.sourceName || prevTitle;
+    try { window.document.title = name; } catch { /* 标题不可写时跳过 */ }
     try {
+      if (frame.contentDocument) frame.contentDocument.title = name;
       frame.contentWindow.focus();
       frame.contentWindow.print();
     } catch (error) {
       guideNotice.hide();
       new Notice(t("preview.pdfFailed", { message: String(error?.message || error) }));
+    } finally {
+      // 若 print() 同步阻塞（Electron 内通常如此），返回即对话框已结束；
+      // 异步实现下 5 秒后兜底恢复，标题短暂停留为笔记名无实际影响。
+      setTimeout(() => {
+        try { window.document.title = prevTitle; } catch { /* 忽略 */ }
+      }, 5000);
     }
   }
 
