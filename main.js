@@ -1321,6 +1321,7 @@ var en = {
   "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
+  "preview.refresh": "Refresh preview",
   "settings.title": "MD Export Word",
   "settings.language.name": "Interface language / \u754C\u9762\u8BED\u8A00",
   "settings.language.desc": "Change the language used by the plugin interface, commands, and progress messages.",
@@ -1662,6 +1663,7 @@ var zhCN = {
   "preview.vaultPathMissing": "\u65E0\u6CD5\u786E\u5B9A\u5E93\u8DEF\u5F84\uFF0C\u9884\u89C8\u4E2D\u6B62\u3002",
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
   "preview.viewMissing": "\u9884\u89C8\u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "preview.refresh": "\u5237\u65B0\u9884\u89C8",
   "settings.title": "MD Export Word",
   "settings.language.name": "\u754C\u9762\u8BED\u8A00 / Interface language",
   "settings.language.desc": "\u5207\u6362\u63D2\u4EF6\u754C\u9762\u3001\u547D\u4EE4\u548C\u8FDB\u5EA6\u63D0\u793A\u7684\u8BED\u8A00\u3002",
@@ -2194,12 +2196,22 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     return this.sourceName ? title + " \xB7 " + this.sourceName : title;
   }
   onOpen() {
+    const t = this.plugin.t.bind(this.plugin);
     this.contentEl.empty();
+    const toolbar = this.contentEl.createDiv({ cls: "mew-preview-toolbar" });
+    const refreshButton = toolbar.createEl("button", {
+      cls: "clickable-icon mew-preview-refresh",
+      attr: { "aria-label": t("preview.refresh") }
+    });
+    (0, import_obsidian2.setIcon)(refreshButton, "refresh-cw");
+    refreshButton.addEventListener("click", () => this.refresh());
+    this.registerDomEvent(refreshButton, "contextmenu", (event) => this.showContextMenu(event));
     this.frame = this.contentEl.createEl("iframe", { cls: "mew-export-preview-frame" });
     this.frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
     this.frame.addEventListener("load", () => {
       const doc = this.frame && this.frame.contentDocument;
       if (!doc || !doc.body) return;
+      doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
       const images = Array.from(doc.images);
       void Promise.all(
         images.map(
@@ -2225,6 +2237,15 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         }, REFRESH_DEBOUNCE_MS);
       })
     );
+  }
+  showContextMenu(event) {
+    const t = this.plugin.t.bind(this.plugin);
+    event.preventDefault();
+    const menu = new import_obsidian2.Menu();
+    menu.addItem(
+      (item) => item.setTitle(t("preview.refresh")).setIcon("refresh-cw").onClick(() => this.refresh())
+    );
+    menu.showAtMouseEvent(event);
   }
   onClose() {
     globalThis.clearTimeout(this.refreshTimer);

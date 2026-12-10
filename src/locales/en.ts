@@ -31,6 +31,7 @@ export const en: Record<TranslationKey, string> = {
   "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
+  "preview.refresh": "Refresh preview",
   "settings.title": "MD Export Word",
   "settings.language.name": "Interface language / 界面语言",
   "settings.language.desc":

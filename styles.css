@@ -82,3 +82,26 @@
   border: none;
   background: #ffffff;
 }
+.mew-preview-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 2px 6px;
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.mew-preview-toolbar button.mew-preview-refresh {
+  height: 24px;
+  padding: 2px 6px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.mew-preview-toolbar button.mew-preview-refresh:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.mew-export-preview-frame {
+  height: calc(100% - 29px);
+}

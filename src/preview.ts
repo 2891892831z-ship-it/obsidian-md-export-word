@@ -5,7 +5,7 @@
 // 图表交叉引用的编号由本模块按文档顺序计算（与当前模板 chaptersDepth:-11
 // 的导出口径一致），避免 crossref 与 citeproc 抢占同一种引用语法。
 // 面板按 A4 纸张近似分页；源笔记落盘后自动重跑（防抖）。
-import { ItemView, Notice, TFile } from "obsidian";
+import { ItemView, Menu, Notice, TFile, setIcon } from "obsidian";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -57,7 +57,17 @@ export class ExportPreviewView extends ItemView {
   }
 
   onOpen() {
+    const t = this.plugin.t.bind(this.plugin);
     this.contentEl.empty();
+    // 工具条：刷新按钮（左键刷新，右键弹菜单）
+    const toolbar = this.contentEl.createDiv({ cls: "mew-preview-toolbar" });
+    const refreshButton = toolbar.createEl("button", {
+      cls: "clickable-icon mew-preview-refresh",
+      attr: { "aria-label": t("preview.refresh") }
+    });
+    setIcon(refreshButton, "refresh-cw");
+    refreshButton.addEventListener("click", () => this.refresh());
+    this.registerDomEvent(refreshButton, "contextmenu", (event) => this.showContextMenu(event));
     this.frame = this.contentEl.createEl("iframe", { cls: "mew-export-preview-frame" });
     // allow-same-origin 让插件侧可以进入 iframe 文档做分页与图片修正；
     // Obsidian 的 CSP 禁止 srcdoc 内联脚本执行，所以这些逻辑跑在插件侧。
@@ -65,6 +75,8 @@ export class ExportPreviewView extends ItemView {
     this.frame.addEventListener("load", () => {
       const doc = this.frame && this.frame.contentDocument;
       if (!doc || !doc.body) return;
+      // 预览文档内右键同样弹出刷新菜单
+      doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
       const images = Array.from(doc.images);
       void Promise.all(
         images.map((image) =>
@@ -93,6 +105,19 @@ export class ExportPreviewView extends ItemView {
         }, REFRESH_DEBOUNCE_MS);
       })
     );
+  }
+
+  showContextMenu(event) {
+    const t = this.plugin.t.bind(this.plugin);
+    event.preventDefault();
+    const menu = new Menu();
+    menu.addItem((item) =>
+      item
+        .setTitle(t("preview.refresh"))
+        .setIcon("refresh-cw")
+        .onClick(() => this.refresh())
+    );
+    menu.showAtMouseEvent(event);
   }
 
   onClose() {
