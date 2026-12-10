@@ -461,6 +461,11 @@ export function buildPreviewCss(config = {}) {
   };
   const indent = Number(f.body_first_line_chars);
   const pagePad = Math.round(Number(f.margin_cm || 2.54) * 37.795);
+  // 英文稿首行缩进按两个半角字符（1em，与正式导出 1.5.4 行为一致），
+  // 中文稿两个全角汉字（2em）。
+  const textIndent = String(f.doc_language) === "en"
+    ? "1em"
+    : (Number.isFinite(indent) && indent > 0 ? indent : 2) + "em";
   // Word 的"N 倍行距"按字体的单倍行高计算（宋体/Times 淮 12pt 实测 15.6pt，
   // ≈1.3 倍字号），而浏览器 line-height:N 直接按字号计算。预览的倍数须乘
   // 1.3 才与 Word 行距一致（1.docx 导出 PDF 实测正文行距 23.4pt @12pt/1.5 倍），
@@ -482,7 +487,7 @@ export function buildPreviewCss(config = {}) {
     "font-size:" + ptToPx(9) + ";font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;text-indent:0;}",
     "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
     // Word 正文段落段前/段后均为 0（styles 实测 line=360 before=0 after=0），段间距保持一致
-    ".mew-page p{margin:0;text-align:justify;text-indent:" + (Number.isFinite(indent) ? indent : 2) + "em;}",
+    ".mew-page p{margin:0;text-align:justify;text-indent:" + textIndent + ";}",
     ".mew-page h1.title{font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
     "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:0;}",
     ".mew-page figure{margin:0;text-align:center;}.mew-page figure img{max-width:100%;}",
@@ -612,6 +617,62 @@ export function ensureBundledPandocStyle(workDir) {
   } catch {
     return "";
   }
+}
+
+// 文档语言判定（与正式导出口径一致：frontmatter lang → en-doc 类 →
+// 中西文字符比例）。预览据此决定首行缩进宽度：英文稿两个半角字符
+// （1em），中文稿两个全角汉字（2em）。
+export function detectDocumentLanguage(source, frontmatter) {
+  const fm = frontmatter || {};
+  if (typeof fm.lang === "string" && fm.lang.trim()) {
+    return fm.lang.trim().toLowerCase().startsWith("en") ? "en" : "zh";
+  }
+  const classes = Array.isArray(fm.cssclasses)
+    ? fm.cssclasses
+    : typeof fm.cssclasses === "string"
+      ? [fm.cssclasses]
+      : [];
+  if (classes.some((c) => String(c).trim() === "en-doc")) return "en";
+  const body = String(source || "")
+    .replace(/^---\r?\n[\s\S]*?\r?\n---/, "")
+    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, "")
+    .replace(/!\[[^\r\n]*|\[@[^\]]*\]|https?:\/\/\S+|<[^>]*>/g, "")
+    .slice(0, 30000);
+  const han = (body.match(/[\p{Script=Han}]/gu) || []).length;
+  const latin = (body.match(/[A-Za-z]/g) || []).length;
+  return latin >= 40 && han / (han + latin) < 0.15 ? "en" : "zh";
+}
+
+// 图片换页自动回填（与正式导出 1.4.3 行为一致）：下一页以图开头、当前页
+// 页底还有成块空白时，把图片后面的连续正文段提前到当前页填补（不跨
+// 标题/表格/公式/另一张图）。pages 原地修改并返回。
+// info(i) 返回 { figure: 是否图片块, filler: 是否可作为回填正文 }。
+export function backfillFigureGaps(pages, heights, avail, info) {
+  if (!Array.isArray(pages) || pages.length < 2 || typeof info !== "function") return pages;
+  const usedOf = (list) => list.reduce((sum, i) => sum + (Number(heights[i]) || 0), 0);
+  for (let p = 0; p < pages.length - 1; p++) {
+    const cur = pages[p];
+    const nxt = pages[p + 1];
+    if (!cur.length || !nxt.length) continue;
+    if (!info(nxt[0]).figure) continue;
+    let room = avail - usedOf(cur);
+    if (room < 40) continue;
+    const pulled = [];
+    let scan = 1;
+    while (scan < nxt.length) {
+      const meta = info(nxt[scan]);
+      if (!meta.filler) break;
+      const h = Number(heights[nxt[scan]]) || 0;
+      if (h > room) break;
+      pulled.push(nxt[scan]);
+      room -= h;
+      scan++;
+    }
+    if (!pulled.length) continue;
+    cur.push(...pulled);
+    nxt.splice(1, pulled.length);
+  }
+  return pages;
 }
 
 // 从 Markdown 源提取被引用的 citekey（[@a; @b] 与行内 @a 两种形态）。

@@ -334,6 +334,46 @@ check("㉙ 内置兼容样式可落盘（对象机器 CiteprocParseError 回归�
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+check("㉚ 英文稿首行缩进减半（两个半角字符回归）", () => {
+  const zhCss = lib.buildPreviewCss({});
+  assert.ok(zhCss.includes("text-indent:2em;"), "中文稿应保持 2em（两个汉字）");
+  const enCss = lib.buildPreviewCss({ doc_language: "en" });
+  assert.ok(enCss.includes("text-indent:1em;"), "英文稿应为 1em（两个半角字符，与正式导出一致）");
+  assert.ok(!enCss.includes("text-indent:2em;"), "英文稿不应残留 2em");
+  // 语言判定：frontmatter lang 优先
+  assert.equal(lib.detectDocumentLanguage("正文", { lang: "en-US" }), "en");
+  assert.equal(lib.detectDocumentLanguage("正文", { lang: "zh-CN" }), "zh");
+  assert.equal(lib.detectDocumentLanguage("正文", { cssclasses: ["en-doc"] }), "en");
+  // 无元数据：按中西文比例
+  assert.equal(lib.detectDocumentLanguage("Interpretation of igneous seismic expressions was constrained. ".repeat(3), {}), "en");
+  assert.equal(lib.detectDocumentLanguage("断裂活动控制了氦气的富集与成藏过程。".repeat(10), {}), "zh");
+});
+
+check("㉛ 图片换页自动回填（预览大片空白回归）", () => {
+  const avail = 931;
+  const heights = [600, 500, 100, 100, 100];
+  const info = (i) => ({ figure: i === 1, filler: i >= 2 });
+  const pages = lib.computePageBreaks(heights, avail, () => false);
+  assert.deepEqual(pages[0], [0], "回填前：图放不下整体挪下页");
+  const filled = lib.backfillFigureGaps(pages, heights, avail, info);
+  // 回填后：正文 2/3/4 提前到页 1 填空白，图 1 独占页 2（与 Word 1.4.3 行为一致）
+  assert.deepEqual(filled[0], [0, 2, 3, 4], "正文应提前到页 1 填空白");
+  assert.deepEqual(filled[1], [1], "图应独占下一页开头");
+
+  // 图后是标题/表格（非 filler）：不回填
+  const pages2 = [[0], [1, 2]];
+  const filled2 = lib.backfillFigureGaps(pages2, heights, avail, (i) => ({ figure: i === 1, filler: false }));
+  assert.deepEqual(filled2[0], [0], "非 filler 不回填");
+  assert.deepEqual(filled2[1], [1, 2]);
+
+  // 剩余空间不足 40px：不回填
+  const tallHeights = [920, 500, 100];
+  const pages3 = [[0], [1, 2]];
+  const filled3 = lib.backfillFigureGaps(pages3, tallHeights, avail, (i) => ({ figure: i === 1, filler: i === 2 }));
+  assert.deepEqual(filled3[0], [0], "空间不足不回填");
+  assert.deepEqual(filled3[1], [1, 2]);
+});
+
 check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
   const source = [
     "前人研究[@GuoGang2024; @ZhongKai2018]指出。",

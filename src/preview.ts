@@ -17,7 +17,9 @@ import {
   buildPreviewDocument,
   collectEnTableCaptions,
   computePageBreaks,
+  backfillFigureGaps,
   countLabelNumbers,
+  detectDocumentLanguage,
   fixCitationLanguageDoc,
   fixResidualCrossrefsDoc,
   ensureBundledPandocStyle,
@@ -429,9 +431,23 @@ export class ExportPreviewView extends ItemView {
       }
     }
     // 标题孤行判定：h1-h6 视为标题，页尾标题随下一段一起换页
-    const pageGroups = computePageBreaks(heights, avail, (index) =>
+    let pageGroups = computePageBreaks(heights, avail, (index) =>
       /^h[1-6]$/i.test(nodes[index].tagName || "")
     );
+    // 图片换页自动回填（与正式导出一致）：图放不下整体挪到下页时，
+    // 把图后的连续正文段提前填补当前页底的空白。
+    pageGroups = backfillFigureGaps(pageGroups, heights, avail, (index) => {
+      const el = nodes[index];
+      const tag = String(el.tagName || "").toLowerCase();
+      const hasImg = tag === "img" || (typeof el.querySelector === "function" && !!el.querySelector("img"));
+      const figure = hasImg || tag === "figure";
+      const barrier =
+        /^h[1-6]$/i.test(el.tagName || "") ||
+        ["table", "figure", "math"].includes(tag) ||
+        (typeof el.querySelector === "function" && !!el.querySelector("table, figure, math")) ||
+        (el.classList && el.classList.contains("mew-eq-row"));
+      return { figure, filler: tag === "p" && !hasImg && !barrier };
+    });
     // 按 group 重新分配元素到各页
     const containers = [];
     for (let p = 0; p < pageGroups.length; p++) {
@@ -743,7 +759,14 @@ export async function runExportPreview(plugin, file, config, silent = false) {
           const hh = String(renderedAt.getHours()).padStart(2, "0");
           const mm = String(renderedAt.getMinutes()).padStart(2, "0");
           const banner = t("preview.banner") + " · " + hh + ":" + mm;
-          const page = buildPreviewDocument(withImages, buildPreviewCss(config), banner, file.basename);
+          // 英文稿首行缩进按半角字符（与正式导出一致）
+          const docLang = detectDocumentLanguage(source, frontmatter);
+          const page = buildPreviewDocument(
+            withImages,
+            buildPreviewCss({ ...config, doc_language: docLang }),
+            banner,
+            file.basename
+          );
 
           const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
           const leaf = existing || plugin.app.workspace.getRightLeaf(false);
