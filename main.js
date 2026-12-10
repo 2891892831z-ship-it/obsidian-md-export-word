@@ -2170,7 +2170,7 @@ var IMAGE_MIME = {
   ".bmp": "image/bmp",
   ".avif": "image/avif"
 };
-var IMAGE_INLINE_LIMIT = 40 * 1024 * 1024;
+var IMAGE_INLINE_LIMIT = 20 * 1024 * 1024;
 var IMAGE_PREVIEW_WIDTH = 1400;
 var IMAGE_DECODE_LIMIT = 25 * 1024 * 1024;
 var REFRESH_DEBOUNCE_MS = 1500;
@@ -2560,9 +2560,9 @@ async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
             total += buffer.length;
             dataUri = "data:" + mime + ";base64," + buffer.toString("base64");
           }
-        } else if (buffer.length <= IMAGE_DECODE_LIMIT && total + buffer.length <= IMAGE_INLINE_LIMIT) {
+        } else if (buffer.length <= IMAGE_DECODE_LIMIT) {
           const scaled = await downscaleImage(buffer, mime, IMAGE_PREVIEW_WIDTH);
-          if (scaled) {
+          if (scaled && total + scaled.length <= IMAGE_INLINE_LIMIT) {
             total += scaled.length;
             dataUri = scaled;
           }
@@ -2590,9 +2590,7 @@ function downscaleImage(buffer, mime, maxWidth) {
           const context = canvas.getContext("2d");
           context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
           if (bitmap.close) bitmap.close();
-          resolve2(
-            mime === "image/png" ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.92)
-          );
+          resolve2(canvas.toDataURL("image/jpeg", 0.9));
         } catch (error) {
           if (bitmap.close) bitmap.close();
           resolve2("");

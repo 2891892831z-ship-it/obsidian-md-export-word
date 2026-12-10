@@ -25,7 +25,7 @@ const IMAGE_MIME = {
   ".bmp": "image/bmp",
   ".avif": "image/avif"
 };
-const IMAGE_INLINE_LIMIT = 40 * 1024 * 1024;
+const IMAGE_INLINE_LIMIT = 20 * 1024 * 1024;
 const IMAGE_PREVIEW_WIDTH = 1400;
 const IMAGE_DECODE_LIMIT = 25 * 1024 * 1024;
 const REFRESH_DEBOUNCE_MS = 1500;
@@ -445,13 +445,16 @@ async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
       try {
         const buffer = fs.readFileSync(resolved);
         if (mime === "image/svg+xml" || mime === "image/gif" || buffer.length <= 60 * 1024) {
+          // 矢量与超小图原样内联。
           if (total + buffer.length <= IMAGE_INLINE_LIMIT) {
             total += buffer.length;
             dataUri = "data:" + mime + ";base64," + buffer.toString("base64");
           }
-        } else if (buffer.length <= IMAGE_DECODE_LIMIT && total + buffer.length <= IMAGE_INLINE_LIMIT) {
+        } else if (buffer.length <= IMAGE_DECODE_LIMIT) {
+          // 位图统一缩放并转 JPEG（按内联后的实际体积计量总额，
+          // 避免按原始字节累计时大图占满配额、后续图片全部漏内联）。
           const scaled = await downscaleImage(buffer, mime, IMAGE_PREVIEW_WIDTH);
-          if (scaled) {
+          if (scaled && total + scaled.length <= IMAGE_INLINE_LIMIT) {
             total += scaled.length;
             dataUri = scaled;
           }
@@ -480,11 +483,7 @@ function downscaleImage(buffer, mime, maxWidth) {
             const context = canvas.getContext("2d");
             context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
             if (bitmap.close) bitmap.close();
-            resolve(
-              mime === "image/png"
-                ? canvas.toDataURL("image/png")
-                : canvas.toDataURL("image/jpeg", 0.92)
-            );
+            resolve(canvas.toDataURL("image/jpeg", 0.9));
           } catch (error) {
             if (bitmap.close) bitmap.close();
             resolve("");
