@@ -2656,6 +2656,9 @@ function buildPreviewCss(config = {}) {
     ".mew-page thead th{border-bottom:1px solid #000;}",
     ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + Number(f.caption_line_spacing || 1) + ";margin-bottom:3px;}",
     ".mew-page math{font-size:" + ptToPx(f.formula_size_pt) + ";}",
+    ".mew-eq-row{display:flex;align-items:center;margin:6px 0;}",
+    ".mew-eq-body{flex:1 1 auto;text-align:center;text-indent:0;}",
+    ".mew-eq-no{flex-shrink:0;margin-left:1em;text-indent:0;}",
     ".mew-page mark{padding:0 1px;}",
     // Word 导出后的 Zotero 正文引文为纯蓝、无下划线；文献表保持黑色。
     ".mew-page span.citation{color:#0000ff;cursor:pointer;}",
