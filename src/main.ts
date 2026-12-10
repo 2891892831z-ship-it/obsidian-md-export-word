@@ -39,7 +39,7 @@ import { extractBibEntries, extractCitedKeys, resolveBibliographyConfig } from "
 
 declare const __GITHUB_REPOSITORY__: string;
 
-const PLUGIN_VERSION = "1.7.5";
+const PLUGIN_VERSION = "1.7.6";
 const RUNTIME_MANIFEST = "runtime-manifest.json";
 const PROGRESS_PREFIX = "@@MD_EXPORT_PROGRESS@@";
 const RUNTIME_DOWNLOAD_MAX_ATTEMPTS = 3;
