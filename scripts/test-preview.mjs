@@ -66,13 +66,6 @@ const sample = [
   '<p>储层气样的成分、氦同位素与配对比值（@tbl:5-2）。</p>',
   '<p>单元名称列不应该竖排 LS35-7-1d</p>'
 ].join("\n");
-// 手工编号（与论文口径一致）：fig 顺序 3-2-e=1…；tbl 3-1=1、5-2=2
-const numbers = {
-  fig: new Map([["3-2-e", 1]]),
-  tbl: new Map([["3-1", 1], ["5-2", 2]]),
-  eq: new Map()
-};
-const titles = { fig: "图", tbl: "表", eq: "式" };
 
 const { document } = parseHTML(
   "<!DOCTYPE html><html><head></head><body>" + sample + "</body></html>"
