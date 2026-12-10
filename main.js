@@ -2185,10 +2185,17 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.frame.addEventListener("load", () => {
       const doc = this.frame && this.frame.contentDocument;
       if (!doc || !doc.body) return;
+      for (const image of Array.from(doc.images)) {
+        const onError = () => this.showImageFallback(image, doc);
+        image.addEventListener("error", onError);
+        if (image.complete && image.naturalWidth === 0 && !image.dataset.mewTried) {
+          this.showImageFallback(image, doc);
+        }
+      }
       const images = Array.from(doc.images);
       void Promise.all(
         images.map(
-          (image) => image.complete ? Promise.resolve() : new Promise((resolve2) => {
+          (image) => image.complete && image.naturalWidth > 0 ? Promise.resolve() : new Promise((resolve2) => {
             image.onload = () => resolve2();
             image.onerror = () => resolve2();
           })
@@ -2271,6 +2278,46 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   setPreviewContext(sourceFile, config) {
     this.sourceFile = sourceFile instanceof import_obsidian2.TFile ? sourceFile : null;
     this.previewConfig = config || null;
+  }
+  vaultRoot() {
+    const adapter = this.plugin.app.vault.adapter;
+    return String(
+      typeof adapter.getPath === "function" && adapter.getPath() || adapter.basePath || ""
+    ).trim();
+  }
+  // 图片以 app:// 资源 URL 加载失败时的兜底：读取本地字节，
+  // 缩到预览宽度内后转为 JPEG data URI 直接写入 src。
+  showImageFallback(image, doc) {
+    if (!image || image.dataset.mewTried === "1") return;
+    image.dataset.mewTried = "1";
+    const vaultRoot = this.vaultRoot();
+    const relative2 = decodeURIComponent(image.dataset.mewRel || "");
+    if (!relative2 || !vaultRoot) return;
+    const absolute = path3.join(vaultRoot, relative2);
+    const mime = IMAGE_MIME[path3.extname(absolute).toLowerCase()] || "image/png";
+    fs3.readFile(absolute, (error, buffer) => {
+      if (error || !buffer) return;
+      if (mime === "image/svg+xml" || mime === "image/gif") {
+        image.src = "data:" + mime + ";base64," + buffer.toString("base64");
+        return;
+      }
+      if (buffer.length > 8 * 1024 * 1024) return;
+      try {
+        const blob = new Blob([buffer], { type: mime });
+        window.createImageBitmap(blob).then((bitmap) => {
+          const scale = Math.min(1, 700 / (bitmap.width || 1));
+          const canvas = doc.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round((bitmap.height || 1) * scale));
+          const context = canvas.getContext("2d");
+          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          if (bitmap.close) bitmap.close();
+          image.src = canvas.toDataURL("image/jpeg", 0.75);
+        }).catch(() => {
+        });
+      } catch {
+      }
+    });
   }
   refresh() {
     if (!this.sourceFile) return;
@@ -2380,11 +2427,17 @@ async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
         }
       }
     }
-    cache.set(src, resourceUrl);
+    const vaultRelative = resolved ? path3.relative(vaultRoot, resolved).replace(/\\/g, "/") : "";
+    cache.set(src, { url: resourceUrl, relative: vaultRelative });
   }
   return html.replace(pattern, (match, head, src, tail) => {
-    const url = cache.get(src);
-    return url ? head + url + tail : match;
+    const entry = cache.get(src);
+    if (!entry || !entry.url) return match;
+    const headWithRel = head.replace(
+      /^<img /i,
+      '<img data-mew-rel="' + encodeURIComponent(entry.relative) + '" '
+    );
+    return headWithRel + entry.url + tail;
   });
 }
 function buildPreviewCss(config = {}) {
@@ -2510,6 +2563,18 @@ async function buildPreviewHtml(plugin, file, config) {
     "--resource-path",
     vaultRoot
   ];
+  const scriptsDir = runtimeRoot ? path3.join(path3.dirname(runtimeRoot), "scripts") : "";
+  if (scriptsDir && fs3.existsSync(path3.join(scriptsDir, "true_scripts.lua"))) {
+    args.push("--lua-filter=" + path3.join(scriptsDir, "true_scripts.lua"));
+  }
+  const crossrefName = process.platform === "win32" ? "pandoc-crossref.exe" : "pandoc-crossref";
+  const crossrefPath = path3.join(path3.dirname(pandocPath), crossrefName);
+  if (fs3.existsSync(crossrefPath)) {
+    args.push("--filter=" + crossrefPath);
+  }
+  if (scriptsDir && fs3.existsSync(path3.join(scriptsDir, "cjk-xref-squeeze.lua"))) {
+    args.push("--lua-filter=" + path3.join(scriptsDir, "cjk-xref-squeeze.lua"));
+  }
   const bibliography = String(frontmatter.bibliography || "").trim();
   if (bibliography && typeof bibliography === "string") {
     const abs = path3.isAbsolute(bibliography) ? bibliography : path3.join(vaultRoot, bibliography);
