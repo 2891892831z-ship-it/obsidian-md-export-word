@@ -2201,6 +2201,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           })
         )
       ).then(() => {
+        this.fixCitationLanguage(doc);
         setTimeout(() => this.paginateFrame(), 30);
       });
     });
@@ -2216,6 +2217,39 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         }, REFRESH_DEBOUNCE_MS);
       })
     );
+  }
+  // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
+  // 按条目汉字占比（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.。
+  fixCitationLanguage(doc) {
+    for (const span of Array.from(doc.querySelectorAll(".mew-page span.citation"))) {
+      const text = span.textContent || "";
+      if (!text.includes("\u7B49")) continue;
+      let out = "";
+      for (const segment of text.split(/(;(?:\s*)?)/)) {
+        if (!segment || /^;/.test(segment)) {
+          out += segment;
+          continue;
+        }
+        out += this.isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
+      }
+      if (out !== text) span.textContent = out;
+    }
+    for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
+      const text = entry.textContent || "";
+      if (!text.includes("\u7B49") || this.isChineseEntry(text)) continue;
+      const walker = doc.createTreeWalker(entry, 4);
+      const nodes = [];
+      let node;
+      while (node = walker.nextNode()) {
+        if (node.textContent && node.textContent.includes("\u7B49")) nodes.push(node);
+      }
+      for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
+    }
+  }
+  isChineseEntry(text) {
+    const value = String(text || "");
+    const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
+    return value.length > 0 && han / value.length >= 0.08;
   }
   // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
   // 断页位置按块估算（不跨块拆分），与 Word 排版引擎存在一两段的差异。
