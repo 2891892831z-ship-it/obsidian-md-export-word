@@ -215,6 +215,8 @@ export class ExportPreviewView extends ItemView {
 
   // 预览内点击跳转：图表/公式引用 span → 图表位置；文献引用 → 文献表条目。
   handlePreviewClick(event, doc) {
+    // 仅 Ctrl/Cmd+点击 触发跳转，普通点击保持阅读不被打断。
+    if (!(event.ctrlKey || event.metaKey)) return;
     const targetEl = event.target;
     if (!targetEl || typeof targetEl.closest !== "function") return;
     const xref = targetEl.closest(".mew-xref");
@@ -550,7 +552,11 @@ function buildPreviewCss(config = {}) {
     ".mew-page math{font-size:" + ptToPx(f.formula_size_pt) + ";}",
     ".mew-page mark{padding:0 1px;}",
     // Word 导出后的 Zotero 正文引文为纯蓝、无下划线；文献表保持黑色。
-    ".mew-page span.citation{color:#0000ff;}",
+    ".mew-page span.citation{color:#0000ff;cursor:pointer;}",
+    ".mew-page span.citation:hover{text-decoration:underline;}",
+    ".mew-page .mew-xref{cursor:pointer;}",
+    ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:var(--mew-xref-hover,#888);}",
+    ".mew-flash{background:#fff3a3;outline:2px solid #f59e0b;outline-offset:2px;transition:background .8s ease,outline-color .8s ease;}",
     "div#refs{text-indent:0;}",
     "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}"
   ].join("");

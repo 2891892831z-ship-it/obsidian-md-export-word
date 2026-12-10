@@ -1314,7 +1314,7 @@ var en = {
   "command.installRuntime": "Install or repair Word export runtime",
   "command.checkRuntime": "Check Word export runtime",
   "preview.view.title": "Export preview",
-  "preview.banner": "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library, no pagination). Run the export when the result looks right.",
+  "preview.banner": "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library; no pagination, page numbers approximate). <b>Ctrl+click</b> a citation or cross-reference number to jump to its target. Run the export when the result looks right.",
   "preview.working": "Building the dry-run preview\u2026",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
   "preview.bibMissing": "No bibliography in this note's frontmatter; citations stay as written. Add the library path to render them.",
@@ -1657,7 +1657,7 @@ var zhCN = {
   "command.installRuntime": "\u5B89\u88C5\u6216\u4FEE\u590D Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "command.checkRuntime": "\u68C0\u67E5 Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "preview.view.title": "\u5BFC\u51FA\u9884\u89C8",
-  "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b>\uFF1A\u6309\u5BFC\u51FA\u7BA1\u7EBF\u8FD1\u4F3C\u6E32\u67D3\uFF08\u5F15\u7528\u7531\u672C\u5730\u6587\u732E\u5E93\u6E32\u67D3\u3001\u65E0\u5206\u9875\uFF09\u3002\u786E\u8BA4\u6548\u679C\u540E\u518D\u6267\u884C\u5BFC\u51FA\u3002",
+  "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b>\uFF1A\u6309\u5BFC\u51FA\u7BA1\u7EBF\u8FD1\u4F3C\u6E32\u67D3\uFF08\u5F15\u7528\u7531\u672C\u5730\u6587\u732E\u5E93\u6E32\u67D3\uFF0C\u65E0\u5206\u9875\uFF0C\u9875\u7801\u4E3A\u8FD1\u4F3C\u9875\u5E8F\uFF09\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u7528\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u5230\u5BF9\u5E94\u4F4D\u7F6E\uFF1B\u786E\u8BA4\u6548\u679C\u540E\u518D\u6267\u884C\u5BFC\u51FA\u3002",
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
   "preview.needMarkdown": "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A Markdown \u7B14\u8BB0\u518D\u9884\u89C8\u3002",
   "preview.bibMissing": "\u5F53\u524D\u7B14\u8BB0\u672A\u914D\u7F6E bibliography\uFF0C\u5F15\u7528\u6309\u539F\u6837\u663E\u793A\uFF1B\u8BF7\u5728 frontmatter \u8865\u5145\u6587\u732E\u5E93\u8DEF\u5F84\u3002",
@@ -2336,6 +2336,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   }
   // 预览内点击跳转：图表/公式引用 span → 图表位置；文献引用 → 文献表条目。
   handlePreviewClick(event, doc) {
+    if (!(event.ctrlKey || event.metaKey)) return;
     const targetEl = event.target;
     if (!targetEl || typeof targetEl.closest !== "function") return;
     const xref = targetEl.closest(".mew-xref");
@@ -2657,7 +2658,11 @@ function buildPreviewCss(config = {}) {
     ".mew-page math{font-size:" + ptToPx(f.formula_size_pt) + ";}",
     ".mew-page mark{padding:0 1px;}",
     // Word 导出后的 Zotero 正文引文为纯蓝、无下划线；文献表保持黑色。
-    ".mew-page span.citation{color:#0000ff;}",
+    ".mew-page span.citation{color:#0000ff;cursor:pointer;}",
+    ".mew-page span.citation:hover{text-decoration:underline;}",
+    ".mew-page .mew-xref{cursor:pointer;}",
+    ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:var(--mew-xref-hover,#888);}",
+    ".mew-flash{background:#fff3a3;outline:2px solid #f59e0b;outline-offset:2px;transition:background .8s ease,outline-color .8s ease;}",
     "div#refs{text-indent:0;}",
     "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}"
   ].join("");

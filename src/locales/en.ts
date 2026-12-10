@@ -24,7 +24,7 @@ export const en: Record<TranslationKey, string> = {
   "command.checkRuntime": "Check Word export runtime",
   "preview.view.title": "Export preview",
   "preview.banner":
-    "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library, no pagination). Run the export when the result looks right.",
+    "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library; no pagination, page numbers approximate). <b>Ctrl+click</b> a citation or cross-reference number to jump to its target. Run the export when the result looks right.",
   "preview.working": "Building the dry-run preview…",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
   "preview.bibMissing": "No bibliography in this note's frontmatter; citations stay as written. Add the library path to render them.",

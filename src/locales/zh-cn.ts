@@ -20,7 +20,7 @@ export const zhCN = {
   "command.checkRuntime": "检查 Word 导出运行时",
   "preview.view.title": "导出预览",
   "preview.banner":
-    "<b>演练预览</b>：按导出管线近似渲染（引用由本地文献库渲染、无分页）。确认效果后再执行导出。",
+    "<b>演练预览</b>：按导出管线近似渲染（引用由本地文献库渲染，无分页，页码为近似页序）。<b>按住 Ctrl 点击</b>引用或图表编号可跳转到对应位置；确认效果后再执行导出。",
   "preview.working": "正在生成演练预览…",
   "preview.needMarkdown": "请先打开一个 Markdown 笔记再预览。",
   "preview.bibMissing": "当前笔记未配置 bibliography，引用按原样显示；请在 frontmatter 补充文献库路径。",
