@@ -1333,6 +1333,7 @@ var en = {
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
   "preview.pdf": "Export PDF",
+  "preview.pdfGuideMac": "The system print dialog is open: click the PDF menu at the bottom left and choose Save as PDF to save the file (no printer needed on macOS).",
   "preview.pdfGuide": "Print job running in background: large documents take 1-2 minutes, no progress display; this notice stays 60s. Opening the PDF before writing completes shows a file-in-use error. Check the printer icon in the taskbar tray for queue status.",
   "preview.pdfFailed": "PDF export failed: {message}",
   "preview.refresh": "Refresh preview",
@@ -1691,6 +1692,7 @@ var zhCN = {
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
   "preview.viewMissing": "\u9884\u89C8\u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "preview.pdf": "\u5BFC\u51FA PDF",
+  "preview.pdfGuideMac": "\u5DF2\u8C03\u8D77\u7CFB\u7EDF\u6253\u5370\u5BF9\u8BDD\u6846\uFF1A\u70B9\u51FB\u5DE6\u4E0B\u89D2\u7684\u300CPDF\u300D\u83DC\u5355\uFF0C\u9009\u62E9\u300C\u5B58\u50A8\u4E3A PDF\u300D\uFF0C\u5373\u53EF\u4FDD\u5B58\u4E3A PDF \u6587\u4EF6\uFF08macOS \u65E0\u9700\u6253\u5370\u673A\uFF09\u3002",
   "preview.pdfGuide": "\u6253\u5370\u4F5C\u4E1A\u5DF2\u5728\u540E\u53F0\u8FDB\u884C\uFF1A\u5927\u6587\u6863\u7EA6\u9700 1\uFF5E2 \u5206\u949F\uFF0C\u5199\u5165\u671F\u95F4\u65E0\u8FDB\u5EA6\u663E\u793A\uFF0C\u6B64\u63D0\u793A\u4FDD\u7559 60 \u79D2\uFF1B\u5B8C\u6210\u524D\u6253\u5F00 PDF \u4F1A\u63D0\u793A\u300C\u88AB\u5360\u7528\u300D\u3002\u4EFB\u52A1\u680F\u53F3\u4E0B\u89D2\u901A\u77E5\u533A\u57DF\u7684\u6253\u5370\u673A\u56FE\u6807\u53EF\u67E5\u770B\u5199\u5165\u8FDB\u5EA6\u3002",
   "preview.pdfFailed": "\u5BFC\u51FA PDF \u5931\u8D25\uFF1A{message}",
   "preview.refresh": "\u5237\u65B0\u9884\u89C8",
@@ -3058,7 +3060,8 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     if (frame.contentDocument && frame.contentDocument.body.dataset.paginated !== "1") {
       this.paginateFrame();
     }
-    const guideNotice = new import_obsidian2.Notice(t("preview.pdfGuide"), 0);
+    const guideKey = process.platform === "darwin" ? "preview.pdfGuideMac" : "preview.pdfGuide";
+    const guideNotice = new import_obsidian2.Notice(t(guideKey), 0);
     setTimeout(() => guideNotice.hide(), 6e4);
     const prevTitle = window.document.title;
     const name = this.sourceName || prevTitle;

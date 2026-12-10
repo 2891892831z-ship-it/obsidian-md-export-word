@@ -43,6 +43,7 @@ export const en: Record<TranslationKey, string> = {
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
   "preview.pdf": "Export PDF",
+  "preview.pdfGuideMac": "The system print dialog is open: click the PDF menu at the bottom left and choose Save as PDF to save the file (no printer needed on macOS).",
   "preview.pdfGuide": "Print job running in background: large documents take 1-2 minutes, no progress display; this notice stays 60s. Opening the PDF before writing completes shows a file-in-use error. Check the printer icon in the taskbar tray for queue status.",
   "preview.pdfFailed": "PDF export failed: {message}",
   "preview.refresh": "Refresh preview",

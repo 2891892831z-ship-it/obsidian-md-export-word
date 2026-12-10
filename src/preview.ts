@@ -199,7 +199,9 @@ export class ExportPreviewView extends ItemView {
       this.paginateFrame();
     }
     // 常驻提示 60 秒：打印写入无进度显示，提示期间用户不会误以为卡死。
-    const guideNotice = new Notice(t("preview.pdfGuide"), 0);
+    // macOS 没有 Microsoft Print to PDF，对应入口是打印对话框的 PDF 菜单。
+    const guideKey = process.platform === "darwin" ? "preview.pdfGuideMac" : "preview.pdfGuide";
+    const guideNotice = new Notice(t(guideKey), 0);
     setTimeout(() => guideNotice.hide(), 60000);
     // 打印对话框的建议文件名取自"打印任务名"（Chromium 从文档标题生成）。
     // 从沙箱 srcdoc iframe 发起打印时 Chromium 常拿不到 iframe 标题（文件名
