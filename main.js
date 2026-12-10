@@ -3228,7 +3228,11 @@ async function runExportPreview(plugin, file, config, silent = false) {
       bodyHtml = stripCellAlignment(bodyHtml);
       bodyHtml = applyEqRowLayout(bodyHtml);
       return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then((withImages) => {
-        const page = buildPreviewDocument(withImages, buildPreviewCss(config), t("preview.banner"), file.basename);
+        const renderedAt = /* @__PURE__ */ new Date();
+        const hh = String(renderedAt.getHours()).padStart(2, "0");
+        const mm = String(renderedAt.getMinutes()).padStart(2, "0");
+        const banner = t("preview.banner") + " \xB7 " + hh + ":" + mm;
+        const page = buildPreviewDocument(withImages, buildPreviewCss(config), banner, file.basename);
         const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
         const leaf = existing || plugin.app.workspace.getRightLeaf(false);
         if (!leaf) return;

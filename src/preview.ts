@@ -688,7 +688,13 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         bodyHtml = applyEqRowLayout(bodyHtml);
         return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then((withImages) => {
           // 打印对话框的建议文件名取自文档标题——用笔记名（与导出 Word 一致）。
-          const page = buildPreviewDocument(withImages, buildPreviewCss(config), t("preview.banner"), file.basename);
+          // 横幅带渲染时间：面板会保留上一次的内容，时间戳让用户一眼
+          // 分清看到的是新渲染还是旧渲染（曾因此误判修复未生效）。
+          const renderedAt = new Date();
+          const hh = String(renderedAt.getHours()).padStart(2, "0");
+          const mm = String(renderedAt.getMinutes()).padStart(2, "0");
+          const banner = t("preview.banner") + " · " + hh + ":" + mm;
+          const page = buildPreviewDocument(withImages, buildPreviewCss(config), banner, file.basename);
 
           const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
           const leaf = existing || plugin.app.workspace.getRightLeaf(false);

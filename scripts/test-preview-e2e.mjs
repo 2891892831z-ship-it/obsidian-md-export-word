@@ -47,13 +47,15 @@ const KEYS = {
   ballentine: "Ballentine2002ProductionReleaseTransport",
   ballentine2001: "ballentineRareGasConstraints2001",
   cheng2021: "Cheng2021Determiningrolediffusion",
-  liPengPeng: "LiPengPengHanYouQiPenDiHaiQiFenBuTeZhengYuChengCangJiZhi2024"
+  liPengPeng: "LiPengPengHanYouQiPenDiHaiQiFenBuTeZhengYuChengCangJiZhi2024",
+  ballentine2002thesis: "BallentineSherwoodLollar2002RegionalGroundwater"
 };
 const slice = [
   "---", "title: 引用链路端到端", "lang: zh-CN", "---", "",
   `反序簇[@${KEYS.zhong}; @${KEYS.guo}]。`, "",
   `三条簇[@${KEYS.zhong}; @${KEYS.zhao}; @${KEYS.ballentine}]。`, "",
   `英文单引[@${KEYS.ballentine}]。`, "",
+  `论文三连簇[@${KEYS.ballentine2001}; @${KEYS.ballentine2002thesis}; @${KEYS.cheng2021}]。`, "",
   `英文三条[@${KEYS.ballentine2001}]。`, "",
   `英文三条B[@${KEYS.cheng2021}]。`, "",
   `中文拼音[@${KEYS.liPengPeng}]。`, "",
@@ -93,7 +95,7 @@ function check(name, fn) {
 const anchors = [...document.querySelectorAll("a.mew-cite-item")];
 
 check("E1 每条引用都有独立锚点与 data-key（簇不塌缩）", () => {
-  assert.equal(anchors.length, 9, "簇 2+3+1+1+1+1 共 9 条引用，实际 " + anchors.length);
+  assert.equal(anchors.length, 12, "簇 2+3+3+1+1+1+1 共 12 条引用，实际 " + anchors.length);
   for (const a of anchors) assert.ok(a.dataset.key, "锚点必须带 data-key");
 });
 
@@ -150,6 +152,27 @@ check("E6 等/et al. 按 Zotero 语言字段：中文不出 et al.、西文不�
       assert.ok(!/et al\./i.test(text), "中文条目不应出现 et al.：「" + text.slice(0, 14) + "」");
     } else if (/^en|^amer/.test(lang)) {
       assert.ok(!text.includes("等"), "西文条目不应出现 等：「" + text.slice(0, 14) + "」");
+    }
+  }
+});
+
+check("E6b 论文三连簇：簇内英文条目不得出现 等（毕业论文截图回归）", () => {
+  const spans = [...document.querySelectorAll("span.citation[data-cites]")];
+  const trio = spans.find((sp) => {
+    const keys = (sp.dataset.cites || "").toLowerCase().split(/\s+/);
+    return [KEYS.ballentine2001, KEYS.ballentine2002thesis, KEYS.cheng2021]
+      .map((k) => k.toLowerCase())
+      .every((k) => keys.includes(k));
+  });
+  assert.ok(trio, "应存在同时含三个 key 的引用簇");
+  const items = trio.querySelectorAll("a.mew-cite-item");
+  assert.equal(items.length, 3, "三连簇应渲染 3 条锚点，实际 " + items.length);
+  for (const a of items) {
+    assert.ok(!/等/.test(a.textContent || ""), "簇内英文条目不应出现 等：「" + (a.textContent || "").slice(0, 16) + "」");
+    const key = (a.dataset.key || "").toLowerCase();
+    const multi = key === KEYS.ballentine2001.toLowerCase() || key === KEYS.cheng2021.toLowerCase();
+    if (multi) {
+      assert.ok(/et al\./i.test(a.textContent || ""), "三条作者以上的英文条目应为 et al.：「" + (a.textContent || "").slice(0, 16) + "」");
     }
   }
 });
