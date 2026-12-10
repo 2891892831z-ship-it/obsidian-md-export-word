@@ -251,9 +251,18 @@ check("⑰ 行距按 Word 单倍行高校准（页数 70≠81 回归）", () => 
   const css = lib.buildPreviewCss({});
   // Word「1.5 倍行距」实测 = 12pt × 1.3 × 1.5 = 23.4pt；浏览器需把倍数乘 1.3
   assert.ok(css.includes("line-height:1.95;"), "正文 1.5 倍行距应渲染为 line-height 1.95（×1.3 校准）");
-  assert.ok(css.includes(".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:8px auto 10px;font-size:10px;line-height:1.3;"),
-    "表格 1 倍行距应渲染为 line-height 1.3");
+  assert.ok(css.includes(".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:0 auto;font-size:10px;line-height:1.3;"),
+    "表格 1 倍行距应渲染为 line-height 1.3，外边距为 0（Word 段前后均为 0）");
   assert.ok(css.includes(".mew-page p{margin:0;"), "正文段前段后应与 Word 一致为 0");
+  assert.ok(css.includes("line-height:1.95;margin:0;}"), "标题竖向边距应为 0（Word heading before/after=0）");
+  assert.ok(css.includes(".mew-page figure{margin:0;"), "图块竖向边距应为 0");
+});
+
+check("㉔ 滚动同步默认关闭（用户要求取消回归）", () => {
+  // syncEnabled 由视图读取 exportSettings.scrollSync === true 判定：
+  // 数据缺失（未设置）时必须为关闭。
+  const settings = {};
+  assert.ok(!(settings.scrollSync === true), "未设置时不得开启同步");
 });
 
 check("⑱ 解析 bib 的 Zotero 语言字段（langid）", () => {

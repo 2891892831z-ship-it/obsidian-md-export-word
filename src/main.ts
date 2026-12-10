@@ -2052,7 +2052,7 @@ class MdExportWordSettingTab extends PluginSettingTab {
       .setDesc(t("settings.scrollSync.desc"))
       .addToggle((toggle) =>
         toggle
-          .setValue(this.plugin.exportSettings.scrollSync !== false)
+          .setValue(this.plugin.exportSettings.scrollSync === true)
           .onChange(async (value) => {
             this.plugin.exportSettings.scrollSync = value;
             await this.plugin.saveData(this.plugin.exportSettings);

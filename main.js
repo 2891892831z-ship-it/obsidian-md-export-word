@@ -1338,7 +1338,7 @@ var en = {
   "settings.autoOpen.name": "Open Word after a successful export",
   "settings.autoOpen.desc": "Enabled by default. The generated .docx opens only after export and automatic checks both succeed.",
   "settings.scrollSync.name": "Two-way scroll sync (preview \u21C4 editor)",
-  "settings.scrollSync.desc": "Enabled by default: scrolling the export preview follows the editor and vice versa. Turn off to scroll each side independently.",
+  "settings.scrollSync.desc": "Off by default: each side scrolls independently. When enabled, scrolling either side follows the other.",
   "settings.runtimePlatform.name": "Runtime platform",
   "settings.runtimePlatform.desc": "Detected automatically. Change this only when an Apple Silicon Mac must run Intel binaries through Rosetta.",
   "settings.runtimePlatform.auto": "Auto-detect ({target})",
@@ -1686,7 +1686,7 @@ var zhCN = {
   "settings.autoOpen.name": "\u5BFC\u51FA\u6210\u529F\u540E\u81EA\u52A8\u6253\u5F00 Word",
   "settings.autoOpen.desc": "\u9ED8\u8BA4\u5F00\u542F\uFF1B\u53EA\u6709\u5BFC\u51FA\u548C\u81EA\u52A8\u81EA\u68C0\u5747\u6210\u529F\u65F6\u624D\u4F1A\u6253\u5F00\u751F\u6210\u7684 .docx\u3002",
   "settings.scrollSync.name": "\u9884\u89C8\u4E0E\u7F16\u8F91\u5668\u53CC\u5411\u6EDA\u52A8\u540C\u6B65",
-  "settings.scrollSync.desc": "\u9ED8\u8BA4\u5F00\u542F\uFF1A\u6EDA\u52A8\u53F3\u4FA7\u5BFC\u51FA\u6548\u679C\u9884\u89C8\u65F6\u5DE6\u4FA7\u7F16\u8F91\u5668\u8DDF\u968F\uFF0C\u53CD\u4E4B\u4EA6\u7136\uFF1B\u5173\u95ED\u540E\u4E24\u4FA7\u5404\u81EA\u72EC\u7ACB\u6EDA\u52A8\u3002",
+  "settings.scrollSync.desc": "\u9ED8\u8BA4\u5173\u95ED\uFF1A\u4E24\u4FA7\u5404\u81EA\u72EC\u7ACB\u6EDA\u52A8\u3002\u5F00\u542F\u540E\u6EDA\u52A8\u4EFB\u4E00\u4FA7\u53E6\u4E00\u4FA7\u6309\u6BD4\u4F8B\u8DDF\u968F\u3002",
   "settings.runtimePlatform.name": "\u8FD0\u884C\u65F6\u5E73\u53F0",
   "settings.runtimePlatform.desc": "\u9ED8\u8BA4\u81EA\u52A8\u8BC6\u522B\uFF1B\u4EC5\u5728 Apple Silicon Mac \u9700\u8981\u7528 Rosetta \u8FD0\u884C Intel \u4E8C\u8FDB\u5236\u65F6\u624B\u52A8\u8C03\u6574\u3002",
   "settings.runtimePlatform.auto": "\u81EA\u52A8\u68C0\u6D4B\uFF08{target}\uFF09",
@@ -2557,21 +2557,21 @@ function buildPreviewCss(config = {}) {
     // Word 正文段落段前/段后均为 0（styles 实测 line=360 before=0 after=0），段间距保持一致
     ".mew-page p{margin:0;text-align:justify;text-indent:" + (Number.isFinite(indent) ? indent : 2) + "em;}",
     ".mew-page h1.title{font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
-    "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:2px 0;}",
-    ".mew-page figure{margin:10px 0 2px;text-align:center;}.mew-page figure img{max-width:100%;}",
+    "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:0;}",
+    ".mew-page figure{margin:0;text-align:center;}.mew-page figure img{max-width:100%;}",
     ".mew-page figcaption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";}",
     ".mew-page p:has(>img){text-indent:0;text-align:center;}",
-    ".mew-page h1,.mew-page h2,.mew-page h3,.mew-page h4{text-indent:0;font-weight:bold;line-height:" + L(f.heading_line_spacing, 1.5) + ";margin:.8em 0 .4em;}",
+    ".mew-page h1,.mew-page h2,.mew-page h3,.mew-page h4{text-indent:0;font-weight:bold;line-height:" + L(f.heading_line_spacing, 1.5) + ";margin:0;}",
     ".mew-page h1{font-size:" + ptToPx(f.heading1_size_pt) + ";text-align:center;}",
     ".mew-page h2{font-size:" + ptToPx(f.heading2_size_pt) + ";}",
     ".mew-page h3{font-size:" + ptToPx(f.heading3_size_pt) + ";}",
     ".mew-page h4{font-size:" + ptToPx(f.heading4_size_pt) + ";}",
-    ".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:8px auto 10px;font-size:" + ptToPx(f.table_size_pt) + ";line-height:" + L(f.table_line_spacing, 1) + ";border-top:2px solid #000;border-bottom:2px solid #000;}",
+    ".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:0 auto;font-size:" + ptToPx(f.table_size_pt) + ";line-height:" + L(f.table_line_spacing, 1) + ";border-top:2px solid #000;border-bottom:2px solid #000;}",
     ".mew-page th,.mew-page td{border:none;padding:3px 6px;vertical-align:middle !important;text-align:center !important;text-indent:0;min-width:3.5em;word-break:break-word;}",
     ".mew-page thead th{border-bottom:1px solid #000;font-weight:normal;}",
-    ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:3px;}",
+    ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
     ".mew-page math{font-size:" + ptToPx(f.formula_size_pt) + ";font-family:'Cambria Math','STIX Two Math','Times New Roman'," + String(f.east_asia_font).replace(/'/g, "") + ",serif;}",
-    ".mew-eq-row{display:flex;align-items:center;margin:6px 0;}",
+    ".mew-eq-row{display:flex;align-items:center;margin:0;}",
     ".mew-eq-body{flex:1 1 auto;text-align:center;text-indent:0;}",
     ".mew-eq-no{flex-shrink:0;margin-left:1em;text-indent:0;}",
     ".mew-page mark{padding:0 1px;}",
@@ -2834,13 +2834,13 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     el.classList.add("mew-flash");
     setTimeout(() => el.classList.remove("mew-flash"), 4e3);
   }
-  // ── 双向滚动同步：MD 编辑器 ⇄ 预览面板 ──
+  // ── 双向滚动同步（默认关闭，用户明确不需要；开启后按比例跟随）──
   // 预览侧滚动容器是 iframe 内部文档（页高跟随内容）；
   // MD 侧是各叶子编辑器的 CM6 scrollDOM。两侧都按可滚动范围等比例映射，
   // 程序化滚动用时间戳锁防止乒乓。
   syncEnabled() {
     const settings = this.plugin.exportSettings;
-    return !settings || settings.scrollSync !== false;
+    return !!(settings && settings.scrollSync === true);
   }
   // 源笔记当前在所有 markdown 叶子中的编辑器滚动容器（可能多窗格打开）。
   getMarkdownScrollers() {
@@ -4924,7 +4924,7 @@ var MdExportWordSettingTab = class extends import_obsidian3.PluginSettingTab {
       })
     );
     new import_obsidian3.Setting(containerEl).setName(t("settings.scrollSync.name")).setDesc(t("settings.scrollSync.desc")).addToggle(
-      (toggle) => toggle.setValue(this.plugin.exportSettings.scrollSync !== false).onChange(async (value) => {
+      (toggle) => toggle.setValue(this.plugin.exportSettings.scrollSync === true).onChange(async (value) => {
         this.plugin.exportSettings.scrollSync = value;
         await this.plugin.saveData(this.plugin.exportSettings);
       })

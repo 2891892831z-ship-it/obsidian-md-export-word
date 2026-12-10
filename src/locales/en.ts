@@ -52,7 +52,7 @@ export const en: Record<TranslationKey, string> = {
     "Enabled by default. The generated .docx opens only after export and automatic checks both succeed.",
   "settings.scrollSync.name": "Two-way scroll sync (preview ⇄ editor)",
   "settings.scrollSync.desc":
-    "Enabled by default: scrolling the export preview follows the editor and vice versa. Turn off to scroll each side independently.",
+    "Off by default: each side scrolls independently. When enabled, scrolling either side follows the other.",
   "settings.runtimePlatform.name": "Runtime platform",
   "settings.runtimePlatform.desc":
     "Detected automatically. Change this only when an Apple Silicon Mac must run Intel binaries through Rosetta.",

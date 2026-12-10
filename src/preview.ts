@@ -280,14 +280,14 @@ export class ExportPreviewView extends ItemView {
     setTimeout(() => el.classList.remove("mew-flash"), 4000);
   }
 
-  // ── 双向滚动同步：MD 编辑器 ⇄ 预览面板 ──
+  // ── 双向滚动同步（默认关闭，用户明确不需要；开启后按比例跟随）──
   // 预览侧滚动容器是 iframe 内部文档（页高跟随内容）；
   // MD 侧是各叶子编辑器的 CM6 scrollDOM。两侧都按可滚动范围等比例映射，
   // 程序化滚动用时间戳锁防止乒乓。
 
   syncEnabled() {
     const settings = this.plugin.exportSettings;
-    return !settings || settings.scrollSync !== false;
+    return !!(settings && settings.scrollSync === true);
   }
 
   // 源笔记当前在所有 markdown 叶子中的编辑器滚动容器（可能多窗格打开）。
