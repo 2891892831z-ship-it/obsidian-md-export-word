@@ -346,6 +346,9 @@ check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
     "@article{ZhongKai2018DongHaiExtra,",
     "  author = {别人},",
     "}",
+    "@article{Cheng2021Determiningrolediffusion,",
+    "  author = {Cheng, Anran},",
+    "}",
     "@article{ZhongKai2018,",
     "  author = {{钟锴}},",
     "}"
@@ -353,8 +356,9 @@ check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
   const { text, found, missing } = lib.extractBibEntries(bib, keys);
   assert.deepEqual(found.sort(), ["Cheng2021Determiningrolediffusion", "GuoGang2024", "ZhongKai2018"], "命中三个");
   assert.deepEqual(missing, [], "无缺失");
-  assert.ok(text.includes("{郭刚}") && text.includes("{钟锴}"), "条目内容原样保留");
+  assert.ok(text.includes("{郭刚}") && text.includes("{钟锴}") && text.includes("Cheng, Anran"), "条目内容原样保留");
   assert.ok(!text.includes("ZhongKai2018DongHaiExtra"), "未引用的相似 key 不应混入");
+  assert.ok(!text.includes("@comment"), "comment 块不应混入条目切片");
   const { missing: miss2 } = lib.extractBibEntries(bib, [...keys, "NotInBib2020"]);
   assert.deepEqual(miss2, ["NotInBib2020"], "缺失 key 要报出来");
 });

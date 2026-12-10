@@ -2701,7 +2701,7 @@ function extractBibEntries(bibText, citedKeys) {
   const text = String(bibText || "");
   const wanted = (Array.isArray(citedKeys) ? citedKeys : []).map((k) => String(k));
   const wantedLower = new Set(wanted.map((k) => k.toLowerCase()));
-  const headRe = /@([A-Za-z]+)\s*\{\s*([^,\s]+)\s*,/g;
+  const headRe = /@([A-Za-z]+)\s*\{/g;
   const heads = [];
   let m;
   while (m = headRe.exec(text)) {
