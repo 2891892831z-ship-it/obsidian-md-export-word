@@ -33,7 +33,7 @@ export const en: Record<TranslationKey, string> = {
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
   "preview.pdf": "Export PDF",
-  "preview.pdfGuide": "Print job running in background: large documents take 1-2 minutes, no progress display; this notice stays 60s. Opening the PDF before writing completes shows a file-in-use error. Live progress for Word export appears in its export dialog.",
+  "preview.pdfGuide": "Print job running in background: large documents take 1-2 minutes, no progress display; this notice stays 60s. Opening the PDF before writing completes shows a file-in-use error. Check the printer icon in the taskbar tray for queue status.",
   "preview.pdfFailed": "PDF export failed: {message}",
   "preview.refresh": "Refresh preview",
   "settings.title": "MD Export Word",

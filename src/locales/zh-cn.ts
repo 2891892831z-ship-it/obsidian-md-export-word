@@ -29,7 +29,7 @@ export const zhCN = {
   "preview.pandocFailed": "预览失败：{message}",
   "preview.viewMissing": "预览面板未就绪，请重试。",
   "preview.pdf": "导出 PDF",
-  "preview.pdfGuide": "打印作业已在后台进行：大文档约需 1～2 分钟，系统写入期间无进度显示，此提示保留 60 秒；写入完成前打开 PDF 会提示「被占用」。Word 正式导出的实时进度请见导出弹窗。",
+  "preview.pdfGuide": "打印作业已在后台进行：大文档约需 1～2 分钟，写入期间无进度显示，此提示保留 60 秒；完成前打开 PDF 会提示「被占用」。任务栏右下角通知区域的打印机图标可查看写入进度。",
   "preview.pdfFailed": "导出 PDF 失败：{message}",
   "preview.refresh": "刷新预览",
   "settings.title": "MD Export Word",
