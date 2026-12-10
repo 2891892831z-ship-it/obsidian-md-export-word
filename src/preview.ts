@@ -278,9 +278,8 @@ export class ExportPreviewView extends ItemView {
     menu.showAtMouseEvent(event);
   }
 
-  // 导出 PDF：调起浏览器打印对话框（另存为 PDF）。
-  // 预览的 A4 纸张结构与 @page 规则匹配，浏览器打印引擎按纸张逐页输出，
-  // 中文/公式/表格保真度高于任何纯前端 PDF 库。
+  // 导出 PDF：调起浏览器打印对话框。Obsidian 沙箱内没有直接生成 PDF
+  // 文件的接口，用户在打印对话框选择 Microsoft Print to PDF 即可保存。
   exportPdf() {
     const t = this.plugin.t.bind(this.plugin);
     const frame = this.frame;
@@ -289,6 +288,7 @@ export class ExportPreviewView extends ItemView {
     if (frame.contentDocument && frame.contentDocument.body.dataset.paginated !== "1") {
       this.paginateFrame();
     }
+    new Notice(t("preview.pdfGuide"), 8000);
     try {
       frame.contentWindow.focus();
       frame.contentWindow.print();
