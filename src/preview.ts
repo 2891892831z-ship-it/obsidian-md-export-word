@@ -88,6 +88,7 @@ export class ExportPreviewView extends ItemView {
               })
         )
       ).then(() => {
+        this.fixResidualCrossrefs(doc);
         this.fixCitationLanguage(doc);
         setTimeout(() => this.paginateFrame(), 30);
       });
@@ -130,6 +131,41 @@ export class ExportPreviewView extends ItemView {
   setPreviewContext(sourceFile, config) {
     this.sourceFile = sourceFile instanceof TFile ? sourceFile : null;
     this.previewConfig = config || null;
+  }
+
+  setPreview(html, sourceName, labelNumbers, titles) {
+    this.html = html;
+    this.sourceName = sourceName || "";
+    if (labelNumbers) this.labelNumbers = labelNumbers;
+    if (titles) this.labelTitles = titles;
+    this.applyHtml();
+  }
+
+  // 深度兜底：预览文档里残留的 @fig:/@tbl:/@eq: 引用文本直接替换为编号
+  //（正常管线已在 Pandoc 前占位符化，这里只在异常路径下兜住）。
+  fixResidualCrossrefs(doc) {
+    const maps = this.labelNumbers;
+    const titles = this.labelTitles || { fig: "图", tbl: "表", eq: "式" };
+    if (!maps) return;
+    const labels = { fig: titles.fig, tbl: titles.tbl, eq: titles.eq };
+    const walker = doc.createTreeWalker(doc.body, 4); // NodeFilter.SHOW_TEXT
+    const nodes = [];
+    let node;
+    while ((node = walker.nextNode())) {
+      if (/@(fig|tbl|eq):[A-Za-z0-9:_-]+/.test(node.textContent || "")) nodes.push(node);
+    }
+    for (node of nodes) {
+      node.textContent = (node.textContent || "").replace(
+        /\[?-\[?@(fig|tbl|eq):([A-Za-z0-9:_-]+)\]?/g,
+        (match, kind, id) => {
+          const map = maps[kind];
+          const number = map ? map.get(id) : null;
+          if (number == null) return match;
+          const label = labels[kind] || "";
+          return kind === "eq" && /[-[]@(fig|tbl|eq)/.test(match) ? number : label + " " + number;
+        }
+      );
+    }
   }
 
   refresh() {
@@ -633,7 +669,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   const view = leaf.view;
   if (view && view.setPreview) {
     view.setPreviewContext(file, config);
-    view.setPreview(page, file.basename);
+    view.setPreview(page, file.basename, numbers, titles);
   } else if (!silent) {
     new Notice(t("preview.viewMissing"));
   }
