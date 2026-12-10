@@ -732,6 +732,9 @@ class FormatSettingsModal extends Modal {
             ? t("format.preset.customName")
             : t("format.preset.defaultName");
     config.preset_name = displayName;
+    // 记忆本次使用的格式：命令/右键入口的演练预览按它渲染。
+    this.plugin.exportSettings.lastUsedFormat = cloneFormat(config);
+    void this.plugin.saveData(this.exportSettings);
     this.resolved = true;
     this.close();
     this.resolve({

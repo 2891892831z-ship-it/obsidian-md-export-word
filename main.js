@@ -2765,6 +2765,9 @@ async function runExportPreview(plugin, file, config, silent = false) {
     new import_obsidian2.Notice(t("preview.needMarkdown"));
     return;
   }
+  if (!config) {
+    config = plugin.exportSettings?.lastUsedFormat || null;
+  }
   if (!silent) {
     new import_obsidian2.Notice(t("preview.working"));
   }
@@ -3469,6 +3472,8 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     ) || templateFile !== DEFAULT_TEMPLATE_FILE;
     const displayName = savePreset ? requestedName : useDefault ? t("format.preset.defaultName") : this.selectedPreset !== "__default__" ? config.preset_name : differsFromDefault ? t("format.preset.customName") : t("format.preset.defaultName");
     config.preset_name = displayName;
+    this.plugin.exportSettings.lastUsedFormat = cloneFormat(config);
+    void this.plugin.saveData(this.exportSettings);
     this.resolved = true;
     this.close();
     this.resolve({

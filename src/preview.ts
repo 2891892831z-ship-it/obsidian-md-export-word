@@ -663,6 +663,10 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     new Notice(t("preview.needMarkdown"));
     return;
   }
+  // 未显式指定格式时（命令/右键入口），使用上次导出的格式方案。
+  if (!config) {
+    config = plugin.exportSettings?.lastUsedFormat || null;
+  }
   if (!silent) {
     new Notice(t("preview.working"));
   }
