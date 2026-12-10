@@ -139,7 +139,10 @@ export function ptToPx(value) {
 export function isChineseEntry(text) {
   const value = String(text || "");
   const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
-  return value.length > 0 && han / value.length >= 0.08;
+  const latin = (value.match(/[A-Za-z]/g) || []).length;
+  // 汉字多于拉丁字母才算中文条目：拼音作者+「等」的短条目（如
+  // Cao Q 等, 2022）按占比判定会被误判为中文。
+  return value.length > 0 && han > latin;
 }
 
 // 列宽权重：每列权重 = 该列最长单元格的字符数（下限 4、上限 60 防独占）。
@@ -355,6 +358,17 @@ export class ExportPreviewView extends ItemView {
     if (xref && xref.dataset) {
       const anchorId = xref.dataset.kind + ":" + xref.dataset.id;
       const el = doc.getElementById(anchorId);
+      if (el) {
+        event.preventDefault();
+        this.scrollToElement(el);
+      }
+      return;
+    }
+    // 条目级 span（拆分后的单条引用）优先：直接按 data-key 跳转
+    const item = targetEl.closest(".mew-cite-item");
+    if (item && item.dataset && item.dataset.key) {
+      const key = item.dataset.key;
+      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
       if (el) {
         event.preventDefault();
         this.scrollToElement(el);
@@ -600,6 +614,9 @@ export async function runExportPreview(plugin, file, config, silent = false) {
           }
           return "<span class=\"mew-xref\" data-kind=\"" + target.kind + "\" data-id=\"" + target.id + "\">" + text + "</span>";
         });
+        // 引用簇条目级拆分：把 citeproc 渲染的文本按分号切成独立条目 span，
+        // 每条携带对应的 citekey——点击跳转零推算、精确命中。
+        bodyHtml = splitCitationClusterItems(bodyHtml);
         bodyHtml = applyCitationLanguageFix(bodyHtml);
         bodyHtml = applyTableNoteStyle(bodyHtml);
         bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
@@ -631,6 +648,30 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         (error) => { cleanup(); throw error; }
       );
   });
+}
+
+// 引用簇条目级拆分：citeproc 渲染的文本按分号切成独立条目 span，
+// 每条携带对应的 citekey（data-key 与 data-cites 的顺序一致），
+// 点击跳转直接按 data-key 定位文献表条目，无需坐标推算。
+export function splitCitationClusterItems(html) {
+  return html.replace(
+    /(<span class="citation"[^>]*data-cites="([^"]+)"[^>]*>)([\s\S]*?)(<\/span>)/gi,
+    (match, head, keysAttr, body, tail) => {
+      const keys = keysAttr.split(/\s+/).filter(Boolean);
+      if (keys.length <= 1) return match;
+      // 按分号切段；段内可能含 <math>/<strong> 等内联标签，原样保留
+      const rawParts = body.split(/;/);
+      if (rawParts.length !== keys.length) return match; // 段数与 key 数不符时保持原样
+      const parts = [];
+      for (let i = 0; i < rawParts.length; i++) {
+        const key = keys[i] || "";
+        parts.push(
+          '<span class="mew-cite-item" data-key="' + key + '">' + rawParts[i] + (i < rawParts.length - 1 ? ";" : "") + "</span>"
+        );
+      }
+      return head + parts.join("") + tail;
+    }
+  );
 }
 
 function runPandoc(pandocPath, args, cwd, t) {

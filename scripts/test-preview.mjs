@@ -90,9 +90,11 @@ check("② 表注按小字号渲染（表注字号回归）", () => {
 check("③ 英文条目 等→et al.（引用语言回归）", () => {
   const fixed = lib.applyCitationLanguageFix(
     '<span class="citation" data-cites="Marfurt1998">（Marfurt K 等, 1998）</span>' +
+    '<span class="citation" data-cites="Cao2022">（Cao Q 等, 2022）</span>' +
     '<span class="citation" data-cites="Tao2024">（陶士振 等, 2024）</span>'
   );
   assert.ok(fixed.includes("Marfurt K et al., 1998"), "拉丁条目应改为 et al.");
+  assert.ok(fixed.includes("Cao Q et al., 2022"), "拼音作者条目应改为 et al.（占比判定会误判为中文）");
   assert.ok(fixed.includes("陶士振 等, 2024"), "中文条目保持 等");
 });
 
