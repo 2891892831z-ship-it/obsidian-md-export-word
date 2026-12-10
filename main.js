@@ -2368,10 +2368,15 @@ function countLabelNumbers(text) {
   return maps;
 }
 function replaceCrossReferences(text, targets) {
-  return text.replace(CROSSREF_PATTERN, (_match, minus, id) => {
+  text = text.replace(CROSSREF_PATTERN, (_match, minus, id) => {
     targets.push({ id, refOnly: minus === "-" });
     return "MEXWRREF" + (targets.length - 1) + "END";
   });
+  text = text.replace(/(?<![-\[\w])@((?:fig|tbl|eq):[A-Za-z0-9:_-]+)/g, (_match, id) => {
+    targets.push({ id, refOnly: false });
+    return "MEXWRREF" + (targets.length - 1) + "END";
+  });
+  return text;
 }
 function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   let value = String(rawPath || "").trim();
@@ -2599,8 +2604,13 @@ async function runExportPreview(plugin, file, config, silent = false) {
     throw new Error(t("preview.vaultPathMissing"));
   }
   const source = await plugin.app.vault.read(file);
+  const numbers = countLabelNumbers(source);
   const targets = [];
-  const text = replaceCrossReferences(source, targets);
+  let text = replaceCrossReferences(source, targets);
+  text = text.replace(/^[ \t]*\{#eq:([A-Za-z0-9:_-]+)\}[ \t]*$/gm, (_match, id) => {
+    targets.push({ id, refOnly: false, eqLabel: true });
+    return "MEXWRREF" + (targets.length - 1) + "END";
+  });
   const workDir = path3.join(os2.tmpdir(), "md-export-word-preview");
   fs3.mkdirSync(workDir, { recursive: true });
   const stamp = String(Date.now());
@@ -2630,14 +2640,6 @@ async function runExportPreview(plugin, file, config, silent = false) {
   if (scriptsDir && fs3.existsSync(path3.join(scriptsDir, "true_scripts.lua"))) {
     args.push("--lua-filter=" + path3.join(scriptsDir, "true_scripts.lua"));
   }
-  const crossrefName = process.platform === "win32" ? "pandoc-crossref.exe" : "pandoc-crossref";
-  const crossrefPath = path3.join(path3.dirname(pandocPath), crossrefName);
-  if (fs3.existsSync(crossrefPath)) {
-    args.push("--filter=" + crossrefPath);
-  }
-  if (scriptsDir && fs3.existsSync(path3.join(scriptsDir, "cjk-xref-squeeze.lua"))) {
-    args.push("--lua-filter=" + path3.join(scriptsDir, "cjk-xref-squeeze.lua"));
-  }
   if (bibliography) args.push("--bibliography=" + bibliography);
   if (csl) args.push("--csl=" + csl);
   try {
@@ -2653,7 +2655,6 @@ async function runExportPreview(plugin, file, config, silent = false) {
     fs3.unlinkSync(htmlPath);
   } catch {
   }
-  const numbers = countLabelNumbers(text);
   const titles = {
     fig: String(frontmatter.figureTitle || "\u56FE").trim() || "\u56FE",
     tbl: String(frontmatter.tableTitle || "\u8868").trim() || "\u8868",
@@ -2668,6 +2669,21 @@ async function runExportPreview(plugin, file, config, silent = false) {
     const number = map ? map.get(target.id) : null;
     if (number == null) return "";
     return target.refOnly ? String(number) : label + " " + number;
+  });
+  bodyHtml = bodyHtml.replace(
+    /<figure id="fig:([A-Za-z0-9:_-]+)">([\s\S]*?)<figcaption([^>]*)>/g,
+    (match, id, middle, figAttr) => {
+      const number = numbers.fig.get(id);
+      if (number == null) return match;
+      return '<figure id="fig:' + id + '">' + middle + "<figcaption" + figAttr + ">" + titles.fig + number + "\u3000";
+    }
+  );
+  const tblEntries = [...numbers.tbl.entries()];
+  let captionIndex = 0;
+  bodyHtml = bodyHtml.replace(/<caption>/g, () => {
+    const entry = tblEntries[captionIndex];
+    captionIndex++;
+    return entry ? "<caption>" + titles.tbl + entry[1] + "\u3000" : "<caption>";
   });
   bodyHtml = await resolvePreviewImages(plugin, bodyHtml, file.path, vaultRoot);
   const page = wrapPreviewHtml(plugin, bodyHtml, config, file.path);

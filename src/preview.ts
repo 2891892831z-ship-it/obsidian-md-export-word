@@ -248,10 +248,16 @@ function countLabelNumbers(text) {
 
 // 方括号图表引用改为占位符；文献引用 [@key]/@key 保留给 citeproc。
 function replaceCrossReferences(text, targets) {
-  return text.replace(CROSSREF_PATTERN, (_match, minus, id) => {
+  text = text.replace(CROSSREF_PATTERN, (_match, minus, id) => {
     targets.push({ id, refOnly: minus === "-" });
     return "MEXWRREF" + (targets.length - 1) + "END";
   });
+  // 裸形式（如全角括号内的 @tbl:5-2）：先处理完方括号形式再扫剩余裸引用。
+  text = text.replace(/(?<![-\[\w])@((?:fig|tbl|eq):[A-Za-z0-9:_-]+)/g, (_match, id) => {
+    targets.push({ id, refOnly: false });
+    return "MEXWRREF" + (targets.length - 1) + "END";
+  });
+  return text;
 }
 
 function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
@@ -483,8 +489,15 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   }
 
   const source = await plugin.app.vault.read(file);
+  const numbers = countLabelNumbers(source);
   const targets = [];
-  const text = replaceCrossReferences(source, targets);
+  let text = replaceCrossReferences(source, targets);
+  // 公式标签行（$$ 块后的独立 {#eq:id}）在无 crossref 的管线里会以原文
+  // 漏出，同样替换为占位符，由后处理注入编号。
+  text = text.replace(/^[ \t]*\{#eq:([A-Za-z0-9:_-]+)\}[ \t]*$/gm, (_match, id) => {
+    targets.push({ id, refOnly: false, eqLabel: true });
+    return "MEXWRREF" + (targets.length - 1) + "END";
+  });
 
   const workDir = path.join(os.tmpdir(), "md-export-word-preview");
   fs.mkdirSync(workDir, { recursive: true });
@@ -504,19 +517,12 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     "--citeproc", "--mathml", "--output", htmlPath,
     "--resource-path", vaultRoot
   ];
-  // 与正式导出同一套过滤器：true_scripts（上下标）、pandoc-crossref（图表
-  // 与公式编号）、cjk-xref-squeeze（压缩中文交叉引用空格）。
+  // 注意：这里刻意不加载 pandoc-crossref——实测该过滤器与本版 Pandoc 的
+  // --citeproc 组合会让全部引用渲染回退为原文（bisect 已验证）。图表与
+  // 公式编号由本模块注入（见下方后处理），口径与顺序导出一致。
   const scriptsDir = runtimeRoot ? path.join(path.dirname(runtimeRoot), "scripts") : "";
   if (scriptsDir && fs.existsSync(path.join(scriptsDir, "true_scripts.lua"))) {
     args.push("--lua-filter=" + path.join(scriptsDir, "true_scripts.lua"));
-  }
-  const crossrefName = process.platform === "win32" ? "pandoc-crossref.exe" : "pandoc-crossref";
-  const crossrefPath = path.join(path.dirname(pandocPath), crossrefName);
-  if (fs.existsSync(crossrefPath)) {
-    args.push("--filter=" + crossrefPath);
-  }
-  if (scriptsDir && fs.existsSync(path.join(scriptsDir, "cjk-xref-squeeze.lua"))) {
-    args.push("--lua-filter=" + path.join(scriptsDir, "cjk-xref-squeeze.lua"));
   }
   if (bibliography) args.push("--bibliography=" + bibliography);
   if (csl) args.push("--csl=" + csl);
@@ -530,7 +536,6 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   let bodyHtml = fs.readFileSync(htmlPath, "utf8");
   try { fs.unlinkSync(htmlPath); } catch { /* 同上 */ }
 
-  const numbers = countLabelNumbers(text);
   const titles = {
     fig: String(frontmatter.figureTitle || "图").trim() || "图",
     tbl: String(frontmatter.tableTitle || "表").trim() || "表",
@@ -545,6 +550,23 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     const number = map ? map.get(target.id) : null;
     if (number == null) return "";
     return target.refOnly ? String(number) : label + " " + number;
+  });
+
+  // crossref 缺席时的题注编号注入（与占位符编号同一套 map、同一文档顺序）。
+  bodyHtml = bodyHtml.replace(
+    /<figure id="fig:([A-Za-z0-9:_-]+)">([\s\S]*?)<figcaption([^>]*)>/g,
+    (match, id, middle, figAttr) => {
+      const number = numbers.fig.get(id);
+      if (number == null) return match;
+      return "<figure id=\"fig:" + id + "\">" + middle + "<figcaption" + figAttr + ">" + titles.fig + number + "　";
+    }
+  );
+  const tblEntries = [...numbers.tbl.entries()];
+  let captionIndex = 0;
+  bodyHtml = bodyHtml.replace(/<caption>/g, () => {
+    const entry = tblEntries[captionIndex];
+    captionIndex++;
+    return entry ? "<caption>" + titles.tbl + entry[1] + "　" : "<caption>";
   });
 
   bodyHtml = await resolvePreviewImages(plugin, bodyHtml, file.path, vaultRoot);
