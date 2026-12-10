@@ -410,7 +410,10 @@ export function buildPreviewCss(config = {}) {
     ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:#888;}",
     ".mew-flash{background:#fff3a3;outline:2px solid #f59e0b;outline-offset:2px;transition:background .8s ease,outline-color .8s ease;}",
     "div#refs{text-indent:0;}",
-    "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}"
+    "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}",
+    // 打印 / 导出 PDF：隐藏界面元素、每张 A4 纸独占一页
+    "@media print{body{background:#ffffff;padding:0;}.mew-preview-banner{display:none !important;}.mew-page{margin:0;box-shadow:none;page-break-after:always;}}",
+    "@page{size:A4;margin:0;}"
   ].join("");
 }
 

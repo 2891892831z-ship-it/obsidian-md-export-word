@@ -28,6 +28,8 @@ export const zhCN = {
   "preview.vaultPathMissing": "无法确定库路径，预览中止。",
   "preview.pandocFailed": "预览失败：{message}",
   "preview.viewMissing": "预览面板未就绪，请重试。",
+  "preview.pdf": "导出 PDF（打印对话框）",
+  "preview.pdfFailed": "导出 PDF 失败：{message}",
   "preview.refresh": "刷新预览",
   "settings.title": "MD Export Word",
   "settings.language.name": "界面语言 / Interface language",

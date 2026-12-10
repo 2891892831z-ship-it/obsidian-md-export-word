@@ -1322,6 +1322,8 @@ var en = {
   "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
+  "preview.pdf": "Export PDF (print dialog)",
+  "preview.pdfFailed": "PDF export failed: {message}",
   "preview.refresh": "Refresh preview",
   "settings.title": "MD Export Word",
   "settings.language.name": "Interface language / \u754C\u9762\u8BED\u8A00",
@@ -1665,6 +1667,8 @@ var zhCN = {
   "preview.vaultPathMissing": "\u65E0\u6CD5\u786E\u5B9A\u5E93\u8DEF\u5F84\uFF0C\u9884\u89C8\u4E2D\u6B62\u3002",
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
   "preview.viewMissing": "\u9884\u89C8\u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u3002",
+  "preview.pdf": "\u5BFC\u51FA PDF\uFF08\u6253\u5370\u5BF9\u8BDD\u6846\uFF09",
+  "preview.pdfFailed": "\u5BFC\u51FA PDF \u5931\u8D25\uFF1A{message}",
   "preview.refresh": "\u5237\u65B0\u9884\u89C8",
   "settings.title": "MD Export Word",
   "settings.language.name": "\u754C\u9762\u8BED\u8A00 / Interface language",
@@ -2424,7 +2428,10 @@ function buildPreviewCss(config = {}) {
     ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:#888;}",
     ".mew-flash{background:#fff3a3;outline:2px solid #f59e0b;outline-offset:2px;transition:background .8s ease,outline-color .8s ease;}",
     "div#refs{text-indent:0;}",
-    "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}"
+    "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}",
+    // 打印 / 导出 PDF：隐藏界面元素、每张 A4 纸独占一页
+    "@media print{body{background:#ffffff;padding:0;}.mew-preview-banner{display:none !important;}.mew-page{margin:0;box-shadow:none;page-break-after:always;}}",
+    "@page{size:A4;margin:0;}"
   ].join("");
 }
 function buildPreviewDocument(bodyHtml, css, banner, sourcePath) {
@@ -2604,8 +2611,15 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     (0, import_obsidian2.setIcon)(refreshButton, "refresh-cw");
     refreshButton.addEventListener("click", () => this.refresh());
     this.registerDomEvent(refreshButton, "contextmenu", (event) => this.showContextMenu(event));
+    const pdfButton = toolbar.createEl("button", {
+      cls: "clickable-icon mew-preview-pdf",
+      attr: { "aria-label": t("preview.pdf") }
+    });
+    (0, import_obsidian2.setIcon)(pdfButton, "file-down");
+    pdfButton.addEventListener("click", () => this.exportPdf());
+    this.registerDomEvent(pdfButton, "contextmenu", (event) => this.showContextMenu(event));
     this.frame = this.contentEl.createEl("iframe", { cls: "mew-export-preview-frame" });
-    this.frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    this.frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-modals");
     this.frame.addEventListener("load", () => {
       const doc = this.frame && this.frame.contentDocument;
       if (!doc || !doc.body) return;
@@ -2623,7 +2637,9 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         this.fixResidualCrossrefs(doc);
         this.fixCitationLanguage(doc);
         this.smartTableColumns(doc);
-        setTimeout(() => this.paginateFrame(), 30);
+        setTimeout(() => {
+          this.paginateFrame();
+        }, 30);
       });
     });
     this.applyHtml();
@@ -2646,7 +2662,27 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     menu.addItem(
       (item) => item.setTitle(t("preview.refresh")).setIcon("refresh-cw").onClick(() => this.refresh())
     );
+    menu.addItem(
+      (item) => item.setTitle(t("preview.pdf")).setIcon("file-down").onClick(() => this.exportPdf())
+    );
     menu.showAtMouseEvent(event);
+  }
+  // 导出 PDF：调起浏览器打印对话框（另存为 PDF）。
+  // 预览的 A4 纸张结构与 @page 规则匹配，浏览器打印引擎按纸张逐页输出，
+  // 中文/公式/表格保真度高于任何纯前端 PDF 库。
+  exportPdf() {
+    const t = this.plugin.t.bind(this.plugin);
+    const frame = this.frame;
+    if (!frame || !frame.contentWindow) return;
+    if (frame.contentDocument && frame.contentDocument.body.dataset.paginated !== "1") {
+      this.paginateFrame();
+    }
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (error) {
+      new import_obsidian2.Notice(t("preview.pdfFailed", { message: String(error?.message || error) }));
+    }
   }
   onClose() {
     globalThis.clearTimeout(this.refreshTimer);

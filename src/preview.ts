@@ -198,7 +198,7 @@ export class ExportPreviewView extends ItemView {
   onOpen() {
     const t = this.plugin.t.bind(this.plugin);
     this.contentEl.empty();
-    // 工具条：刷新按钮（左键刷新，右键弹菜单）
+    // 工具条：刷新按钮（左键刷新，右键弹菜单）+ 导出 PDF 按钮
     const toolbar = this.contentEl.createDiv({ cls: "mew-preview-toolbar" });
     const refreshButton = toolbar.createEl("button", {
       cls: "clickable-icon mew-preview-refresh",
@@ -207,10 +207,16 @@ export class ExportPreviewView extends ItemView {
     setIcon(refreshButton, "refresh-cw");
     refreshButton.addEventListener("click", () => this.refresh());
     this.registerDomEvent(refreshButton, "contextmenu", (event) => this.showContextMenu(event));
+    const pdfButton = toolbar.createEl("button", {
+      cls: "clickable-icon mew-preview-pdf",
+      attr: { "aria-label": t("preview.pdf") }
+    });
+    setIcon(pdfButton, "file-down");
+    pdfButton.addEventListener("click", () => this.exportPdf());
+    this.registerDomEvent(pdfButton, "contextmenu", (event) => this.showContextMenu(event));
     this.frame = this.contentEl.createEl("iframe", { cls: "mew-export-preview-frame" });
-    // allow-same-origin 让插件侧可以进入 iframe 文档做分页与图片修正；
-    // Obsidian 的 CSP 禁止 srcdoc 内联脚本执行，所以这些逻辑跑在插件侧。
-    this.frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    // allow-modals 允许沙箱内的 iframe 调起浏览器打印对话框（导出 PDF）。
+    this.frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-modals");
     this.frame.addEventListener("load", () => {
       const doc = this.frame && this.frame.contentDocument;
       if (!doc || !doc.body) return;
@@ -232,7 +238,10 @@ export class ExportPreviewView extends ItemView {
         this.fixResidualCrossrefs(doc);
         this.fixCitationLanguage(doc);
         this.smartTableColumns(doc);
-        setTimeout(() => this.paginateFrame(), 30);
+        setTimeout(() => {
+          this.paginateFrame();
+          // 分页完成后补绑预览文档内的导出 PDF 按钮（若模板含自定义按钮）
+        }, 30);
       });
     });
     this.applyHtml();
@@ -260,7 +269,32 @@ export class ExportPreviewView extends ItemView {
         .setIcon("refresh-cw")
         .onClick(() => this.refresh())
     );
+    menu.addItem((item) =>
+      item
+        .setTitle(t("preview.pdf"))
+        .setIcon("file-down")
+        .onClick(() => this.exportPdf())
+    );
     menu.showAtMouseEvent(event);
+  }
+
+  // 导出 PDF：调起浏览器打印对话框（另存为 PDF）。
+  // 预览的 A4 纸张结构与 @page 规则匹配，浏览器打印引擎按纸张逐页输出，
+  // 中文/公式/表格保真度高于任何纯前端 PDF 库。
+  exportPdf() {
+    const t = this.plugin.t.bind(this.plugin);
+    const frame = this.frame;
+    if (!frame || !frame.contentWindow) return;
+    // 确保已完成分页
+    if (frame.contentDocument && frame.contentDocument.body.dataset.paginated !== "1") {
+      this.paginateFrame();
+    }
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (error) {
+      new Notice(t("preview.pdfFailed", { message: String(error?.message || error) }));
+    }
   }
 
   onClose() {
