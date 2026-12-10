@@ -3321,6 +3321,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
             const restEl = splitParagraphAt(doc, el, plan.cutChars);
             restEl.classList.add("mew-p-cont");
             containers[p].appendChild(restEl);
+            containers[p - 1].appendChild(el);
             continue;
           }
         }

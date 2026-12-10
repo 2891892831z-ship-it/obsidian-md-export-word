@@ -486,7 +486,10 @@ export class ExportPreviewView extends ItemView {
             const restEl = splitParagraphAt(doc, el, plan.cutChars);
             restEl.classList.add("mew-p-cont");
             containers[p].appendChild(restEl);
-            continue; // 原块前半已留在上一页，无需移动
+            // 前半必须显式移入上一页容器：el 此刻还挂在第一页的测量容器里，
+            // 若不移走，所有被切段的前半都会堆到第 1 页、打乱全文顺序
+            containers[p - 1].appendChild(el);
+            continue;
           }
         }
         containers[p].appendChild(el);
