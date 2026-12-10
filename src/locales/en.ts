@@ -26,6 +26,7 @@ export const en: Record<TranslationKey, string> = {
     "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library, no pagination). Run the export when the result looks right.",
   "preview.working": "Building the dry-run preview…",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
+  "preview.bibMissing": "No bibliography in this note's frontmatter; citations stay as written. Add the library path to render them.",
   "preview.pandocMissing": "Pandoc not found: install or repair the Word export runtime first.",
   "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
   "preview.pandocFailed": "Preview failed: {message}",

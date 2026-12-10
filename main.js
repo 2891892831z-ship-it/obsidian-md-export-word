@@ -1316,6 +1316,7 @@ var en = {
   "preview.banner": "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library, no pagination). Run the export when the result looks right.",
   "preview.working": "Building the dry-run preview\u2026",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
+  "preview.bibMissing": "No bibliography in this note's frontmatter; citations stay as written. Add the library path to render them.",
   "preview.pandocMissing": "Pandoc not found: install or repair the Word export runtime first.",
   "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
   "preview.pandocFailed": "Preview failed: {message}",
@@ -1656,6 +1657,7 @@ var zhCN = {
   "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b>\uFF1A\u6309\u5BFC\u51FA\u7BA1\u7EBF\u8FD1\u4F3C\u6E32\u67D3\uFF08\u5F15\u7528\u7531\u672C\u5730\u6587\u732E\u5E93\u6E32\u67D3\u3001\u65E0\u5206\u9875\uFF09\u3002\u786E\u8BA4\u6548\u679C\u540E\u518D\u6267\u884C\u5BFC\u51FA\u3002",
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
   "preview.needMarkdown": "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A Markdown \u7B14\u8BB0\u518D\u9884\u89C8\u3002",
+  "preview.bibMissing": "\u5F53\u524D\u7B14\u8BB0\u672A\u914D\u7F6E bibliography\uFF0C\u5F15\u7528\u6309\u539F\u6837\u663E\u793A\uFF1B\u8BF7\u5728 frontmatter \u8865\u5145\u6587\u732E\u5E93\u8DEF\u5F84\u3002",
   "preview.pandocMissing": "\u672A\u627E\u5230 Pandoc\uFF1A\u8BF7\u5148\u5B89\u88C5\u6216\u4FEE\u590D Word \u5BFC\u51FA\u8FD0\u884C\u65F6\u3002",
   "preview.vaultPathMissing": "\u65E0\u6CD5\u786E\u5B9A\u5E93\u8DEF\u5F84\uFF0C\u9884\u89C8\u4E2D\u6B62\u3002",
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
@@ -2155,6 +2157,19 @@ var path3 = __toESM(require("node:path"), 1);
 var PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
 var PLACEHOLDER_PATTERN = /MEXWRREF(\d+)END/g;
 var CROSSREF_PATTERN = /\[(-?)@((?:fig|tbl|eq):[A-Za-z0-9:_-]+)((?:[ \t][^\]\r\n]*)?)\]/g;
+var IMAGE_MIME = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+  ".bmp": "image/bmp",
+  ".avif": "image/avif"
+};
+var IMAGE_INLINE_LIMIT = 30 * 1024 * 1024;
+var IMAGE_PREVIEW_WIDTH = 700;
+var IMAGE_DECODE_LIMIT = 12 * 1024 * 1024;
 var REFRESH_DEBOUNCE_MS = 1500;
 function ptToPx(value) {
   const n = Number(value);
@@ -2185,17 +2200,10 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.frame.addEventListener("load", () => {
       const doc = this.frame && this.frame.contentDocument;
       if (!doc || !doc.body) return;
-      for (const image of Array.from(doc.images)) {
-        const onError = () => this.showImageFallback(image, doc);
-        image.addEventListener("error", onError);
-        if (image.complete && image.naturalWidth === 0 && !image.dataset.mewTried) {
-          this.showImageFallback(image, doc);
-        }
-      }
       const images = Array.from(doc.images);
       void Promise.all(
         images.map(
-          (image) => image.complete && image.naturalWidth > 0 ? Promise.resolve() : new Promise((resolve2) => {
+          (image) => image.complete ? Promise.resolve() : new Promise((resolve2) => {
             image.onload = () => resolve2();
             image.onerror = () => resolve2();
           })
@@ -2218,10 +2226,33 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       })
     );
   }
+  onClose() {
+    globalThis.clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+    this.contentEl.empty();
+    this.frame = null;
+  }
+  setPreviewContext(sourceFile, config) {
+    this.sourceFile = sourceFile instanceof import_obsidian2.TFile ? sourceFile : null;
+    this.previewConfig = config || null;
+  }
+  refresh() {
+    if (!this.sourceFile) return;
+    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true).catch(() => {
+    });
+  }
+  setPreview(html, sourceName) {
+    this.html = html;
+    this.sourceName = sourceName || "";
+    this.applyHtml();
+  }
+  applyHtml() {
+    if (this.frame) this.frame.srcdoc = this.html;
+  }
   // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
   // 按条目汉字占比（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.。
   fixCitationLanguage(doc) {
-    for (const span of Array.from(doc.querySelectorAll(".mew-page span.citation"))) {
+    for (const span of Array.from(doc.querySelectorAll(".mew-page span.citation, body > span.citation"))) {
       const text = span.textContent || "";
       if (!text.includes("\u7B49")) continue;
       let out = "";
@@ -2230,13 +2261,13 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           out += segment;
           continue;
         }
-        out += this.isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
+        out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
       }
       if (out !== text) span.textContent = out;
     }
     for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
       const text = entry.textContent || "";
-      if (!text.includes("\u7B49") || this.isChineseEntry(text)) continue;
+      if (!text.includes("\u7B49") || isChineseEntry(text)) continue;
       const walker = doc.createTreeWalker(entry, 4);
       const nodes = [];
       let node;
@@ -2245,11 +2276,6 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       }
       for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
     }
-  }
-  isChineseEntry(text) {
-    const value = String(text || "");
-    const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
-    return value.length > 0 && han / value.length >= 0.08;
   }
   // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
   // 断页位置按块估算（不跨块拆分），与 Word 排版引擎存在一两段的差异。
@@ -2303,70 +2329,12 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     const banner = doc.body.querySelector(".mew-preview-banner");
     if (banner) doc.body.insertBefore(banner, doc.body.firstChild);
   }
-  onClose() {
-    globalThis.clearTimeout(this.refreshTimer);
-    this.refreshTimer = null;
-    this.contentEl.empty();
-    this.frame = null;
-  }
-  setPreviewContext(sourceFile, config) {
-    this.sourceFile = sourceFile instanceof import_obsidian2.TFile ? sourceFile : null;
-    this.previewConfig = config || null;
-  }
-  vaultRoot() {
-    const adapter = this.plugin.app.vault.adapter;
-    return String(
-      typeof adapter.getPath === "function" && adapter.getPath() || adapter.basePath || ""
-    ).trim();
-  }
-  // 图片以 app:// 资源 URL 加载失败时的兜底：读取本地字节，
-  // 缩到预览宽度内后转为 JPEG data URI 直接写入 src。
-  showImageFallback(image, doc) {
-    if (!image || image.dataset.mewTried === "1") return;
-    image.dataset.mewTried = "1";
-    const vaultRoot = this.vaultRoot();
-    const relative2 = decodeURIComponent(image.dataset.mewRel || "");
-    if (!relative2 || !vaultRoot) return;
-    const absolute = path3.join(vaultRoot, relative2);
-    const mime = IMAGE_MIME[path3.extname(absolute).toLowerCase()] || "image/png";
-    fs3.readFile(absolute, (error, buffer) => {
-      if (error || !buffer) return;
-      if (mime === "image/svg+xml" || mime === "image/gif") {
-        image.src = "data:" + mime + ";base64," + buffer.toString("base64");
-        return;
-      }
-      if (buffer.length > 8 * 1024 * 1024) return;
-      try {
-        const blob = new Blob([buffer], { type: mime });
-        window.createImageBitmap(blob).then((bitmap) => {
-          const scale = Math.min(1, 700 / (bitmap.width || 1));
-          const canvas = doc.createElement("canvas");
-          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-          canvas.height = Math.max(1, Math.round((bitmap.height || 1) * scale));
-          const context = canvas.getContext("2d");
-          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-          if (bitmap.close) bitmap.close();
-          image.src = canvas.toDataURL("image/jpeg", 0.75);
-        }).catch(() => {
-        });
-      } catch {
-      }
-    });
-  }
-  refresh() {
-    if (!this.sourceFile) return;
-    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true).catch(() => {
-    });
-  }
-  setPreview(html, sourceName) {
-    this.html = html;
-    this.sourceName = sourceName || "";
-    this.applyHtml();
-  }
-  applyHtml() {
-    if (this.frame) this.frame.srcdoc = this.html;
-  }
 };
+function isChineseEntry(text) {
+  const value = String(text || "");
+  const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
+  return value.length > 0 && han / value.length >= 0.08;
+}
 function countLabelNumbers(text) {
   const maps = { fig: /* @__PURE__ */ new Map(), tbl: /* @__PURE__ */ new Map(), eq: /* @__PURE__ */ new Map() };
   const lines = text.split(/\r?\n/);
@@ -2428,7 +2396,6 @@ function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   }
   return null;
 }
-var IMAGE_MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp", ".bmp": "image/bmp", ".avif": "image/avif" };
 async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
   const sourceDir = path3.join(vaultRoot, path3.dirname(sourcePath));
   const pattern = /(<img [^>]*src=")([^"]+)(")/g;
@@ -2442,36 +2409,56 @@ async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
       cache.set(src, "");
       continue;
     }
-    let resourceUrl = "";
+    let dataUri = "";
     const resolved = resolveVaultPath(vaultRoot, src, sourceDir);
     if (resolved) {
-      const relative2 = path3.relative(vaultRoot, resolved).replace(/\\/g, "/");
-      const abstract = plugin.app.vault.getAbstractFileByPath(relative2);
-      if (abstract && !abstract.isDirectory && typeof plugin.app.vault.getResourcePath === "function") {
-        resourceUrl = plugin.app.vault.getResourcePath(abstract);
-      } else {
-        const mime = IMAGE_MIME[path3.extname(resolved).toLowerCase()];
-        try {
-          const buffer = fs3.readFileSync(resolved);
+      const mime = IMAGE_MIME[path3.extname(resolved).toLowerCase()] || "image/png";
+      try {
+        const buffer = fs3.readFileSync(resolved);
+        if (mime === "image/svg+xml" || mime === "image/gif" || buffer.length <= 60 * 1024) {
           if (total + buffer.length <= IMAGE_INLINE_LIMIT) {
             total += buffer.length;
-            resourceUrl = "data:" + mime + ";base64," + buffer.toString("base64");
+            dataUri = "data:" + mime + ";base64," + buffer.toString("base64");
           }
-        } catch {
+        } else if (buffer.length <= IMAGE_DECODE_LIMIT && total + buffer.length <= IMAGE_INLINE_LIMIT) {
+          const scaled = await downscaleImage(buffer, mime, IMAGE_PREVIEW_WIDTH);
+          if (scaled) {
+            total += scaled.length;
+            dataUri = scaled;
+          }
         }
+      } catch {
       }
     }
-    const vaultRelative = resolved ? path3.relative(vaultRoot, resolved).replace(/\\/g, "/") : "";
-    cache.set(src, { url: resourceUrl, relative: vaultRelative });
+    cache.set(src, dataUri);
   }
   return html.replace(pattern, (match, head, src, tail) => {
-    const entry = cache.get(src);
-    if (!entry || !entry.url) return match;
-    const headWithRel = head.replace(
-      /^<img /i,
-      '<img data-mew-rel="' + encodeURIComponent(entry.relative) + '" '
-    );
-    return headWithRel + entry.url + tail;
+    const dataUri = cache.get(src);
+    return dataUri ? head + dataUri + tail : match;
+  });
+}
+function downscaleImage(buffer, mime, maxWidth) {
+  return new Promise((resolve2) => {
+    try {
+      const blob = new Blob([buffer], { type: mime });
+      window.createImageBitmap(blob).then((bitmap) => {
+        try {
+          const scale = Math.min(1, maxWidth / (bitmap.width || 1));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round((bitmap.height || 1) * scale));
+          const context = canvas.getContext("2d");
+          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          if (bitmap.close) bitmap.close();
+          resolve2(canvas.toDataURL("image/jpeg", 0.78));
+        } catch (error) {
+          if (bitmap.close) bitmap.close();
+          resolve2("");
+        }
+      }).catch(() => resolve2(""));
+    } catch {
+      resolve2("");
+    }
   });
 }
 function buildPreviewCss(config = {}) {
@@ -2558,8 +2545,46 @@ function runPandoc(pandocPath, args, cwd, t) {
     });
   });
 }
-async function buildPreviewHtml(plugin, file, config) {
+function resolveBibliographyConfig(plugin, frontmatter, vaultRoot) {
+  let bibliography = typeof frontmatter.bibliography === "string" ? frontmatter.bibliography.trim() : "";
+  let csl = typeof frontmatter.csl === "string" ? frontmatter.csl.trim() : "";
+  if (!bibliography || !csl) {
+    try {
+      const refListSettingsPath = path3.join(
+        vaultRoot,
+        ".obsidian",
+        "plugins",
+        "obsidian-pandoc-reference-list",
+        "data.json"
+      );
+      if (fs3.existsSync(refListSettingsPath)) {
+        const refSettings = JSON.parse(fs3.readFileSync(refListSettingsPath, "utf8"));
+        if (!bibliography && typeof refSettings.pathToBibliography === "string" && refSettings.pathToBibliography.trim()) {
+          bibliography = refSettings.pathToBibliography.trim();
+        }
+        if (!csl && typeof refSettings.cslStylePath === "string" && refSettings.cslStylePath.trim()) {
+          csl = refSettings.cslStylePath.trim();
+        }
+      }
+    } catch {
+    }
+  }
+  const absolute = (raw) => {
+    if (!raw) return "";
+    const abs = path3.isAbsolute(raw) ? raw : path3.join(vaultRoot, raw);
+    return fs3.existsSync(abs) ? abs : "";
+  };
+  return { bibliography: absolute(bibliography), csl: absolute(csl) };
+}
+async function runExportPreview(plugin, file, config, silent = false) {
   const t = plugin.t.bind(plugin);
+  if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
+    new import_obsidian2.Notice(t("preview.needMarkdown"));
+    return;
+  }
+  if (!silent) {
+    new import_obsidian2.Notice(t("preview.working"));
+  }
   const runtimeRoot = plugin.getRuntimeRoot();
   const runtimePaths = runtimeRoot ? plugin.runtimePaths(runtimeRoot) : null;
   const pandocPath = runtimePaths && runtimePaths.pandoc;
@@ -2584,6 +2609,10 @@ async function buildPreviewHtml(plugin, file, config) {
   fs3.writeFileSync(sourcePath, text, "utf8");
   const cache = plugin.app.metadataCache.getFileCache(file);
   const frontmatter = cache && cache.frontmatter || {};
+  const { bibliography, csl } = resolveBibliographyConfig(plugin, frontmatter, vaultRoot);
+  if (!bibliography) {
+    new import_obsidian2.Notice(t("preview.bibMissing"));
+  }
   const args = [
     sourcePath,
     "--from",
@@ -2609,16 +2638,8 @@ async function buildPreviewHtml(plugin, file, config) {
   if (scriptsDir && fs3.existsSync(path3.join(scriptsDir, "cjk-xref-squeeze.lua"))) {
     args.push("--lua-filter=" + path3.join(scriptsDir, "cjk-xref-squeeze.lua"));
   }
-  const bibliography = String(frontmatter.bibliography || "").trim();
-  if (bibliography && typeof bibliography === "string") {
-    const abs = path3.isAbsolute(bibliography) ? bibliography : path3.join(vaultRoot, bibliography);
-    if (fs3.existsSync(abs)) args.push("--bibliography=" + abs);
-  }
-  const csl = String(frontmatter.csl || "").trim();
-  if (csl && typeof csl === "string") {
-    const abs = path3.isAbsolute(csl) ? csl : path3.join(vaultRoot, csl);
-    if (fs3.existsSync(abs)) args.push("--csl=" + abs);
-  }
+  if (bibliography) args.push("--bibliography=" + bibliography);
+  if (csl) args.push("--csl=" + csl);
   try {
     await runPandoc(pandocPath, args, vaultRoot, t);
   } finally {
@@ -2649,18 +2670,7 @@ async function buildPreviewHtml(plugin, file, config) {
     return target.refOnly ? String(number) : label + " " + number;
   });
   bodyHtml = await resolvePreviewImages(plugin, bodyHtml, file.path, vaultRoot);
-  return wrapPreviewHtml(plugin, bodyHtml, config, file.path);
-}
-async function runExportPreview(plugin, file, config, silent = false) {
-  const t = plugin.t.bind(plugin);
-  if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
-    new Notice(t("preview.needMarkdown"));
-    return;
-  }
-  if (!silent) {
-    new Notice(t("preview.working"));
-  }
-  const page = await buildPreviewHtml(plugin, file, config);
+  const page = wrapPreviewHtml(plugin, bodyHtml, config, file.path);
   const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
   const leaf = existing || plugin.app.workspace.getRightLeaf(false);
   if (!leaf) return;
@@ -2673,7 +2683,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
     view.setPreviewContext(file, config);
     view.setPreview(page, file.basename);
   } else if (!silent) {
-    new Notice(t("preview.viewMissing"));
+    new import_obsidian2.Notice(t("preview.viewMissing"));
   }
 }
 

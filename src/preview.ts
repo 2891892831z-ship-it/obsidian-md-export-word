@@ -1,10 +1,11 @@
 // @ts-nocheck
-// 导出效果演练预览：用当前笔记 + frontmatter 文献配置跑同一条 Pandoc 转换
-// 管线（citeproc 渲染引用、MathML 渲染公式），但不生成 Word 文件。
+// 导出效果演练预览：用当前笔记 + 文献配置跑同一条 Pandoc 转换管线
+// （pandoc-crossref 图表编号 + true_scripts/cjk-xref-squeeze + citeproc
+// 渲染引用 + MathML 公式），但不生成 Word 文件。
 // 图表交叉引用的编号由本模块按文档顺序计算（与当前模板 chaptersDepth:-11
 // 的导出口径一致），避免 crossref 与 citeproc 抢占同一种引用语法。
-// 面板按 A4 纸张近似分页；源笔记保存后自动重跑（防抖）。
-import { ItemView, TFile } from "obsidian";
+// 面板按 A4 纸张近似分页；源笔记落盘后自动重跑（防抖）。
+import { ItemView, Notice, TFile } from "obsidian";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -14,6 +15,19 @@ export const PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
 
 const PLACEHOLDER_PATTERN = /MEXWRREF(\d+)END/g;
 const CROSSREF_PATTERN = /\[(-?)@((?:fig|tbl|eq):[A-Za-z0-9:_-]+)((?:[ \t][^\]\r\n]*)?)\]/g;
+const IMAGE_MIME = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+  ".bmp": "image/bmp",
+  ".avif": "image/avif"
+};
+const IMAGE_INLINE_LIMIT = 30 * 1024 * 1024;
+const IMAGE_PREVIEW_WIDTH = 700;
+const IMAGE_DECODE_LIMIT = 12 * 1024 * 1024;
 const REFRESH_DEBOUNCE_MS = 1500;
 
 function ptToPx(value) {
@@ -45,24 +59,16 @@ export class ExportPreviewView extends ItemView {
   onOpen() {
     this.contentEl.empty();
     this.frame = this.contentEl.createEl("iframe", { cls: "mew-export-preview-frame" });
-    // allow-same-origin 让插件侧可以进入 iframe 文档做分页；
-    // Obsidian 的 CSP 禁止 srcdoc 内联脚本执行，所以分页逻辑必须跑在插件侧。
+    // allow-same-origin 让插件侧可以进入 iframe 文档做分页与图片修正；
+    // Obsidian 的 CSP 禁止 srcdoc 内联脚本执行，所以这些逻辑跑在插件侧。
     this.frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
     this.frame.addEventListener("load", () => {
       const doc = this.frame && this.frame.contentDocument;
       if (!doc || !doc.body) return;
-      // 图片加载失败的降级链：app:// 资源被拒时改用本地字节缩图内联。
-      for (const image of Array.from(doc.images)) {
-        const onError = () => this.showImageFallback(image, doc);
-        image.addEventListener("error", onError);
-        if (image.complete && image.naturalWidth === 0 && !image.dataset.mewTried) {
-          this.showImageFallback(image, doc);
-        }
-      }
       const images = Array.from(doc.images);
       void Promise.all(
         images.map((image) =>
-          image.complete && image.naturalWidth > 0
+          image.complete
             ? Promise.resolve()
             : new Promise((resolve) => {
                 image.onload = () => resolve();
@@ -89,22 +95,51 @@ export class ExportPreviewView extends ItemView {
     );
   }
 
+  onClose() {
+    globalThis.clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+    this.contentEl.empty();
+    this.frame = null;
+  }
+
+  setPreviewContext(sourceFile, config) {
+    this.sourceFile = sourceFile instanceof TFile ? sourceFile : null;
+    this.previewConfig = config || null;
+  }
+
+  refresh() {
+    if (!this.sourceFile) return;
+    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true).catch(() => {
+      // 自动刷新失败保持上一次的预览内容，不打断写作。
+    });
+  }
+
+  setPreview(html, sourceName) {
+    this.html = html;
+    this.sourceName = sourceName || "";
+    this.applyHtml();
+  }
+
+  applyHtml() {
+    if (this.frame) this.frame.srcdoc = this.html;
+  }
+
   // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
   // 按条目汉字占比（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.。
   fixCitationLanguage(doc) {
-    for (const span of Array.from(doc.querySelectorAll(".mew-page span.citation"))) {
+    for (const span of Array.from(doc.querySelectorAll(".mew-page span.citation, body > span.citation"))) {
       const text = span.textContent || "";
       if (!text.includes("等")) continue;
       let out = "";
       for (const segment of text.split(/(;(?:\s*)?)/)) {
         if (!segment || /^;/.test(segment)) { out += segment; continue; }
-        out += this.isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
+        out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
       }
       if (out !== text) span.textContent = out;
     }
     for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
       const text = entry.textContent || "";
-      if (!text.includes("等") || this.isChineseEntry(text)) continue;
+      if (!text.includes("等") || isChineseEntry(text)) continue;
       const walker = doc.createTreeWalker(entry, 4); // NodeFilter.SHOW_TEXT
       const nodes = [];
       let node;
@@ -113,12 +148,6 @@ export class ExportPreviewView extends ItemView {
       }
       for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
     }
-  }
-
-  isChineseEntry(text) {
-    const value = String(text || "");
-    const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
-    return value.length > 0 && han / value.length >= 0.08;
   }
 
   // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
@@ -179,79 +208,12 @@ export class ExportPreviewView extends ItemView {
     const banner = doc.body.querySelector(".mew-preview-banner");
     if (banner) doc.body.insertBefore(banner, doc.body.firstChild);
   }
+}
 
-  onClose() {
-    globalThis.clearTimeout(this.refreshTimer);
-    this.refreshTimer = null;
-    this.contentEl.empty();
-    this.frame = null;
-  }
-
-  setPreviewContext(sourceFile, config) {
-    this.sourceFile = sourceFile instanceof TFile ? sourceFile : null;
-    this.previewConfig = config || null;
-  }
-
-  vaultRoot() {
-    const adapter = this.plugin.app.vault.adapter;
-    return String(
-      (typeof adapter.getPath === "function" && adapter.getPath()) ||
-      adapter.basePath ||
-      ""
-    ).trim();
-  }
-
-  // 图片以 app:// 资源 URL 加载失败时的兜底：读取本地字节，
-  // 缩到预览宽度内后转为 JPEG data URI 直接写入 src。
-  showImageFallback(image, doc) {
-    if (!image || image.dataset.mewTried === "1") return;
-    image.dataset.mewTried = "1";
-    const vaultRoot = this.vaultRoot();
-    const relative = decodeURIComponent(image.dataset.mewRel || "");
-    if (!relative || !vaultRoot) return;
-    const absolute = path.join(vaultRoot, relative);
-    const mime = IMAGE_MIME[path.extname(absolute).toLowerCase()] || "image/png";
-    fs.readFile(absolute, (error, buffer) => {
-      if (error || !buffer) return;
-      if (mime === "image/svg+xml" || mime === "image/gif") {
-        image.src = "data:" + mime + ";base64," + buffer.toString("base64");
-        return;
-      }
-      if (buffer.length > 8 * 1024 * 1024) return;
-      try {
-        const blob = new Blob([buffer], { type: mime });
-        window.createImageBitmap(blob)
-          .then((bitmap) => {
-            const scale = Math.min(1, 700 / (bitmap.width || 1));
-            const canvas = doc.createElement("canvas");
-            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-            canvas.height = Math.max(1, Math.round((bitmap.height || 1) * scale));
-            const context = canvas.getContext("2d");
-            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-            if (bitmap.close) bitmap.close();
-            image.src = canvas.toDataURL("image/jpeg", 0.75);
-          })
-          .catch(() => { /* 解码失败保持原状 */ });
-      } catch { /* 忽略 */ }
-    });
-  }
-
-  refresh() {
-    if (!this.sourceFile) return;
-    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true).catch(() => {
-      // 自动刷新失败保持上一次的预览内容，不打断写作。
-    });
-  }
-
-  setPreview(html, sourceName) {
-    this.html = html;
-    this.sourceName = sourceName || "";
-    this.applyHtml();
-  }
-
-  applyHtml() {
-    if (this.frame) this.frame.srcdoc = this.html;
-  }
+function isChineseEntry(text) {
+  const value = String(text || "");
+  const han = (value.match(/[一-鿿㐀-䶿]/g) || []).length;
+  return value.length > 0 && han / value.length >= 0.08;
 }
 
 // 按文档顺序给 fig/tbl/eq 标签编号（跳过 frontmatter 与代码围栏），
@@ -312,10 +274,7 @@ function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   return null;
 }
 
-const IMAGE_MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp", ".bmp": "image/bmp", ".avif": "image/avif" };
-
-// 优先使用 Obsidian 的资源 URL（零拷贝、编辑器零额外内存）；
-// 拿不到 TFile 时退回 base64 内联。
+// 图片读取本地文件、缩到预览宽度后内嵌 data URI（避开沙箱内的 app:// 资源限制）。
 async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
   const sourceDir = path.join(vaultRoot, path.dirname(sourcePath));
   const pattern = /(<img [^>]*src=")([^"]+)(")/g;
@@ -326,38 +285,60 @@ async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
     const src = match[2];
     if (cache.has(src)) continue;
     if (cache.size > 300) { cache.set(src, ""); continue; }
-    let resourceUrl = "";
+    let dataUri = "";
     const resolved = resolveVaultPath(vaultRoot, src, sourceDir);
     if (resolved) {
-      const relative = path.relative(vaultRoot, resolved).replace(/\\/g, "/");
-      const abstract = plugin.app.vault.getAbstractFileByPath(relative);
-      if (abstract && !abstract.isDirectory && typeof plugin.app.vault.getResourcePath === "function") {
-        resourceUrl = plugin.app.vault.getResourcePath(abstract);
-      } else {
-        const mime = IMAGE_MIME[path.extname(resolved).toLowerCase()];
-        try {
-          const buffer = fs.readFileSync(resolved);
+      const mime = IMAGE_MIME[path.extname(resolved).toLowerCase()] || "image/png";
+      try {
+        const buffer = fs.readFileSync(resolved);
+        if (mime === "image/svg+xml" || mime === "image/gif" || buffer.length <= 60 * 1024) {
           if (total + buffer.length <= IMAGE_INLINE_LIMIT) {
             total += buffer.length;
-            resourceUrl = "data:" + mime + ";base64," + buffer.toString("base64");
+            dataUri = "data:" + mime + ";base64," + buffer.toString("base64");
           }
-        } catch { /* 读取失败保持空 */ }
-      }
+        } else if (buffer.length <= IMAGE_DECODE_LIMIT && total + buffer.length <= IMAGE_INLINE_LIMIT) {
+          const scaled = await downscaleImage(buffer, mime, IMAGE_PREVIEW_WIDTH);
+          if (scaled) {
+            total += scaled.length;
+            dataUri = scaled;
+          }
+        }
+      } catch { /* 读取失败保持空 */ }
     }
-    const vaultRelative = resolved ? path.relative(vaultRoot, resolved).replace(/\\/g, "/") : "";
-    cache.set(src, { url: resourceUrl, relative: vaultRelative });
+    cache.set(src, dataUri);
   }
   return html.replace(pattern, (match, head, src, tail) => {
-    const entry = cache.get(src);
-    if (!entry || !entry.url) return match;
-    const headWithRel = head.replace(
-      /^<img /i,
-      '<img data-mew-rel="' + encodeURIComponent(entry.relative) + '" '
-    );
-    return headWithRel + entry.url + tail;
+    const dataUri = cache.get(src);
+    return dataUri ? head + dataUri + tail : match;
   });
 }
 
+function downscaleImage(buffer, mime, maxWidth) {
+  return new Promise((resolve) => {
+    try {
+      const blob = new Blob([buffer], { type: mime });
+      window.createImageBitmap(blob)
+        .then((bitmap) => {
+          try {
+            const scale = Math.min(1, maxWidth / (bitmap.width || 1));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round((bitmap.height || 1) * scale));
+            const context = canvas.getContext("2d");
+            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            if (bitmap.close) bitmap.close();
+            resolve(canvas.toDataURL("image/jpeg", 0.78));
+          } catch (error) {
+            if (bitmap.close) bitmap.close();
+            resolve("");
+          }
+        })
+        .catch(() => resolve(""));
+    } catch {
+      resolve("");
+    }
+  });
+}
 
 function buildPreviewCss(config = {}) {
   const f = {
@@ -448,8 +429,43 @@ function runPandoc(pandocPath, args, cwd, t) {
   });
 }
 
-async function buildPreviewHtml(plugin, file, config) {
+// 文献库与 CSL 解析顺序：笔记 frontmatter → Pandoc Reference List 设置。
+function resolveBibliographyConfig(plugin, frontmatter, vaultRoot) {
+  let bibliography = typeof frontmatter.bibliography === "string" ? frontmatter.bibliography.trim() : "";
+  let csl = typeof frontmatter.csl === "string" ? frontmatter.csl.trim() : "";
+  if ((!bibliography || !csl)) {
+    try {
+      const refListSettingsPath = path.join(
+        vaultRoot, ".obsidian", "plugins", "obsidian-pandoc-reference-list", "data.json"
+      );
+      if (fs.existsSync(refListSettingsPath)) {
+        const refSettings = JSON.parse(fs.readFileSync(refListSettingsPath, "utf8"));
+        if (!bibliography && typeof refSettings.pathToBibliography === "string" && refSettings.pathToBibliography.trim()) {
+          bibliography = refSettings.pathToBibliography.trim();
+        }
+        if (!csl && typeof refSettings.cslStylePath === "string" && refSettings.cslStylePath.trim()) {
+          csl = refSettings.cslStylePath.trim();
+        }
+      }
+    } catch { /* 引用插件设置不可读时跳过兜底 */ }
+  }
+  const absolute = (raw) => {
+    if (!raw) return "";
+    const abs = path.isAbsolute(raw) ? raw : path.join(vaultRoot, raw);
+    return fs.existsSync(abs) ? abs : "";
+  };
+  return { bibliography: absolute(bibliography), csl: absolute(csl) };
+}
+
+export async function runExportPreview(plugin, file, config, silent = false) {
   const t = plugin.t.bind(plugin);
+  if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
+    new Notice(t("preview.needMarkdown"));
+    return;
+  }
+  if (!silent) {
+    new Notice(t("preview.working"));
+  }
   const runtimeRoot = plugin.getRuntimeRoot();
   const runtimePaths = runtimeRoot ? plugin.runtimePaths(runtimeRoot) : null;
   const pandocPath = runtimePaths && runtimePaths.pandoc;
@@ -479,6 +495,10 @@ async function buildPreviewHtml(plugin, file, config) {
 
   const cache = plugin.app.metadataCache.getFileCache(file);
   const frontmatter = (cache && cache.frontmatter) || {};
+  const { bibliography, csl } = resolveBibliographyConfig(plugin, frontmatter, vaultRoot);
+  if (!bibliography) {
+    new Notice(t("preview.bibMissing"));
+  }
   const args = [
     sourcePath, "--from", "markdown", "--to", "html5",
     "--citeproc", "--mathml", "--output", htmlPath,
@@ -498,16 +518,8 @@ async function buildPreviewHtml(plugin, file, config) {
   if (scriptsDir && fs.existsSync(path.join(scriptsDir, "cjk-xref-squeeze.lua"))) {
     args.push("--lua-filter=" + path.join(scriptsDir, "cjk-xref-squeeze.lua"));
   }
-  const bibliography = String(frontmatter.bibliography || "").trim();
-  if (bibliography && typeof bibliography === "string") {
-    const abs = path.isAbsolute(bibliography) ? bibliography : path.join(vaultRoot, bibliography);
-    if (fs.existsSync(abs)) args.push("--bibliography=" + abs);
-  }
-  const csl = String(frontmatter.csl || "").trim();
-  if (csl && typeof csl === "string") {
-    const abs = path.isAbsolute(csl) ? csl : path.join(vaultRoot, csl);
-    if (fs.existsSync(abs)) args.push("--csl=" + abs);
-  }
+  if (bibliography) args.push("--bibliography=" + bibliography);
+  if (csl) args.push("--csl=" + csl);
 
   try {
     await runPandoc(pandocPath, args, vaultRoot, t);
@@ -536,19 +548,7 @@ async function buildPreviewHtml(plugin, file, config) {
   });
 
   bodyHtml = await resolvePreviewImages(plugin, bodyHtml, file.path, vaultRoot);
-  return wrapPreviewHtml(plugin, bodyHtml, config, file.path);
-}
-
-export async function runExportPreview(plugin, file, config, silent = false) {
-  const t = plugin.t.bind(plugin);
-  if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
-    new Notice(t("preview.needMarkdown"));
-    return;
-  }
-  if (!silent) {
-    new Notice(t("preview.working"));
-  }
-  const page = await buildPreviewHtml(plugin, file, config);
+  const page = wrapPreviewHtml(plugin, bodyHtml, config, file.path);
 
   const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
   const leaf = existing || plugin.app.workspace.getRightLeaf(false);
