@@ -45,8 +45,26 @@ export class ExportPreviewView extends ItemView {
   onOpen() {
     this.contentEl.empty();
     this.frame = this.contentEl.createEl("iframe", { cls: "mew-export-preview-frame" });
-    this.frame.setAttribute("sandbox", "allow-scripts");
-    this.frame.setAttribute("title", this.getDisplayText());
+    // allow-same-origin 让插件侧可以进入 iframe 文档做分页；
+    // Obsidian 的 CSP 禁止 srcdoc 内联脚本执行，所以分页逻辑必须跑在插件侧。
+    this.frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    this.frame.addEventListener("load", () => {
+      const doc = this.frame && this.frame.contentDocument;
+      if (!doc || !doc.body) return;
+      const images = Array.from(doc.images);
+      void Promise.all(
+        images.map((image) =>
+          image.complete
+            ? Promise.resolve()
+            : new Promise((resolve) => {
+                image.onload = () => resolve();
+                image.onerror = () => resolve();
+              })
+        )
+      ).then(() => {
+        setTimeout(() => this.paginateFrame(), 30);
+      });
+    });
     this.applyHtml();
     // 源笔记落盘后自动重跑（防抖），预览跟随最新内容。
     this.registerEvent(
@@ -60,6 +78,65 @@ export class ExportPreviewView extends ItemView {
         }, REFRESH_DEBOUNCE_MS);
       })
     );
+  }
+
+  // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
+  // 断页位置按块估算（不跨块拆分），与 Word 排版引擎存在一两段的差异。
+  paginateFrame() {
+    const frame = this.frame;
+    if (!frame) return;
+    const doc = frame.contentDocument;
+    if (!doc || !doc.body || doc.body.dataset.paginated === "1") return;
+    doc.body.dataset.paginated = "1";
+    const win = frame.contentWindow;
+    const PAGE_H = 1123;
+    const nodes = [];
+    for (const el of Array.from(doc.body.children)) {
+      const cl = el.classList;
+      if (cl && (cl.contains("mew-preview-banner") || cl.contains("mew-page"))) continue;
+      nodes.push(el);
+    }
+    if (!nodes.length) return;
+    const pages = [];
+    const newPage = () => {
+      const page = doc.createElement("div");
+      page.className = "mew-page";
+      const content = doc.createElement("div");
+      content.className = "mew-page-content";
+      page.appendChild(content);
+      doc.body.appendChild(page);
+      pages.push(content);
+      return content;
+    };
+    let content = newPage();
+    const rootStyle = win.getComputedStyle(pages[0].parentNode);
+    const padY = parseFloat(rootStyle.paddingTop) || 90;
+    const avail = PAGE_H - padY * 2;
+    let used = 0;
+    let first = true;
+    for (const el of nodes) {
+      content.appendChild(el);
+      let style = win.getComputedStyle(el);
+      let height =
+        el.getBoundingClientRect().height +
+        (parseFloat(style.marginTop) || 0) +
+        (parseFloat(style.marginBottom) || 0);
+      if (!first && used + height > avail && used > 0) {
+        content.removeChild(el);
+        content = newPage();
+        used = 0;
+        content.appendChild(el);
+        style = win.getComputedStyle(el);
+        height =
+          el.getBoundingClientRect().height +
+          (parseFloat(style.marginTop) || 0) +
+          (parseFloat(style.marginBottom) || 0);
+      }
+      first = false;
+      used += height;
+    }
+    const banner = doc.body.querySelector(".mew-preview-banner");
+    if (banner) doc.body.insertBefore(banner, doc.body.firstChild);
   }
 
   onClose() {
@@ -190,39 +267,6 @@ async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
   });
 }
 
-const PAGINATION_SCRIPT = [
-  "<script>(function(){",
-  "function paginate(){",
-  "var body=document.body;if(!body||body.dataset.paginated==='1')return;",
-  "var nodes=[];for(var i=0;i<body.children.length;i++){var el=body.children[i];",
-  "var cl=el.classList;if(cl&&(cl.contains('mew-preview-banner')||cl.contains('mew-page')))continue;nodes.push(el);}",
-  "if(!nodes.length)return;body.dataset.paginated='1';",
-  "var PAGE_H=1123;",
-  "var pages=[];function newPage(){var p=document.createElement('div');p.className='mew-page';",
-  "var c=document.createElement('div');c.className='mew-page-content';p.appendChild(c);body.appendChild(p);pages.push(c);return c;}",
-  "var content=newPage();",
-  "var cs0=getComputedStyle(pages[0].parentNode);",
-  "var padY=parseFloat(cs0.paddingTop)||90;",
-  "var avail=PAGE_H-padY*2;",
-  "var used=0,first=true;",
-  "for(var j=0;j<nodes.length;j++){",
-  "var el=nodes[j];content.appendChild(el);",
-  "var cs2=getComputedStyle(el);",
-  "var h=el.getBoundingClientRect().height+(parseFloat(cs2.marginTop)||0)+(parseFloat(cs2.marginBottom)||0);",
-  "if(!first&&used+h>avail&&used>0){content.removeChild(el);content=newPage();used=0;content.appendChild(el);",
-  "cs2=getComputedStyle(el);h=el.getBoundingClientRect().height+(parseFloat(cs2.marginTop)||0)+(parseFloat(cs2.marginBottom)||0);}",
-  "first=false;used+=h;}",
-  "var banner=body.querySelector('.mew-preview-banner');",
-  "if(banner)body.insertBefore(banner,body.firstChild);",
-  "}",
-  "function start(){",
-  "var imgs=[].slice.call(document.images);",
-  "Promise.all(imgs.map(function(i){return i.complete?Promise.resolve():new Promise(function(r){i.onload=r;i.onerror=r;});}))",
-  ".then(function(){setTimeout(paginate,30);});",
-  "}",
-  "if(document.readyState==='complete')start();else window.addEventListener('load',start);",
-  "})();</script>"
-].join("\n");
 
 function buildPreviewCss(config = {}) {
   const f = {
@@ -287,7 +331,7 @@ function wrapPreviewHtml(plugin, bodyHtml, config, sourcePath) {
   const safePath = String(sourcePath || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>" + safePath +
     "</title><style>" + css + "</style></head><body><div class=\"mew-preview-banner\">" + banner +
-    "</div>" + bodyHtml + PAGINATION_SCRIPT + "</body></html>";
+    "</div>" + bodyHtml + "</body></html>";
 }
 
 function runPandoc(pandocPath, args, cwd, t) {
