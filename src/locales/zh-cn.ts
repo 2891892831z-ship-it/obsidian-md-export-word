@@ -15,6 +15,7 @@ export const zhCN = {
     "导出当前 Markdown 到 Word（自动回填图片分页空白）",
   "command.reapplyBlueCitations": "恢复导出 Word 中的蓝色 Zotero 引文",
   "command.exportPreview": "预览导出效果（不生成 Word）",
+  "preview.editorMenu.name": "预览导出效果（不生成 Word）",
   "command.installRuntime": "安装或修复 Word 导出运行时",
   "command.checkRuntime": "检查 Word 导出运行时",
   "preview.view.title": "导出预览",

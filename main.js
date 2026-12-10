@@ -1310,6 +1310,7 @@ var en = {
   "command.exportReflowFigures": "Export current Markdown to Word (auto-fill figure page gaps)",
   "command.reapplyBlueCitations": "Reapply blue Zotero citations to exported Word",
   "command.exportPreview": "Preview export result (no Word file)",
+  "preview.editorMenu.name": "Preview export result (no Word file)",
   "command.installRuntime": "Install or repair Word export runtime",
   "command.checkRuntime": "Check Word export runtime",
   "preview.view.title": "Export preview",
@@ -1652,6 +1653,7 @@ var zhCN = {
   "command.exportReflowFigures": "\u5BFC\u51FA\u5F53\u524D Markdown \u5230 Word\uFF08\u81EA\u52A8\u56DE\u586B\u56FE\u7247\u5206\u9875\u7A7A\u767D\uFF09",
   "command.reapplyBlueCitations": "\u6062\u590D\u5BFC\u51FA Word \u4E2D\u7684\u84DD\u8272 Zotero \u5F15\u6587",
   "command.exportPreview": "\u9884\u89C8\u5BFC\u51FA\u6548\u679C\uFF08\u4E0D\u751F\u6210 Word\uFF09",
+  "preview.editorMenu.name": "\u9884\u89C8\u5BFC\u51FA\u6548\u679C\uFF08\u4E0D\u751F\u6210 Word\uFF09",
   "command.installRuntime": "\u5B89\u88C5\u6216\u4FEE\u590D Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "command.checkRuntime": "\u68C0\u67E5 Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "preview.view.title": "\u5BFC\u51FA\u9884\u89C8",
@@ -4558,6 +4560,20 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     this.addSettingTab(this.settingTab);
     this.registerView(PREVIEW_VIEW_TYPE, (leaf) => new ExportPreviewView(leaf, this));
     this.registerLocalizedCommands();
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || file.extension?.toLowerCase() !== "md") return;
+        const t = this.t.bind(this);
+        menu.addItem(
+          (item) => item.setTitle(t("preview.editorMenu.name")).setIcon("eye").onClick(() => {
+            void runExportPreview(this, file, null).catch((error) => {
+              new import_obsidian3.Notice(error?.message || String(error));
+            });
+          })
+        );
+      })
+    );
   }
   onunload() {
     this.activeRuntimeDownloadController?.abort();

@@ -19,6 +19,7 @@ export const en: Record<TranslationKey, string> = {
   "command.reapplyBlueCitations":
     "Reapply blue Zotero citations to exported Word",
   "command.exportPreview": "Preview export result (no Word file)",
+  "preview.editorMenu.name": "Preview export result (no Word file)",
   "command.installRuntime": "Install or repair Word export runtime",
   "command.checkRuntime": "Check Word export runtime",
   "preview.view.title": "Export preview",

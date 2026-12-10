@@ -2125,6 +2125,24 @@ export default class MdExportWordPlugin extends Plugin {
     this.addSettingTab(this.settingTab);
     this.registerView(PREVIEW_VIEW_TYPE, (leaf) => new ExportPreviewView(leaf, this));
     this.registerLocalizedCommands();
+    // 编辑器右键菜单：预览导出效果（免去每次打开命令面板）
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || file.extension?.toLowerCase() !== "md") return;
+        const t = this.t.bind(this);
+        menu.addItem((item) =>
+          item
+            .setTitle(t("preview.editorMenu.name"))
+            .setIcon("eye")
+            .onClick(() => {
+              void runExportPreview(this, file, null).catch((error) => {
+                new Notice(error?.message || String(error));
+              });
+            })
+        );
+      })
+    );
   }
 
   onunload() {
