@@ -152,7 +152,7 @@ export class ExportPreviewView extends ItemView {
   // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
   // 按条目汉字占比（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.。
   fixCitationLanguage(doc) {
-    for (const span of Array.from(doc.querySelectorAll(".mew-page span.citation, body > span.citation"))) {
+    for (const span of Array.from(doc.querySelectorAll("span.citation"))) {
       const text = span.textContent || "";
       if (!text.includes("等")) continue;
       let out = "";
@@ -306,9 +306,11 @@ function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
 }
 
 // 图片读取本地文件、缩到预览宽度后内嵌 data URI（避开沙箱内的 app:// 资源限制）。
+// 注意 pandoc 的 html 输出会把 <img 与 src 之间的属性排版换行（<img\r\nsrc=），
+// 匹配必须允许标签内换行，否则一张图都匹配不到。
 async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
   const sourceDir = path.join(vaultRoot, path.dirname(sourcePath));
-  const pattern = /(<img [^>]*src=")([^"]+)(")/g;
+  const pattern = /(<img\b[^>]*?src=")([^"]+)(")/gi;
   const cache = new Map();
   let total = 0;
   const matches = [...html.matchAll(pattern)];
@@ -575,6 +577,18 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     const number = map ? map.get(target.id) : null;
     if (number == null) return "";
     return target.refOnly ? String(number) : label + " " + number;
+  });
+
+  // GB/T 中文样式把英文条目的 et al. 渲染成「等」；按条目语言改回
+  //（条目按分号切分，含汉字 ≥8% 视为中文条目），与正式导出口径一致。
+  bodyHtml = bodyHtml.replace(/(<span class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
+    if (!body.includes("等")) return match;
+    let out = "";
+    for (const segment of body.split(/(;(?:\s*)?)/)) {
+      if (!segment || /^;/.test(segment)) { out += segment; continue; }
+      out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
+    }
+    return head + out + tail;
   });
 
   // crossref 缺席时的题注编号注入（与占位符编号同一套 map、同一文档顺序）。

@@ -2273,7 +2273,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
   // 按条目汉字占比（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.。
   fixCitationLanguage(doc) {
-    for (const span of Array.from(doc.querySelectorAll(".mew-page span.citation, body > span.citation"))) {
+    for (const span of Array.from(doc.querySelectorAll("span.citation"))) {
       const text = span.textContent || "";
       if (!text.includes("\u7B49")) continue;
       let out = "";
@@ -2424,7 +2424,7 @@ function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
 }
 async function resolvePreviewImages(plugin, html, sourcePath, vaultRoot) {
   const sourceDir = path3.join(vaultRoot, path3.dirname(sourcePath));
-  const pattern = /(<img [^>]*src=")([^"]+)(")/g;
+  const pattern = /(<img\b[^>]*?src=")([^"]+)(")/gi;
   const cache = /* @__PURE__ */ new Map();
   let total = 0;
   const matches = [...html.matchAll(pattern)];
@@ -2690,6 +2690,18 @@ async function runExportPreview(plugin, file, config, silent = false) {
     const number = map ? map.get(target.id) : null;
     if (number == null) return "";
     return target.refOnly ? String(number) : label + " " + number;
+  });
+  bodyHtml = bodyHtml.replace(/(<span class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
+    if (!body.includes("\u7B49")) return match;
+    let out = "";
+    for (const segment of body.split(/(;(?:\s*)?)/)) {
+      if (!segment || /^;/.test(segment)) {
+        out += segment;
+        continue;
+      }
+      out += isChineseEntry(segment) ? segment : segment.replace(/等/g, "et al.");
+    }
+    return head + out + tail;
   });
   bodyHtml = bodyHtml.replace(
     /<figure id="fig:([A-Za-z0-9:_-]+)">([\s\S]*?)<figcaption([^>]*)>/g,
