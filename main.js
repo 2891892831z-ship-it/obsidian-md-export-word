@@ -2843,6 +2843,10 @@ async function runExportPreview(plugin, file, config, silent = false) {
     captionIndex++;
     return entry ? '<caption id="tbl:' + entry[0] + '">' + titles.tbl + entry[1] + "\u3000" : "<caption>";
   });
+  bodyHtml = bodyHtml.replace(
+    /<div data-custom-style="Table Caption EN"[^>]*>([\s\S]*?)<\/div>((?:(?!<table)[\s\S])*?)<table/gi,
+    (match, inner, between) => '<div data-custom-style="Table Caption EN">' + inner + "</div>" + between + "<table"
+  );
   bodyHtml = bodyHtml.replace(/<p>MEXWRREF(\d+)END<\/p>/g, (m, index) => {
     const t2 = targets[Number(index)];
     if (!t2 || t2.kind !== "eq") return m;

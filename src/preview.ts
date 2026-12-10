@@ -740,6 +740,14 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     return entry ? "<caption id=\"tbl:" + entry[0] + "\">" + titles.tbl + entry[1] + "　" : "<caption>";
   });
 
+  // 英文表题块（Table Caption EN）移到其对应表格的上方（中文表题之下），
+  // 与正式导出的表题排版一致；英文图题保持图下位置不动。
+  bodyHtml = bodyHtml.replace(
+    /<div data-custom-style="Table Caption EN"[^>]*>([\s\S]*?)<\/div>((?:(?!<table)[\s\S])*?)<table/gi,
+    (match, inner, between) =>
+      "<div data-custom-style=\"Table Caption EN\">" + inner + "</div>" + between + "<table"
+  );
+
   // 公式行布局：display 公式居中、编号靠右（Word 论文标准格式）。
   // pandoc 会把 $$ 块后的 {#eq:id} 占位符解析进公式所在段落，这里把它
   // 重排为 flex 行；行上保留 id 供点击跳转定位。
