@@ -2337,13 +2337,17 @@ function collectEnTableCaptions(html) {
 function applyTableCaptions(html, numbers, titles, enTableCaptions) {
   const tblEntries = [...numbers.tbl.entries()];
   let captionIndex = 0;
-  return html.replace(/<caption>[\s\S]*?<\/caption>/g, () => {
+  return html.replace(/<caption>([\s\S]*?)<\/caption>/g, (_m, originalCaption) => {
     const entry = tblEntries[captionIndex];
     captionIndex++;
-    if (!entry) return "<caption></caption>";
+    if (!entry) return _m;
+    const orderNo = entry[1];
+    const original = String(originalCaption).trim();
+    const prefix = /表\s*\d+/.test(original) ? "" : titles.tbl + " " + orderNo + "\u3000";
     const en2 = enTableCaptions[captionIndex - 1];
-    const enHtml = en2 ? "<br>" + en2 : "";
-    return '<caption id="tbl:' + entry[0] + '">' + titles.tbl + entry[1] + "\u3000" + enHtml + "</caption>";
+    const enFixed = en2 ? en2.replace(/Table \d+/g, "Table " + orderNo) : "";
+    const enHtml = enFixed ? "\u3000<br>" + enFixed : "";
+    return '<caption id="tbl:' + entry[0] + '">' + prefix + original + enHtml + "</caption>";
   });
 }
 function stripCellAlignment(html) {

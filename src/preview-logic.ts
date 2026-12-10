@@ -195,13 +195,20 @@ export function collectEnTableCaptions(html) {
 export function applyTableCaptions(html, numbers, titles, enTableCaptions) {
   const tblEntries = [...numbers.tbl.entries()];
   let captionIndex = 0;
-  return html.replace(/<caption>[\s\S]*?<\/caption>/g, () => {
+  return html.replace(/<caption>([\s\S]*?)<\/caption>/g, (_m, originalCaption) => {
     const entry = tblEntries[captionIndex];
     captionIndex++;
-    if (!entry) return "<caption></caption>";
+    if (!entry) return _m;
+    const orderNo = entry[1];
+    const original = String(originalCaption).trim();
+    // 原题名已含表号（如「表14 xxx」）则不再重复添加前缀。
+    const prefix = /表\s*\d+/.test(original) ? "" : titles.tbl + " " + orderNo + "　";
+    // EN 块的手写编号（如 Table 15）可能因文档历史编辑与本地顺序号错位，
+    // 统一改写为本地顺序编号，保证中英文编号一致。
     const en = enTableCaptions[captionIndex - 1];
-    const enHtml = en ? "<br>" + en : "";
-    return "<caption id=\"tbl:" + entry[0] + "\">" + titles.tbl + entry[1] + "　" + enHtml + "</caption>";
+    const enFixed = en ? en.replace(/Table \d+/g, "Table " + orderNo) : "";
+    const enHtml = enFixed ? "　<br>" + enFixed : "";
+    return "<caption id=\"tbl:" + entry[0] + "\">" + prefix + original + enHtml + "</caption>";
   });
 }
 
