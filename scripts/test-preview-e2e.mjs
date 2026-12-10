@@ -44,13 +44,19 @@ const KEYS = {
   zhong: "ZhongKai2018DongHaiLuJiaPenDiXingChengYanHuaJiYouQiChengCangGuanJianDiZhiWenTi",
   guo: "GuoGangDongHaiLuJiaPenDiLiShuiJiaoJiangAoXianGouZaoYanHuaTeZhengJiQiYuYouQiChengCangDeGuanXi2024",
   zhao: "ZhaoZhiGang2016DongHaiPenDiXingChengDeQuYuDiZhiBeiJingYuGouZaoYanHuaTeZheng",
-  ballentine: "Ballentine2002ProductionReleaseTransport"
+  ballentine: "Ballentine2002ProductionReleaseTransport",
+  ballentine2001: "ballentineRareGasConstraints2001",
+  cheng2021: "Cheng2021Determiningrolediffusion",
+  liPengPeng: "LiPengPengHanYouQiPenDiHaiQiFenBuTeZhengYuChengCangJiZhi2024"
 };
 const slice = [
   "---", "title: 引用链路端到端", "lang: zh-CN", "---", "",
   `反序簇[@${KEYS.zhong}; @${KEYS.guo}]。`, "",
   `三条簇[@${KEYS.zhong}; @${KEYS.zhao}; @${KEYS.ballentine}]。`, "",
   `英文单引[@${KEYS.ballentine}]。`, "",
+  `英文三条[@${KEYS.ballentine2001}]。`, "",
+  `英文三条B[@${KEYS.cheng2021}]。`, "",
+  `中文拼音[@${KEYS.liPengPeng}]。`, "",
   "# References", ""
 ].join("\n");
 
@@ -87,7 +93,7 @@ function check(name, fn) {
 const anchors = [...document.querySelectorAll("a.mew-cite-item")];
 
 check("E1 每条引用都有独立锚点与 data-key（簇不塌缩）", () => {
-  assert.equal(anchors.length, 6, "簇 2+3+1 共 6 条引用，实际 " + anchors.length);
+  assert.equal(anchors.length, 9, "簇 2+3+1+1+1+1 共 9 条引用，实际 " + anchors.length);
   for (const a of anchors) assert.ok(a.dataset.key, "锚点必须带 data-key");
 });
 
