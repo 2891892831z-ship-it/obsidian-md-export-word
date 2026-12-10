@@ -2681,6 +2681,8 @@ function buildPreviewCss(config = {}) {
     "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
     // Word 正文段落段前/段后均为 0（styles 实测 line=360 before=0 after=0），段间距保持一致
     ".mew-page p{margin:0;text-align:justify;text-indent:" + textIndent + ";}",
+    // 跨页段落的续段（下一页开头那半段）不带首行缩进，与 Word 一致
+    ".mew-page p.mew-p-cont{text-indent:0;}",
     ".mew-page h1.title{font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
     "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:0;}",
     ".mew-page figure{margin:0;text-align:center;}.mew-page figure img{max-width:100%;}",
@@ -2843,6 +2845,62 @@ function backfillFigureGaps(pages, heights, avail, info) {
     nxt.splice(1, pulled.length);
   }
   return pages;
+}
+function planParagraphSplit(textLen, blockHeight, lineHeight, remaining, minLines) {
+  const min = Number(minLines) >= 1 ? Number(minLines) : 2;
+  const h = Number(blockHeight) || 0;
+  const lh = Number(lineHeight) || 0;
+  const rem = Number(remaining) || 0;
+  if (!(h > 0) || !(lh > 0)) return { splittable: false, cutChars: 0 };
+  const totalLines = Math.max(1, Math.round(h / lh));
+  const fitLines = Math.floor(rem / lh);
+  if (totalLines <= min || fitLines < min || totalLines - fitLines < min) {
+    return { splittable: false, cutChars: 0 };
+  }
+  const charsPerLine = textLen / totalLines;
+  const cutChars = Math.max(1, Math.min(Math.round(fitLines * charsPerLine), textLen - 1));
+  return { splittable: true, cutChars };
+}
+function splitParagraphAt(doc, el, cutChars) {
+  const full = el.textContent || "";
+  let cut = Math.max(1, Math.min(Number(cutChars) || 0, full.length - 1));
+  if (cut < full.length && /[\w]/.test(full.charAt(cut)) && /[\w]/.test(full.charAt(cut - 1))) {
+    let j = cut;
+    while (j > 1 && j > cut - 20 && /[\w]/.test(full.charAt(j - 1))) j--;
+    cut = j;
+  }
+  const clone = el.cloneNode(true);
+  pruneParagraphSide(doc, el, cut, true);
+  pruneParagraphSide(doc, clone, cut, false);
+  return clone;
+}
+function pruneParagraphSide(doc, root, cut, keepHead) {
+  const walker = doc.createTreeWalker(root, 4);
+  const texts = [];
+  let acc = 0;
+  let n;
+  while (n = walker.nextNode()) {
+    const len = (n.textContent || "").length;
+    texts.push({ node: n, start: acc, end: acc + len });
+    acc += len;
+  }
+  for (const { node, start, end } of texts) {
+    const parent = node.parentNode;
+    if (!parent) continue;
+    if (keepHead) {
+      if (start >= cut) {
+        parent.removeChild(node);
+        continue;
+      }
+      if (end > cut) node.textContent = (node.textContent || "").slice(0, cut - start);
+    } else {
+      if (end <= cut) {
+        parent.removeChild(node);
+        continue;
+      }
+      if (start < cut) node.textContent = (node.textContent || "").slice(cut - start);
+    }
+  }
 }
 function extractCitedKeys(source) {
   const keys = /* @__PURE__ */ new Set();
@@ -3239,9 +3297,36 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     for (let p = 0; p < pageGroups.length; p++) {
       containers.push(p === 0 ? content : newPage());
     }
-    pageGroups.forEach((group, p) => {
-      for (const index of group) containers[p].appendChild(nodes[index]);
-    });
+    const pageUsed = pageGroups.map(
+      (group) => group.reduce((sum, index) => sum + (Number(heights[index]) || 0), 0)
+    );
+    const lineHeightOf = (el) => {
+      try {
+        const lh = parseFloat(win.getComputedStyle(el).lineHeight);
+        return lh > 0 ? lh : 0;
+      } catch {
+        return 0;
+      }
+    };
+    for (let p = 0; p < pageGroups.length; p++) {
+      const group = pageGroups[p];
+      for (let gi = 0; gi < group.length; gi++) {
+        const index = group[gi];
+        const el = nodes[index];
+        if (p > 0 && gi === 0) {
+          const remaining = avail - (pageUsed[p - 1] || 0);
+          const lh = lineHeightOf(el);
+          const plan = planParagraphSplit((el.textContent || "").length, heights[index], lh, remaining);
+          if (plan.splittable) {
+            const restEl = splitParagraphAt(doc, el, plan.cutChars);
+            restEl.classList.add("mew-p-cont");
+            containers[p].appendChild(restEl);
+            continue;
+          }
+        }
+        containers[p].appendChild(el);
+      }
+    }
     for (let p = 0; p < containers.length; p++) {
       const pageEl = containers[p].parentNode;
       const pageNo = doc.createElement("div");

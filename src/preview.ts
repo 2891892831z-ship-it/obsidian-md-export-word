@@ -29,10 +29,12 @@ import {
   mapScrollRatio,
   pandocStyleFallback,
   parseBibLanguages,
+  planParagraphSplit,
   replaceCrossReferences,
   resolveBibliographyConfig,
   resolvePreviewImages,
   resolveStylePath,
+  splitParagraphAt,
   extractCitedKeys,
   extractBibEntries,
   smartTableColumnsDoc,
@@ -456,9 +458,40 @@ export class ExportPreviewView extends ItemView {
     for (let p = 0; p < pageGroups.length; p++) {
       containers.push(p === 0 ? content : newPage());
     }
-    pageGroups.forEach((group, p) => {
-      for (const index of group) containers[p].appendChild(nodes[index]);
-    });
+    // 各页已用高度（按测量值），供跨页切分计算剩余空间
+    const pageUsed = pageGroups.map((group) =>
+      group.reduce((sum, index) => sum + (Number(heights[index]) || 0), 0)
+    );
+    const lineHeightOf = (el) => {
+      try {
+        const lh = parseFloat(win.getComputedStyle(el).lineHeight);
+        return lh > 0 ? lh : 0;
+      } catch {
+        return 0;
+      }
+    };
+    for (let p = 0; p < pageGroups.length; p++) {
+      const group = pageGroups[p];
+      for (let gi = 0; gi < group.length; gi++) {
+        const index = group[gi];
+        const el = nodes[index];
+        // 页首节点 + 上一页还有 ≥2 行空间 + 本身是可切文本段落：
+        // 切成两段——前半留在上一页填满，后半从本页继续（与 Word 逐行
+        // 分页一致，消除"整段挪页"留下的大片空白）。
+        if (p > 0 && gi === 0) {
+          const remaining = avail - (pageUsed[p - 1] || 0);
+          const lh = lineHeightOf(el);
+          const plan = planParagraphSplit((el.textContent || "").length, heights[index], lh, remaining);
+          if (plan.splittable) {
+            const restEl = splitParagraphAt(doc, el, plan.cutChars);
+            restEl.classList.add("mew-p-cont");
+            containers[p].appendChild(restEl);
+            continue; // 原块前半已留在上一页，无需移动
+          }
+        }
+        containers[p].appendChild(el);
+      }
+    }
     // 页码（近似页序，与 Word 实际分页可能有差异）
     for (let p = 0; p < containers.length; p++) {
       const pageEl = containers[p].parentNode;

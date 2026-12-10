@@ -447,6 +447,35 @@ check("㉟ 标题链清空页面时丢弃空页（首页纯空白回归）", () 
   assert.deepEqual(pages[0], [0, 1, 2]);
 });
 
+check("㊱ 段落跨页切分规划与 DOM 切分（整段挪页空白回归）", () => {
+  const { document } = parseHTML(
+    "<!DOCTYPE html><html><head></head><body><p id=\"pp\">断裂控制氦气成藏的机理研究涉及多个方面，包括断裂输导、盖层保存与岩浆热作用等关键要素的综合分析。</p></body></html>"
+  );
+  const el = document.getElementById("pp");
+  const fullText = el.textContent;
+  const lineH = 31.2;
+  // 剩余空间放 8 行、段落共 10 行、文本 62 字 → 切在 ~8×6.2=50 字符附近
+  const plan = lib.planParagraphSplit(fullText.length, 10 * lineH, lineH, 8 * lineH);
+  assert.ok(plan.splittable, "应有切分方案");
+  const rest = lib.splitParagraphAt(document, el, plan.cutChars);
+  rest.classList.add("mew-p-cont");
+  assert.equal(el.textContent + rest.textContent, fullText, "切分前后文本拼接必须完整无损");
+  assert.ok(el.textContent.length > 0 && rest.textContent.length > 0, "两侧都非空");
+  assert.ok(rest.classList.contains("mew-p-cont"), "续段应带 mew-p-cont（无首行缩进）");
+  // 孤行控制：剩余 <2 行或尾部 <2 行时不切
+  assert.equal(lib.planParagraphSplit(60, 10 * lineH, lineH, 1 * lineH).splittable, false, "剩余不足 2 行不切");
+  assert.equal(lib.planParagraphSplit(60, 3 * lineH, lineH, 8 * lineH).splittable, false, "段落只有 3 行不切（尾侧不足 2 行）");
+  // 行内标记跨切点：加粗/引用锚点被正确拆到两侧
+  const { document: d2 } = parseHTML(
+    "<!DOCTYPE html><html><head></head><body><p id=\"p2\">前半段普通文字<strong>加粗强调内容跨越切点位置附近</strong>后半段普通文字。</p></body></html>"
+  );
+  const el2 = d2.getElementById("p2");
+  const full2 = el2.textContent;
+  const rest2 = lib.splitParagraphAt(d2, el2, 10);
+  assert.equal(el2.textContent + rest2.textContent, full2, "含行内标记时文本仍完整");
+  assert.ok(el2.querySelector("strong") || el2.textContent.length > 0, "原块保留前半");
+});
+
 check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
   const source = [
     "前人研究[@GuoGang2024; @ZhongKai2018]指出。",

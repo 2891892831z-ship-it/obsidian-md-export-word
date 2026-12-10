@@ -587,6 +587,8 @@ export function buildPreviewCss(config = {}) {
     "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
     // Word 正文段落段前/段后均为 0（styles 实测 line=360 before=0 after=0），段间距保持一致
     ".mew-page p{margin:0;text-align:justify;text-indent:" + textIndent + ";}",
+    // 跨页段落的续段（下一页开头那半段）不带首行缩进，与 Word 一致
+    ".mew-page p.mew-p-cont{text-indent:0;}",
     ".mew-page h1.title{font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
     "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:0;}",
     ".mew-page figure{margin:0;text-align:center;}.mew-page figure img{max-width:100%;}",
@@ -786,6 +788,66 @@ export function backfillFigureGaps(pages, heights, avail, info) {
     nxt.splice(1, pulled.length);
   }
   return pages;
+}
+
+// 段落跨页切分规划：剩余空间能放下几行、切在哪一个字符附近。
+// 与 Word 的孤行控制一致：切分后两侧各至少保留 minLines 行，否则不切。
+export function planParagraphSplit(textLen, blockHeight, lineHeight, remaining, minLines) {
+  const min = Number(minLines) >= 1 ? Number(minLines) : 2;
+  const h = Number(blockHeight) || 0;
+  const lh = Number(lineHeight) || 0;
+  const rem = Number(remaining) || 0;
+  if (!(h > 0) || !(lh > 0)) return { splittable: false, cutChars: 0 };
+  const totalLines = Math.max(1, Math.round(h / lh));
+  const fitLines = Math.floor(rem / lh);
+  if (totalLines <= min || fitLines < min || totalLines - fitLines < min) {
+    return { splittable: false, cutChars: 0 };
+  }
+  const charsPerLine = textLen / totalLines;
+  const cutChars = Math.max(1, Math.min(Math.round(fitLines * charsPerLine), textLen - 1));
+  return { splittable: true, cutChars };
+}
+
+// 把段落元素在全局第 cutChars 个字符处切成两半：原元素保留前半，
+// 返回的后半元素（同标签同 class）交给调用方放到下一页。
+// 通过修剪两棵树的文本节点实现，行内标记（加粗/高亮/引用锚点等）
+// 会被一并正确拆分；拉丁单词向前回退避免词中断开。
+export function splitParagraphAt(doc, el, cutChars) {
+  const full = el.textContent || "";
+  let cut = Math.max(1, Math.min(Number(cutChars) || 0, full.length - 1));
+  // 拉丁词回退：切点落在英文单词中间时向前找空格/标点
+  if (cut < full.length && /[\w]/.test(full.charAt(cut)) && /[\w]/.test(full.charAt(cut - 1))) {
+    let j = cut;
+    while (j > 1 && j > cut - 20 && /[\w]/.test(full.charAt(j - 1))) j--;
+    cut = j;
+  }
+  const clone = el.cloneNode(true);
+  pruneParagraphSide(doc, el, cut, true);
+  pruneParagraphSide(doc, clone, cut, false);
+  return clone;
+}
+
+function pruneParagraphSide(doc, root, cut, keepHead) {
+  const walker = doc.createTreeWalker(root, 4); // SHOW_TEXT
+  const texts = [];
+  let acc = 0;
+  let n;
+  while ((n = walker.nextNode())) {
+    const len = (n.textContent || "").length;
+    texts.push({ node: n, start: acc, end: acc + len });
+    acc += len;
+  }
+  for (const { node, start, end } of texts) {
+    const parent = node.parentNode;
+    if (!parent) continue;
+    if (keepHead) {
+      if (start >= cut) { parent.removeChild(node); continue; }
+      if (end > cut) node.textContent = (node.textContent || "").slice(0, cut - start);
+    } else {
+      if (end <= cut) { parent.removeChild(node); continue; }
+      if (start < cut) node.textContent = (node.textContent || "").slice(cut - start);
+    }
+  }
 }
 
 // 从 Markdown 源提取被引用的 citekey（[@a; @b] 与行内 @a 两种形态）。
