@@ -119,3 +119,18 @@
   margin-left: 1em;
   text-indent: 0;
 }
+.mew-xref {
+  cursor: pointer;
+}
+.mew-xref:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--text-faint);
+}
+span.citation {
+  cursor: pointer;
+}
+.mew-flash {
+  background: #fff3a3;
+  outline: 2px solid #f59e0b;
+  transition: background 0.8s ease, outline-color 0.8s ease;
+}

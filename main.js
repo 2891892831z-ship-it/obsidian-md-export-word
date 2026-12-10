@@ -2169,7 +2169,7 @@ var IMAGE_MIME = {
   ".avif": "image/avif"
 };
 var IMAGE_INLINE_LIMIT = 40 * 1024 * 1024;
-var IMAGE_PREVIEW_WIDTH = 1200;
+var IMAGE_PREVIEW_WIDTH = 1400;
 var IMAGE_DECODE_LIMIT = 25 * 1024 * 1024;
 var REFRESH_DEBOUNCE_MS = 1500;
 function ptToPx(value) {
@@ -2211,6 +2211,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       const doc = this.frame && this.frame.contentDocument;
       if (!doc || !doc.body) return;
       doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
+      doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
       const images = Array.from(doc.images);
       void Promise.all(
         images.map(
@@ -2330,6 +2331,72 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       }
       for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
     }
+  }
+  // 预览内点击跳转：图表/公式引用 span → 图表位置；文献引用 → 文献表条目。
+  handlePreviewClick(event, doc) {
+    const targetEl = event.target;
+    if (!targetEl || typeof targetEl.closest !== "function") return;
+    const xref = targetEl.closest(".mew-xref");
+    if (xref && xref.dataset) {
+      const anchorId = xref.dataset.kind + ":" + xref.dataset.id;
+      const el = doc.getElementById(anchorId);
+      if (el) {
+        event.preventDefault();
+        this.scrollToElement(el);
+      }
+      return;
+    }
+    const cite = targetEl.closest("span.citation");
+    if (cite && cite.dataset && cite.dataset.cites) {
+      const keys = String(cite.dataset.cites).split(/\s+/).filter(Boolean);
+      if (!keys.length) return;
+      const key = this.keyAtClick(cite, event, doc, keys);
+      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
+      if (el) {
+        event.preventDefault();
+        this.scrollToElement(el);
+      }
+    }
+  }
+  // 定位点击落在引用簇内的第几条（按点击处字符偏移与分号分段）。
+  keyAtClick(cite, event, doc, keys) {
+    try {
+      if (!doc.caretRangeFromPoint) return keys[0];
+      const range = doc.caretRangeFromPoint(event.clientX, event.clientY);
+      if (!range) return keys[0];
+      const text = cite.textContent || "";
+      let offset = -1;
+      if (range.startContainer.nodeType === 3) {
+        let base = 0;
+        const walker = doc.createTreeWalker(cite, 4);
+        let n;
+        while (n = walker.nextNode()) {
+          if (n === range.startContainer) {
+            base += range.startOffset;
+            offset = base;
+            break;
+          }
+          base += (n.textContent || "").length;
+        }
+      }
+      if (offset < 0) return keys[0];
+      let pos = 0;
+      const parts = text.split(/;\s*/);
+      for (let i = 0; i < parts.length; i++) {
+        if (offset >= pos && offset <= pos + parts[i].length) {
+          return keys[Math.min(i, keys.length - 1)] || keys[0];
+        }
+        pos += parts[i].length + 1;
+      }
+      return keys[0];
+    } catch {
+      return keys[0];
+    }
+  }
+  scrollToElement(el) {
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("mew-flash");
+    setTimeout(() => el.classList.remove("mew-flash"), 1400);
   }
   // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
   // 断页位置按块估算（不跨块拆分），与 Word 排版引擎存在一两段的差异。
@@ -2520,7 +2587,9 @@ function downscaleImage(buffer, mime, maxWidth) {
           const context = canvas.getContext("2d");
           context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
           if (bitmap.close) bitmap.close();
-          resolve2(canvas.toDataURL("image/jpeg", 0.88));
+          resolve2(
+            mime === "image/png" ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.92)
+          );
         } catch (error) {
           if (bitmap.close) bitmap.close();
           resolve2("");
@@ -2733,7 +2802,8 @@ async function runExportPreview(plugin, file, config, silent = false) {
     const map = numbers[kind];
     const number = map ? map.get(target.id) : null;
     if (number == null) return "";
-    return target.refOnly ? String(number) : label + " " + number;
+    const text2 = target.refOnly ? String(number) : label + " " + number;
+    return '<span class="mew-xref" data-kind="' + kind + '" data-id="' + target.id + '">' + text2 + "</span>";
   });
   bodyHtml = bodyHtml.replace(/(<span class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
     if (!body.includes("\u7B49")) return match;
@@ -2760,8 +2830,17 @@ async function runExportPreview(plugin, file, config, silent = false) {
   bodyHtml = bodyHtml.replace(/<caption>/g, () => {
     const entry = tblEntries[captionIndex];
     captionIndex++;
-    return entry ? "<caption>" + titles.tbl + entry[1] + "\u3000" : "<caption>";
+    return entry ? '<caption id="tbl:' + entry[0] + '">' + titles.tbl + entry[1] + "\u3000" : "<caption>";
   });
+  bodyHtml = bodyHtml.replace(/<p>MEXWRREF(\d+)END<\/p>/g, (m, index) => {
+    const t2 = targets[Number(index)];
+    if (!t2 || t2.kind !== "eq") return m;
+    return '<p data-eqid="eq:' + t2.id + '">MEXWRREF' + index + "END</p>";
+  });
+  bodyHtml = bodyHtml.replace(
+    /(<p[^>]*data-eqid="([^"]+)"[^>]*>)\s*(<math[\s\S]*?<\/math>)\s*((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)\s*<\/p>/g,
+    (_m, pHead, eqId, mathPart, no) => '<div class="mew-eq-row" id="' + eqId + '"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"
+  );
   bodyHtml = bodyHtml.replace(
     /<p>\s*(<math[\s\S]*?<\/math>)\s*((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)\s*<\/p>/g,
     (_m, mathPart, no) => '<div class="mew-eq-row"><span class="mew-eq-body">' + mathPart + '</span><span class="mew-eq-no">' + no + "</span></div>"

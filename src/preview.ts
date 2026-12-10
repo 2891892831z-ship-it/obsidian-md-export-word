@@ -26,7 +26,7 @@ const IMAGE_MIME = {
   ".avif": "image/avif"
 };
 const IMAGE_INLINE_LIMIT = 40 * 1024 * 1024;
-const IMAGE_PREVIEW_WIDTH = 1200;
+const IMAGE_PREVIEW_WIDTH = 1400;
 const IMAGE_DECODE_LIMIT = 25 * 1024 * 1024;
 const REFRESH_DEBOUNCE_MS = 1500;
 
@@ -77,6 +77,8 @@ export class ExportPreviewView extends ItemView {
       if (!doc || !doc.body) return;
       // 预览文档内右键同样弹出刷新菜单
       doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
+      // 点击跳转：图表/公式引用 → 对应位置；文献引用 → 文献表条目
+      doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
       const images = Array.from(doc.images);
       void Promise.all(
         images.map((image) =>
@@ -209,6 +211,72 @@ export class ExportPreviewView extends ItemView {
       }
       for (node of nodes) node.textContent = node.textContent.replace(/等/g, "et al.");
     }
+  }
+
+  // 预览内点击跳转：图表/公式引用 span → 图表位置；文献引用 → 文献表条目。
+  handlePreviewClick(event, doc) {
+    const targetEl = event.target;
+    if (!targetEl || typeof targetEl.closest !== "function") return;
+    const xref = targetEl.closest(".mew-xref");
+    if (xref && xref.dataset) {
+      const anchorId = xref.dataset.kind + ":" + xref.dataset.id;
+      const el = doc.getElementById(anchorId);
+      if (el) {
+        event.preventDefault();
+        this.scrollToElement(el);
+      }
+      return;
+    }
+    const cite = targetEl.closest("span.citation");
+    if (cite && cite.dataset && cite.dataset.cites) {
+      const keys = String(cite.dataset.cites).split(/\s+/).filter(Boolean);
+      if (!keys.length) return;
+      const key = this.keyAtClick(cite, event, doc, keys);
+      const el = doc.getElementById("ref-" + key) || doc.getElementById("ref-" + key.toLowerCase());
+      if (el) {
+        event.preventDefault();
+        this.scrollToElement(el);
+      }
+    }
+  }
+
+  // 定位点击落在引用簇内的第几条（按点击处字符偏移与分号分段）。
+  keyAtClick(cite, event, doc, keys) {
+    try {
+      if (!doc.caretRangeFromPoint) return keys[0];
+      const range = doc.caretRangeFromPoint(event.clientX, event.clientY);
+      if (!range) return keys[0];
+      const text = cite.textContent || "";
+      let offset = -1;
+      if (range.startContainer.nodeType === 3) {
+        let base = 0;
+        const walker = doc.createTreeWalker(cite, 4); // SHOW_TEXT
+        let n;
+        while ((n = walker.nextNode())) {
+          if (n === range.startContainer) { base += range.startOffset; offset = base; break; }
+          base += (n.textContent || "").length;
+        }
+      }
+      if (offset < 0) return keys[0];
+      // 按分号切段，找到点击偏移所在的条目序号
+      let pos = 0;
+      const parts = text.split(/;\s*/);
+      for (let i = 0; i < parts.length; i++) {
+        if (offset >= pos && offset <= pos + parts[i].length) {
+          return keys[Math.min(i, keys.length - 1)] || keys[0];
+        }
+        pos += parts[i].length + 1; // 分号 + 空格
+      }
+      return keys[0];
+    } catch {
+      return keys[0];
+    }
+  }
+
+  scrollToElement(el) {
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("mew-flash");
+    setTimeout(() => el.classList.remove("mew-flash"), 1400);
   }
 
   // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
@@ -410,7 +478,11 @@ function downscaleImage(buffer, mime, maxWidth) {
             const context = canvas.getContext("2d");
             context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
             if (bitmap.close) bitmap.close();
-            resolve(canvas.toDataURL("image/jpeg", 0.88));
+            resolve(
+              mime === "image/png"
+                ? canvas.toDataURL("image/png")
+                : canvas.toDataURL("image/jpeg", 0.92)
+            );
           } catch (error) {
             if (bitmap.close) bitmap.close();
             resolve("");
@@ -624,7 +696,9 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     const map = numbers[kind];
     const number = map ? map.get(target.id) : null;
     if (number == null) return "";
-    return target.refOnly ? String(number) : label + " " + number;
+    const text = target.refOnly ? String(number) : label + " " + number;
+    // 包为可点击的引用 span：预览面板点击后跳转到对应图表/公式。
+    return "<span class=\"mew-xref\" data-kind=\"" + kind + "\" data-id=\"" + target.id + "\">" + text + "</span>";
   });
 
   // GB/T 中文样式把英文条目的 et al. 渲染成「等」；按条目语言改回
@@ -653,8 +727,23 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   bodyHtml = bodyHtml.replace(/<caption>/g, () => {
     const entry = tblEntries[captionIndex];
     captionIndex++;
-    return entry ? "<caption>" + titles.tbl + entry[1] + "　" : "<caption>";
+    return entry ? "<caption id=\"tbl:" + entry[0] + "\">" + titles.tbl + entry[1] + "　" : "<caption>";
   });
+
+  // 公式行布局：display 公式居中、编号靠右（Word 论文标准格式）。
+  // pandoc 会把 $$ 块后的 {#eq:id} 占位符解析进公式所在段落，这里把它
+  // 重排为 flex 行；行上保留 id 供点击跳转定位。
+  bodyHtml = bodyHtml.replace(/<p>MEXWRREF(\d+)END<\/p>/g, (m, index) => {
+    const t = targets[Number(index)];
+    if (!t || t.kind !== "eq") return m;
+    return "<p data-eqid=\"eq:" + t.id + "\">MEXWRREF" + index + "END</p>";
+  });
+  bodyHtml = bodyHtml.replace(
+    /(<p[^>]*data-eqid="([^"]+)"[^>]*>)\s*(<math[\s\S]*?<\/math>)\s*((?:式|图|表)?\s?\d+(?:[.\-—][0-9]+)*)\s*<\/p>/g,
+    (_m, pHead, eqId, mathPart, no) =>
+      "<div class=\"mew-eq-row\" id=\"" + eqId + "\"><span class=\"mew-eq-body\">" + mathPart +
+      "</span><span class=\"mew-eq-no\">" + no + "</span></div>"
+  );
 
   // 公式行布局：display 公式居中、编号靠右（Word 论文标准格式）。
   // pandoc 会把 $$ 块后的 {#eq:id} 占位符解析进公式所在段落，这里把它
