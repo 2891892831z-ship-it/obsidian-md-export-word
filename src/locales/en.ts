@@ -28,6 +28,7 @@ export const en: Record<TranslationKey, string> = {
   "preview.working": "Building the dry-run preview…",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
   "preview.bibMissing": "No bibliography in this note's frontmatter; citations stay as written. Add the library path to render them.",
+  "preview.cslMissing": "The citation style file is missing on this machine ({path}); rendering with the default style. Put the style in the vault with a relative frontmatter path, or install a style with the same name in local Zotero.",
   "preview.pandocMissing": "Pandoc not found: install or repair the Word export runtime first.",
   "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
   "preview.pandocFailed": "Preview failed: {message}",

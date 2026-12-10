@@ -1318,6 +1318,7 @@ var en = {
   "preview.working": "Building the dry-run preview\u2026",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
   "preview.bibMissing": "No bibliography in this note's frontmatter; citations stay as written. Add the library path to render them.",
+  "preview.cslMissing": "The citation style file is missing on this machine ({path}); rendering with the default style. Put the style in the vault with a relative frontmatter path, or install a style with the same name in local Zotero.",
   "preview.pandocMissing": "Pandoc not found: install or repair the Word export runtime first.",
   "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
   "preview.pandocFailed": "Preview failed: {message}",
@@ -1666,6 +1667,7 @@ var zhCN = {
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
   "preview.needMarkdown": "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A Markdown \u7B14\u8BB0\u518D\u9884\u89C8\u3002",
   "preview.bibMissing": "\u5F53\u524D\u7B14\u8BB0\u672A\u914D\u7F6E bibliography\uFF0C\u5F15\u7528\u6309\u539F\u6837\u663E\u793A\uFF1B\u8BF7\u5728 frontmatter \u8865\u5145\u6587\u732E\u5E93\u8DEF\u5F84\u3002",
+  "preview.cslMissing": "\u5F15\u7528\u6837\u5F0F\u6587\u4EF6\u5728\u672C\u673A\u4E0D\u5B58\u5728\uFF08{path}\uFF09\uFF0C\u9884\u89C8\u6539\u7528\u9ED8\u8BA4\u6837\u5F0F\u6E32\u67D3\uFF1B\u53EF\u628A\u6837\u5F0F\u6587\u4EF6\u653E\u8FDB\u5E93\u5185\u5E76\u5728 frontmatter \u7528\u76F8\u5BF9\u8DEF\u5F84\u5F15\u7528\uFF0C\u6216\u5728\u672C\u673A Zotero \u5B89\u88C5\u540C\u540D\u6837\u5F0F\u3002",
   "preview.pandocMissing": "\u672A\u627E\u5230 Pandoc\uFF1A\u8BF7\u5148\u5B89\u88C5\u6216\u4FEE\u590D Word \u5BFC\u51FA\u8FD0\u884C\u65F6\u3002",
   "preview.vaultPathMissing": "\u65E0\u6CD5\u786E\u5B9A\u5E93\u8DEF\u5F84\uFF0C\u9884\u89C8\u4E2D\u6B62\u3002",
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
@@ -2166,11 +2168,12 @@ async function discoverZoteroStyles(home = os.homedir(), environment = process.e
 var import_obsidian2 = require("obsidian");
 var import_node_child_process = require("node:child_process");
 var fs4 = __toESM(require("node:fs"), 1);
-var os2 = __toESM(require("node:os"), 1);
+var os3 = __toESM(require("node:os"), 1);
 var path4 = __toESM(require("node:path"), 1);
 
 // src/preview-logic.ts
 var fs3 = __toESM(require("node:fs"), 1);
+var os2 = __toESM(require("node:os"), 1);
 var path3 = __toESM(require("node:path"), 1);
 var PLACEHOLDER_PATTERN = /MEXWRREF(\d+)END/g;
 var IMAGE_MIME = {
@@ -2638,6 +2641,35 @@ function resolveBibliographyConfig(frontmatter, vaultRoot) {
     return fs3.existsSync(abs) ? abs : "";
   };
   return { bibliography: absolute(bibliography), csl: absolute(csl) };
+}
+function resolveStylePath(rawPath, vaultRoot, homedir3) {
+  const value = String(rawPath || "").trim();
+  if (!value) return "";
+  const base = value.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  const home = homedir3 || (typeof os2.homedir === "function" ? os2.homedir() : "");
+  const candidates = [];
+  if (path3.isAbsolute(value)) candidates.push(value);
+  else candidates.push(path3.join(String(vaultRoot || ""), value));
+  if (home) candidates.push(path3.join(home, "Zotero", "styles", base));
+  for (const candidate of candidates) {
+    try {
+      if (candidate && fs3.existsSync(candidate)) return candidate;
+    } catch {
+    }
+  }
+  return "";
+}
+function pandocStyleFallback(stylePath) {
+  const value = String(stylePath || "").trim();
+  if (!value || /-pandoc\.csl$/i.test(value)) return "";
+  const dir = path3.dirname(value);
+  const base = path3.basename(value, path3.extname(value));
+  const candidate = path3.join(dir, base + "-pandoc.csl");
+  try {
+    return fs3.existsSync(candidate) ? candidate : "";
+  } catch {
+    return "";
+  }
 }
 
 // src/preview.ts
@@ -3144,7 +3176,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
     const numbers = countLabelNumbers(source);
     const targets = [];
     const text = replaceCrossReferences(source, targets);
-    const workDir = path4.join(os2.tmpdir(), "md-export-word-preview");
+    const workDir = path4.join(os3.tmpdir(), "md-export-word-preview");
     fs4.mkdirSync(workDir, { recursive: true });
     const stamp = String(Date.now());
     const sourcePath = path4.join(workDir, "preview-source-" + stamp + ".md");
@@ -3152,9 +3184,13 @@ async function runExportPreview(plugin, file, config, silent = false) {
     fs4.writeFileSync(sourcePath, text, "utf8");
     const cache = plugin.app.metadataCache.getFileCache(file);
     const frontmatter = cache && cache.frontmatter || {};
-    const { bibliography, csl } = resolveBibliographyConfig(frontmatter, vaultRoot);
+    const { bibliography, csl: cslConfigured } = resolveBibliographyConfig(frontmatter, vaultRoot);
     if (!bibliography) {
       new import_obsidian2.Notice(t("preview.bibMissing"));
+    }
+    const csl = resolveStylePath(cslConfigured, vaultRoot);
+    if (cslConfigured && !csl) {
+      new import_obsidian2.Notice(t("preview.cslMissing", { path: cslConfigured }), 12e3);
     }
     let langMap = /* @__PURE__ */ new Map();
     if (bibliography) {
@@ -3165,37 +3201,46 @@ async function runExportPreview(plugin, file, config, silent = false) {
         langMap = /* @__PURE__ */ new Map();
       }
     }
-    const args = [
-      sourcePath,
-      "--from",
-      "markdown",
-      "--to",
-      "html5",
-      "--citeproc",
-      "--mathml",
-      "--output",
-      htmlPath,
-      // link-citations：citeproc 给每条引用输出自带正确 key 的锚点
-      //（<a href="#ref-KEY">）。GB/T 等样式会按引用编号重排簇内条目，
-      // 渲染顺序与源顺序不一致，只有 citeproc 自己的锚点能做到点哪条跳哪条。
-      "-M",
-      "link-citations=true",
-      "--resource-path",
-      vaultRoot
-    ];
-    const scriptsDir = runtimeRoot ? path4.join(path4.dirname(runtimeRoot), "scripts") : "";
-    if (scriptsDir && fs4.existsSync(path4.join(scriptsDir, "true_scripts.lua"))) {
-      args.push("--lua-filter=" + path4.join(scriptsDir, "true_scripts.lua"));
-    }
-    if (bibliography) args.push("--bibliography=" + bibliography);
-    if (csl) args.push("--csl=" + csl);
+    const buildArgs = (stylePath) => {
+      const args = [
+        sourcePath,
+        "--from",
+        "markdown",
+        "--to",
+        "html5",
+        "--citeproc",
+        "--mathml",
+        "--output",
+        htmlPath,
+        // link-citations：citeproc 给每条引用输出自带正确 key 的锚点
+        //（<a href="#ref-KEY">）。GB/T 等样式会按引用编号重排簇内条目，
+        // 渲染顺序与源顺序不一致，只有 citeproc 自己的锚点能做到点哪条跳哪条。
+        "-M",
+        "link-citations=true",
+        "--resource-path",
+        vaultRoot
+      ];
+      const scriptsDir = runtimeRoot ? path4.join(path4.dirname(runtimeRoot), "scripts") : "";
+      if (scriptsDir && fs4.existsSync(path4.join(scriptsDir, "true_scripts.lua"))) {
+        args.push("--lua-filter=" + path4.join(scriptsDir, "true_scripts.lua"));
+      }
+      if (bibliography) args.push("--bibliography=" + bibliography);
+      if (stylePath) args.push("--csl=" + stylePath);
+      return args;
+    };
     const cleanup = () => {
       try {
         fs4.unlinkSync(sourcePath);
       } catch {
       }
     };
-    return runPandoc(pandocPath, args, vaultRoot, t).then(() => {
+    return runPandoc(pandocPath, buildArgs(csl), vaultRoot, t).catch((primaryError) => {
+      const sibling = pandocStyleFallback(csl);
+      if (!sibling) throw primaryError;
+      return runPandoc(pandocPath, buildArgs(sibling), vaultRoot, t).catch(() => {
+        throw primaryError;
+      });
+    }).then(() => {
       let bodyHtml = fs4.readFileSync(htmlPath, "utf8");
       try {
         fs4.unlinkSync(htmlPath);

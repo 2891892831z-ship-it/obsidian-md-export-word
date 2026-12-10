@@ -21,10 +21,12 @@ import {
   fixCitationLanguageDoc,
   fixResidualCrossrefsDoc,
   mapScrollRatio,
+  pandocStyleFallback,
   parseBibLanguages,
   replaceCrossReferences,
   resolveBibliographyConfig,
   resolvePreviewImages,
+  resolveStylePath,
   smartTableColumnsDoc,
   stripCellAlignment
 } from "./preview-logic";
@@ -614,9 +616,16 @@ export async function runExportPreview(plugin, file, config, silent = false) {
 
     const cache = plugin.app.metadataCache.getFileCache(file);
     const frontmatter = (cache && cache.frontmatter) || {};
-    const { bibliography, csl } = resolveBibliographyConfig(frontmatter, vaultRoot);
+    const { bibliography, csl: cslConfigured } = resolveBibliographyConfig(frontmatter, vaultRoot);
     if (!bibliography) {
       new Notice(t("preview.bibMissing"));
+    }
+    // 样式路径跨机器回退解析：frontmatter 写死的绝对路径（如别人的
+    // Zotero 目录）在本机不存在时，依次尝试库内同名文件与本机
+    // ~/Zotero/styles/；都没有则降级为不带 --csl 渲染（不再整体失败）。
+    const csl = resolveStylePath(cslConfigured, vaultRoot);
+    if (cslConfigured && !csl) {
+      new Notice(t("preview.cslMissing", { path: cslConfigured }), 12000);
     }
     // 逐条文献的 Zotero 语言字段（langid/language），供 等/et al. 精确判定。
     let langMap = new Map();
@@ -628,29 +637,43 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         langMap = new Map();
       }
     }
-    const args = [
-      sourcePath, "--from", "markdown", "--to", "html5",
-      "--citeproc", "--mathml", "--output", htmlPath,
-      // link-citations：citeproc 给每条引用输出自带正确 key 的锚点
-      //（<a href="#ref-KEY">）。GB/T 等样式会按引用编号重排簇内条目，
-      // 渲染顺序与源顺序不一致，只有 citeproc 自己的锚点能做到点哪条跳哪条。
-      "-M", "link-citations=true",
-      "--resource-path", vaultRoot
-    ];
-    // 注意：这里刻意不加载 pandoc-crossref——实测该过滤器与本版 Pandoc 的
-    // --citeproc 组合会让全部引用渲染回退为原文（bisect 已验证）。图表与
-    // 公式编号由 preview-logic 注入（见下方后处理），口径与顺序导出一致。
-    const scriptsDir = runtimeRoot ? path.join(path.dirname(runtimeRoot), "scripts") : "";
-    if (scriptsDir && fs.existsSync(path.join(scriptsDir, "true_scripts.lua"))) {
-      args.push("--lua-filter=" + path.join(scriptsDir, "true_scripts.lua"));
-    }
-    if (bibliography) args.push("--bibliography=" + bibliography);
-    if (csl) args.push("--csl=" + csl);
+    const buildArgs = (stylePath) => {
+      const args = [
+        sourcePath, "--from", "markdown", "--to", "html5",
+        "--citeproc", "--mathml", "--output", htmlPath,
+        // link-citations：citeproc 给每条引用输出自带正确 key 的锚点
+        //（<a href="#ref-KEY">）。GB/T 等样式会按引用编号重排簇内条目，
+        // 渲染顺序与源顺序不一致，只有 citeproc 自己的锚点能做到点哪条跳哪条。
+        "-M", "link-citations=true",
+        "--resource-path", vaultRoot
+      ];
+      // 注意：这里刻意不加载 pandoc-crossref——实测该过滤器与本版 Pandoc 的
+      // --citeproc 组合会让全部引用渲染回退为原文（bisect 已验证）。图表与
+      // 公式编号由 preview-logic 注入（见下方后处理），口径与顺序导出一致。
+      const scriptsDir = runtimeRoot ? path.join(path.dirname(runtimeRoot), "scripts") : "";
+      if (scriptsDir && fs.existsSync(path.join(scriptsDir, "true_scripts.lua"))) {
+        args.push("--lua-filter=" + path.join(scriptsDir, "true_scripts.lua"));
+      }
+      if (bibliography) args.push("--bibliography=" + bibliography);
+      if (stylePath) args.push("--csl=" + stylePath);
+      return args;
+    };
 
     const cleanup = () => {
       try { fs.unlinkSync(sourcePath); } catch { /* 临时文件清理失败可忽略 */ }
     };
-    return runPandoc(pandocPath, args, vaultRoot, t)
+    return runPandoc(pandocPath, buildArgs(csl), vaultRoot, t)
+      .catch((primaryError) => {
+        // pandoc 对个别嵌套 CSL（Zotero citeproc-js 可渲染）会报
+        // CiteprocParseError；同目录存在 "<名字>-pandoc.csl" 兼容版时改用重试。
+        const sibling = pandocStyleFallback(csl);
+        if (!sibling) throw primaryError;
+        return runPandoc(pandocPath, buildArgs(sibling), vaultRoot, t)
+          .catch(() => {
+            // 兼容版也失败：以原始错误为准，避免误导排查方向
+            throw primaryError;
+          });
+      })
       .then(() => {
         let bodyHtml = fs.readFileSync(htmlPath, "utf8");
         try { fs.unlinkSync(htmlPath); } catch { /* 同上 */ }

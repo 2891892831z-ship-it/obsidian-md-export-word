@@ -282,6 +282,45 @@ check("㉕ 分页孤行控制：页尾标题随正文换页（Abstract 独占页
   assert.deepEqual(chain[1], [1, 2, 3], "标题链与正文同页");
 });
 
+check("㉖ 样式路径跨机器回退（对象机器 not found in resource path 回归）", () => {
+  const fs = require("node:fs");
+  const osp = require("node:path");
+  const tmp = fs.mkdtempSync(require("node:os").tmpdir() + osp.sep + "style-fallback-");
+  // ① 绝对路径存在 → 原样返回
+  const existing = osp.join(tmp, "style.csl");
+  fs.writeFileSync(existing, "x", "utf8");
+  assert.equal(lib.resolveStylePath(existing, tmp, tmp), existing);
+  // ② 绝对路径不存在 → 库内同名文件兜底
+  assert.equal(lib.resolveStylePath(existing + ".missing", tmp, tmp), "", "两处都没有应为空");
+  const vaultStyle = osp.join(tmp, "style.csl.missing.csl");
+  fs.writeFileSync(vaultStyle, "x", "utf8");
+  // ③ homedir 的 Zotero/styles 兜底
+  const home = fs.mkdtempSync(require("node:os").tmpdir() + osp.sep + "home-");
+  fs.mkdirSync(osp.join(home, "Zotero", "styles"), { recursive: true });
+  const inHome = osp.join(home, "Zotero", "styles", "gb.csl");
+  fs.writeFileSync(inHome, "x", "utf8");
+  assert.equal(lib.resolveStylePath(osp.join(tmp, "不存在", "gb.csl"), tmp, home), inHome);
+  // ④ 空输入 → 空
+  assert.equal(lib.resolveStylePath("", tmp, home), "");
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+check("㉗ pandoc 兼容样式回退（CiteprocParseError 回归）", () => {
+  const fs = require("node:fs");
+  const osp = require("node:path");
+  const tmp = fs.mkdtempSync(require("node:os").tmpdir() + osp.sep + "style-pandoc-");
+  const base = osp.join(tmp, "QN-both.csl");
+  fs.writeFileSync(base, "x", "utf8");
+  assert.equal(lib.pandocStyleFallback(base), "", "无兄弟文件时为空");
+  const sibling = osp.join(tmp, "QN-both-pandoc.csl");
+  fs.writeFileSync(sibling, "x", "utf8");
+  assert.equal(lib.pandocStyleFallback(base), sibling, "存在 -pandoc 兄弟时应返回它");
+  assert.equal(lib.pandocStyleFallback(sibling), "", "已是 -pandoc 版不再回退");
+  assert.equal(lib.pandocStyleFallback(""), "");
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
 check("⑱ 解析 bib 的 Zotero 语言字段（langid）", () => {
   const bib = [
     "@article{Guo2024,",

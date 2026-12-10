@@ -6,6 +6,7 @@
 // - 预览文档组装与样式生成
 // DOM 操作使用标准 DOM API（测试环境用 linkedom），文件读取用 node:fs。
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 export const PLACEHOLDER_PATTERN = /MEXWRREF(\d+)END/g;
@@ -557,4 +558,42 @@ export function resolveBibliographyConfig(frontmatter, vaultRoot) {
     return fs.existsSync(abs) ? abs : "";
   };
   return { bibliography: absolute(bibliography), csl: absolute(csl) };
+}
+
+// 引用样式路径解析（跨机器回退）。frontmatter 里常写死绝对路径
+//（如 C:/Users/<某人>/Zotero/styles/xxx.csl），换一台机器就不存在，
+// 直接传给 pandoc 会"not found in resource path"并让整个预览失败。
+// 按优先级找第一个真实存在的：① 原样（绝对）或库内相对路径；
+// ② 库根目录下同名文件；③ 本机用户 Zotero 样式目录（~/Zotero/styles/）。
+// 都没有返回 ""，调用方降级为不带 --csl 渲染并提示。
+export function resolveStylePath(rawPath, vaultRoot, homedir) {
+  const value = String(rawPath || "").trim();
+  if (!value) return "";
+  const base = value.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  const home = homedir || (typeof os.homedir === "function" ? os.homedir() : "");
+  const candidates = [];
+  if (path.isAbsolute(value)) candidates.push(value);
+  else candidates.push(path.join(String(vaultRoot || ""), value));
+  if (home) candidates.push(path.join(home, "Zotero", "styles", base));
+  for (const candidate of candidates) {
+    try {
+      if (candidate && fs.existsSync(candidate)) return candidate;
+    } catch { /* 探测失败继续下一个候选 */ }
+  }
+  return "";
+}
+
+// pandoc 兼容样式回退：个别嵌套 CSL（Zotero citeproc-js 可渲染）pandoc
+// 会报 CiteprocParseError。同目录存在 "<名字>-pandoc.csl" 时返回它。
+export function pandocStyleFallback(stylePath) {
+  const value = String(stylePath || "").trim();
+  if (!value || /-pandoc\.csl$/i.test(value)) return "";
+  const dir = path.dirname(value);
+  const base = path.basename(value, path.extname(value));
+  const candidate = path.join(dir, base + "-pandoc.csl");
+  try {
+    return fs.existsSync(candidate) ? candidate : "";
+  } catch {
+    return "";
+  }
 }
