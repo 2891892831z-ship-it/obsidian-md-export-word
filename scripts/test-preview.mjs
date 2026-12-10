@@ -422,6 +422,31 @@ check("㉝ 表题按文本配对（缺题注表不导致后续编号错位回归
   assert.ok(out2.includes("Table 3 Bing"), "EN 编号随纠正后的号改写");
 });
 
+check("㉞ frontmatter 标题注入（预览无大标题回归）", () => {
+  const body = "<h1 id=\"摘要\">摘要</h1><p>正文</p>";
+  // 论文场景：标题只在 frontmatter，正文第一行是"摘要"
+  const out = lib.buildDocTitleHtml({ title: "东海陆架盆地丽水—椒江凹陷断裂—岩浆活动对氦气差异富集的控制作用" }, body);
+  assert.ok(out.startsWith('<h1 class="title">东海陆架盆地'), "frontmatter 标题应注入为 h1.title");
+  assert.ok(out.includes(">摘要</h1>"), "正文摘要标题保留");
+  // 英文稿：正文已有同名 H1 → 不重复注入
+  const en = "<h1 class=\"title\">Controls of Faulting</h1><p>text</p>";
+  assert.equal(lib.buildDocTitleHtml({ title: "Controls of Faulting" }, en), en, "正文已有同名标题不注入");
+  // 无标题元数据：原样返回
+  assert.equal(lib.buildDocTitleHtml({}, body), body);
+  // 特殊字符转义
+  const esc = lib.buildDocTitleHtml({ title: "A<B>&C" }, "<p>x</p>");
+  assert.ok(esc.includes("A&lt;B&gt;&amp;C"), "标题需 HTML 转义");
+});
+
+check("㉟ 标题链清空页面时丢弃空页（首页纯空白回归）", () => {
+  const heights = [40, 40, 900];
+  const avail = 931;
+  const pages = lib.computePageBreaks(heights, avail, (i) => i < 2);
+  // 大标题+摘要标题都随正文移到下页后，首页被清空 → 应丢弃，不留空白页
+  assert.equal(pages.length, 1, "空页应被丢弃，实际 " + pages.length + " 页");
+  assert.deepEqual(pages[0], [0, 1, 2]);
+});
+
 check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
   const source = [
     "前人研究[@GuoGang2024; @ZhongKai2018]指出。",

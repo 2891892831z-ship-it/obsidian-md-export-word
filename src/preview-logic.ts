@@ -514,6 +514,11 @@ export function computePageBreaks(heights, avail, isHeading) {
       }
     }
   }
+  // 标题链整体上移可能把某页清空（如首页只有大标题+摘要标题、正文放不下
+  // 时的场景）：空页丢弃，避免渲染出一页纯空白。
+  for (let p = pages.length - 1; p >= 0; p--) {
+    if (!pages[p].length) pages.splice(p, 1);
+  }
   return pages;
 }
 
@@ -711,6 +716,20 @@ export function ensureBundledPandocStyle(workDir) {
   } catch {
     return "";
   }
+}
+
+// 文档大标题注入：笔记标题通常只在 frontmatter 的 title 元数据里，
+// pandoc 非 standalone 输出不会渲染它——预览第一页会直接从"摘要"开始，
+// 没有大标题。这里把它注入为 h1.title（与正式导出的 Title 样式对应）；
+// 正文已存在同名标题时跳过（避免英文稿正文 H1 与元数据标题重复）。
+export function buildDocTitleHtml(frontmatter, bodyHtml) {
+  const title = String((frontmatter || {}).title || "").trim();
+  if (!title) return bodyHtml;
+  const plain = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/\s+/g, "");
+  const first = /^\s*<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(String(bodyHtml || ""));
+  if (first && plain(first[1]) === plain(title)) return bodyHtml;
+  const escaped = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return '<h1 class="title">' + escaped + "</h1>\n" + String(bodyHtml || "");
 }
 
 // 文档语言判定（与正式导出口径一致：frontmatter lang → en-doc 类 →

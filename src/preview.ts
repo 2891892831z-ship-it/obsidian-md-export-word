@@ -18,6 +18,7 @@ import {
   collectEnTableCaptions,
   computePageBreaks,
   backfillFigureGaps,
+  buildDocTitleHtml,
   collectTableCaptions,
   countLabelNumbers,
   detectDocumentLanguage,
@@ -770,8 +771,10 @@ export async function runExportPreview(plugin, file, config, silent = false) {
           const banner = t("preview.banner") + " · " + hh + ":" + mm;
           // 英文稿首行缩进按半角字符（与正式导出一致）
           const docLang = detectDocumentLanguage(source, frontmatter);
+          // frontmatter 标题注入为文档大标题（正文已有同名标题时跳过）
+          const withTitle = buildDocTitleHtml(frontmatter, withImages);
           const page = buildPreviewDocument(
-            withImages,
+            withTitle,
             buildPreviewCss({ ...config, doc_language: docLang }),
             banner,
             file.basename

@@ -2622,6 +2622,9 @@ function computePageBreaks(heights, avail, isHeading) {
       }
     }
   }
+  for (let p = pages.length - 1; p >= 0; p--) {
+    if (!pages[p].length) pages.splice(p, 1);
+  }
   return pages;
 }
 function mapScrollRatio(sourceTop, sourceMax, targetMax) {
@@ -2792,6 +2795,15 @@ function ensureBundledPandocStyle(workDir) {
   } catch {
     return "";
   }
+}
+function buildDocTitleHtml(frontmatter, bodyHtml) {
+  const title = String((frontmatter || {}).title || "").trim();
+  if (!title) return bodyHtml;
+  const plain = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/\s+/g, "");
+  const first = /^\s*<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(String(bodyHtml || ""));
+  if (first && plain(first[1]) === plain(title)) return bodyHtml;
+  const escaped = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return '<h1 class="title">' + escaped + "</h1>\n" + String(bodyHtml || "");
 }
 function detectDocumentLanguage(source, frontmatter) {
   const fm = frontmatter || {};
@@ -3507,8 +3519,9 @@ async function runExportPreview(plugin, file, config, silent = false) {
         const mm = String(renderedAt.getMinutes()).padStart(2, "0");
         const banner = t("preview.banner") + " \xB7 " + hh + ":" + mm;
         const docLang = detectDocumentLanguage(source, frontmatter);
+        const withTitle = buildDocTitleHtml(frontmatter, withImages);
         const page = buildPreviewDocument(
-          withImages,
+          withTitle,
           buildPreviewCss({ ...config, doc_language: docLang }),
           banner,
           file.basename
