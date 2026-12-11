@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["main.js", "node_modules/**", "dist/**", "runtime/**"]
+    ignores: ["main.js", "node_modules/**", "dist/**", "runtime/**", "scripts/paginate-core.js"]
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
