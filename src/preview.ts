@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
+  IMAGE_MIME,
   PLACEHOLDER_PATTERN,
   applyCitationLanguageFix,
   applyEqRowLayout,
@@ -219,7 +220,8 @@ export class ExportPreviewView extends ItemView {
     this.frame = null;
   }
 
-  setPreviewContext(sourceFile, config) {
+  setPreviewContext(sourceFile, config, vaultRoot) {
+    this.previewVaultRoot = vaultRoot;
     this.sourceFile = sourceFile instanceof TFile ? sourceFile : null;
     this.previewConfig = config || null;
   }
@@ -244,7 +246,35 @@ export class ExportPreviewView extends ItemView {
     this.renderController?.abort();
     const controller = new AbortController();
     this.renderController = controller;
-    doc.replaceChild(doc.adoptNode(parsed.documentElement), doc.documentElement);
+    try {
+      if (this.sourceFile && this.previewVaultRoot) {
+        const adapter = this.plugin.app.vault.adapter;
+        const urls = [];
+        controller.signal.addEventListener("abort", () => {
+          for (const url of urls) URL.revokeObjectURL(url);
+        }, { once: true });
+        resolvePreviewImages(parsed, this.sourceFile.path, this.previewVaultRoot, (absolutePath) => {
+          const relative = path.relative(this.previewVaultRoot, absolutePath);
+          if (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
+              && typeof adapter.getResourcePath === "function") {
+            return adapter.getResourcePath(relative.split(path.sep).join("/"));
+          }
+          const mime = IMAGE_MIME[path.extname(absolutePath).toLowerCase()];
+          try {
+            const bytes = fs.readFileSync(absolutePath);
+            const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+            urls.push(url);
+            return url;
+          } catch {
+            return "";
+          }
+        });
+      }
+      doc.replaceChild(doc.adoptNode(parsed.documentElement), doc.documentElement);
+    } catch (error) {
+      controller.abort();
+      throw error;
+    }
     const body = doc.body;
     const isCurrent = () => !controller.signal.aborted && this.frame === frame && doc.body === body;
     this.previewReady = this.preparePreview(doc, controller.signal).then(() => {
@@ -604,35 +634,6 @@ function keyAtClickSegment(cite, clientX, clientY, doc, keys) {
   }
 }
 
-// 图片缩到预览宽度后转 JPEG（Electron 渲染端 canvas；宽度上限与体积
-// 配额由 preview-logic 的常量约定）。
-function downscaleImage(buffer, mime, maxWidth) {
-  return new Promise((resolve) => {
-    try {
-      const blob = new Blob([buffer], { type: mime });
-      window.createImageBitmap(blob)
-        .then((bitmap) => {
-          try {
-            const scale = Math.min(1, maxWidth / (bitmap.width || 1));
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-            canvas.height = Math.max(1, Math.round((bitmap.height || 1) * scale));
-            const context = canvas.getContext("2d");
-            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-            if (bitmap.close) bitmap.close();
-            resolve(canvas.toDataURL("image/jpeg", 0.72));
-          } catch (error) {
-            if (bitmap.close) bitmap.close();
-            resolve("");
-          }
-        })
-        .catch(() => resolve(""));
-    } catch {
-      resolve("");
-    }
-  });
-}
-
 const previewRequests = new WeakMap();
 let nextPreviewRequest = 0;
 
@@ -770,7 +771,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         }
         throw primaryError;
       })
-      .then(() => {
+      .then(async () => {
         let bodyHtml = fs.readFileSync(htmlPath, "utf8");
         try { fs.unlinkSync(htmlPath); } catch { /* 同上 */ }
         const titles = {
@@ -805,44 +806,42 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         bodyHtml = applyTableCaptions(en.html, numbers, titles, en.captions, tableCaptions);
         bodyHtml = stripCellAlignment(bodyHtml);
         bodyHtml = applyEqRowLayout(bodyHtml);
-        return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then(async (withImages) => {
-          if (!isLatest()) return;
-          // 打印对话框的建议文件名取自文档标题——用笔记名（与导出 Word 一致）。
-          // 横幅带渲染时间与插件版本：面板会保留上一次的内容，且插件代码
-          // 只有禁用/启用才更新——时间戳+版本号让"新代码旧渲染"一目了然。
-          const renderedAt = new Date();
-          const hh = String(renderedAt.getHours()).padStart(2, "0");
-          const mm = String(renderedAt.getMinutes()).padStart(2, "0");
-          const pluginVersion = plugin.manifest?.version || "";
-          const banner =
-            t("preview.banner") + " · v" + pluginVersion + " · " + hh + ":" + mm;
-          // 英文稿首行缩进按半角字符（与正式导出一致）
-          const docLang = detectDocumentLanguage(source, frontmatter);
-          // frontmatter 标题注入为文档大标题（正文已有同名标题时跳过）
-          const withTitle = buildDocTitleHtml(frontmatter, withImages);
-          const page = buildPreviewDocument(
-            withTitle,
-            buildPreviewCss({ ...config, doc_language: docLang }),
-            banner,
-            file.basename
-          );
+        if (!isLatest()) return;
+        // 打印对话框的建议文件名取自文档标题——用笔记名（与导出 Word 一致）。
+        // 横幅带渲染时间与插件版本：面板会保留上一次的内容，且插件代码
+        // 只有禁用/启用才更新——时间戳+版本号让"新代码旧渲染"一目了然。
+        const renderedAt = new Date();
+        const hh = String(renderedAt.getHours()).padStart(2, "0");
+        const mm = String(renderedAt.getMinutes()).padStart(2, "0");
+        const pluginVersion = plugin.manifest?.version || "";
+        const banner =
+          t("preview.banner") + " · v" + pluginVersion + " · " + hh + ":" + mm;
+        // 英文稿首行缩进按半角字符（与正式导出一致）
+        const docLang = detectDocumentLanguage(source, frontmatter);
+        // frontmatter 标题注入为文档大标题（正文已有同名标题时跳过）
+        const withTitle = buildDocTitleHtml(frontmatter, bodyHtml);
+        const page = buildPreviewDocument(
+          withTitle,
+          buildPreviewCss({ ...config, doc_language: docLang }),
+          banner,
+          file.basename
+        );
 
-          const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
-          const leaf = existing || plugin.app.workspace.getRightLeaf(false);
-          if (!leaf) return;
-          if (!existing) {
-            await leaf.setViewState({ type: PREVIEW_VIEW_TYPE, active: true });
-          }
-          if (!isLatest()) return;
-          plugin.app.workspace.revealLeaf(leaf);
-          const view = leaf.view;
-          if (view && view.setPreview) {
-            view.setPreviewContext(file, config);
-            view.setPreview(page, file.basename, numbers, titles, langMap);
-          } else if (!silent) {
-            new Notice(t("preview.viewMissing"));
-          }
-        });
+        const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
+        const leaf = existing || plugin.app.workspace.getRightLeaf(false);
+        if (!leaf) return;
+        if (!existing) {
+          await leaf.setViewState({ type: PREVIEW_VIEW_TYPE, active: true });
+        }
+        if (!isLatest()) return;
+        plugin.app.workspace.revealLeaf(leaf);
+        const view = leaf.view;
+        if (view && view.setPreview) {
+          view.setPreviewContext(file, config, vaultRoot);
+          view.setPreview(page, file.basename, numbers, titles, langMap);
+        } else if (!silent) {
+          new Notice(t("preview.viewMissing"));
+        }
       })
       .then(
         (result) => { cleanup(); return result; },

@@ -2217,9 +2217,6 @@ var IMAGE_MIME = {
   ".bmp": "image/bmp",
   ".avif": "image/avif"
 };
-var IMAGE_INLINE_LIMIT = 8 * 1024 * 1024;
-var IMAGE_PREVIEW_WIDTH = 900;
-var IMAGE_DECODE_LIMIT = 12 * 1024 * 1024;
 function ptToPx(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.round(n * (4 / 3) * 10) / 10 + "px" : "";
@@ -2392,46 +2389,16 @@ function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   }
   return null;
 }
-async function resolvePreviewImages(html, sourcePath, vaultRoot, downscaleFn) {
+function resolvePreviewImages(doc, sourcePath, vaultRoot, makeResourceUrl) {
   const sourceDir = path3.join(vaultRoot, path3.dirname(sourcePath));
-  const pattern = /(<img\b[^>]*?src=")([^"]+)(")/gi;
-  const cache = /* @__PURE__ */ new Map();
-  let total = 0;
-  const matches = [...html.matchAll(pattern)];
-  for (const match of matches) {
-    const src = match[2];
-    if (cache.has(src)) continue;
-    if (cache.size > 300) {
-      cache.set(src, "");
-      continue;
-    }
-    let dataUri = "";
-    const resolved = resolveVaultPath(vaultRoot, src, sourceDir);
-    if (resolved) {
-      const mime = IMAGE_MIME[path3.extname(resolved).toLowerCase()] || "image/png";
-      try {
-        const buffer = fs3.readFileSync(resolved);
-        if (mime === "image/svg+xml" || mime === "image/gif" || buffer.length <= 60 * 1024) {
-          if (total + buffer.length <= IMAGE_INLINE_LIMIT) {
-            total += buffer.length;
-            dataUri = "data:" + mime + ";base64," + buffer.toString("base64");
-          }
-        } else if (buffer.length <= IMAGE_DECODE_LIMIT) {
-          const scaled = await downscaleFn(buffer, mime, IMAGE_PREVIEW_WIDTH);
-          if (scaled && total + scaled.length <= IMAGE_INLINE_LIMIT) {
-            total += scaled.length;
-            dataUri = scaled;
-          }
-        }
-      } catch {
-      }
-    }
-    cache.set(src, dataUri);
+  const urls = /* @__PURE__ */ new Map();
+  for (const image of Array.from(doc.images || doc.querySelectorAll("img"))) {
+    const resolved = resolveVaultPath(vaultRoot, image.getAttribute("src"), sourceDir);
+    if (!resolved) continue;
+    if (!urls.has(resolved)) urls.set(resolved, makeResourceUrl(resolved));
+    const url = urls.get(resolved);
+    if (url) image.setAttribute("src", url);
   }
-  return html.replace(pattern, (match, head, src, tail) => {
-    const dataUri = cache.get(src);
-    return dataUri ? head + dataUri + tail : match;
-  });
 }
 function applyCitationLanguageFix(html, langMap) {
   return html.replace(/(<span\s+class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
@@ -2670,7 +2637,8 @@ function buildPreviewCss(config = {}) {
     ".mew-page p.mew-p-break{text-align-last:justify;}",
     ".mew-page h1.title{text-align:center;font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
     "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:0;}",
-    ".mew-page figure{margin:0;text-align:center;}.mew-page figure img{max-width:100%;}",
+    ".mew-page figure{margin:0;text-align:center;}",
+    ".mew-page figure img,.mew-page p>img:only-child,.mew-page-content>img{max-width:80%;height:auto;}",
     ".mew-page figcaption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";}",
     ".mew-page p:has(>img){text-indent:0;text-align:center;}",
     ".mew-page h1,.mew-page h2,.mew-page h3,.mew-page h4{text-indent:0;font-weight:bold;line-height:" + L(f.heading_line_spacing, 1.5) + ";margin:0;}",
@@ -3089,7 +3057,8 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.contentEl.empty();
     this.frame = null;
   }
-  setPreviewContext(sourceFile, config) {
+  setPreviewContext(sourceFile, config, vaultRoot) {
+    this.previewVaultRoot = vaultRoot;
     this.sourceFile = sourceFile instanceof import_obsidian2.TFile ? sourceFile : null;
     this.previewConfig = config || null;
   }
@@ -3112,7 +3081,34 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.renderController?.abort();
     const controller = new AbortController();
     this.renderController = controller;
-    doc.replaceChild(doc.adoptNode(parsed.documentElement), doc.documentElement);
+    try {
+      if (this.sourceFile && this.previewVaultRoot) {
+        const adapter = this.plugin.app.vault.adapter;
+        const urls = [];
+        controller.signal.addEventListener("abort", () => {
+          for (const url of urls) URL.revokeObjectURL(url);
+        }, { once: true });
+        resolvePreviewImages(parsed, this.sourceFile.path, this.previewVaultRoot, (absolutePath) => {
+          const relative2 = path4.relative(this.previewVaultRoot, absolutePath);
+          if (relative2 !== ".." && !relative2.startsWith(".." + path4.sep) && !path4.isAbsolute(relative2) && typeof adapter.getResourcePath === "function") {
+            return adapter.getResourcePath(relative2.split(path4.sep).join("/"));
+          }
+          const mime = IMAGE_MIME[path4.extname(absolutePath).toLowerCase()];
+          try {
+            const bytes = fs4.readFileSync(absolutePath);
+            const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+            urls.push(url);
+            return url;
+          } catch {
+            return "";
+          }
+        });
+      }
+      doc.replaceChild(doc.adoptNode(parsed.documentElement), doc.documentElement);
+    } catch (error) {
+      controller.abort();
+      throw error;
+    }
     const body = doc.body;
     const isCurrent = () => !controller.signal.aborted && this.frame === frame && doc.body === body;
     this.previewReady = this.preparePreview(doc, controller.signal).then(() => {
@@ -3450,30 +3446,6 @@ function keyAtClickSegment(cite, clientX, clientY, doc, keys) {
     return keys[0];
   }
 }
-function downscaleImage(buffer, mime, maxWidth) {
-  return new Promise((resolve2) => {
-    try {
-      const blob = new Blob([buffer], { type: mime });
-      window.createImageBitmap(blob).then((bitmap) => {
-        try {
-          const scale = Math.min(1, maxWidth / (bitmap.width || 1));
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-          canvas.height = Math.max(1, Math.round((bitmap.height || 1) * scale));
-          const context = canvas.getContext("2d");
-          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-          if (bitmap.close) bitmap.close();
-          resolve2(canvas.toDataURL("image/jpeg", 0.72));
-        } catch (error) {
-          if (bitmap.close) bitmap.close();
-          resolve2("");
-        }
-      }).catch(() => resolve2(""));
-    } catch {
-      resolve2("");
-    }
-  });
-}
 var previewRequests = /* @__PURE__ */ new WeakMap();
 var nextPreviewRequest = 0;
 async function runExportPreview(plugin, file, config, silent = false) {
@@ -3597,7 +3569,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
         });
       }
       throw primaryError;
-    }).then(() => {
+    }).then(async () => {
       let bodyHtml = fs4.readFileSync(htmlPath, "utf8");
       try {
         fs4.unlinkSync(htmlPath);
@@ -3629,37 +3601,35 @@ async function runExportPreview(plugin, file, config, silent = false) {
       bodyHtml = applyTableCaptions(en2.html, numbers, titles, en2.captions, tableCaptions);
       bodyHtml = stripCellAlignment(bodyHtml);
       bodyHtml = applyEqRowLayout(bodyHtml);
-      return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then(async (withImages) => {
-        if (!isLatest()) return;
-        const renderedAt = /* @__PURE__ */ new Date();
-        const hh = String(renderedAt.getHours()).padStart(2, "0");
-        const mm = String(renderedAt.getMinutes()).padStart(2, "0");
-        const pluginVersion = plugin.manifest?.version || "";
-        const banner = t("preview.banner") + " \xB7 v" + pluginVersion + " \xB7 " + hh + ":" + mm;
-        const docLang = detectDocumentLanguage(source, frontmatter);
-        const withTitle = buildDocTitleHtml(frontmatter, withImages);
-        const page = buildPreviewDocument(
-          withTitle,
-          buildPreviewCss({ ...config, doc_language: docLang }),
-          banner,
-          file.basename
-        );
-        const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
-        const leaf = existing || plugin.app.workspace.getRightLeaf(false);
-        if (!leaf) return;
-        if (!existing) {
-          await leaf.setViewState({ type: PREVIEW_VIEW_TYPE, active: true });
-        }
-        if (!isLatest()) return;
-        plugin.app.workspace.revealLeaf(leaf);
-        const view = leaf.view;
-        if (view && view.setPreview) {
-          view.setPreviewContext(file, config);
-          view.setPreview(page, file.basename, numbers, titles, langMap);
-        } else if (!silent) {
-          new import_obsidian2.Notice(t("preview.viewMissing"));
-        }
-      });
+      if (!isLatest()) return;
+      const renderedAt = /* @__PURE__ */ new Date();
+      const hh = String(renderedAt.getHours()).padStart(2, "0");
+      const mm = String(renderedAt.getMinutes()).padStart(2, "0");
+      const pluginVersion = plugin.manifest?.version || "";
+      const banner = t("preview.banner") + " \xB7 v" + pluginVersion + " \xB7 " + hh + ":" + mm;
+      const docLang = detectDocumentLanguage(source, frontmatter);
+      const withTitle = buildDocTitleHtml(frontmatter, bodyHtml);
+      const page = buildPreviewDocument(
+        withTitle,
+        buildPreviewCss({ ...config, doc_language: docLang }),
+        banner,
+        file.basename
+      );
+      const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
+      const leaf = existing || plugin.app.workspace.getRightLeaf(false);
+      if (!leaf) return;
+      if (!existing) {
+        await leaf.setViewState({ type: PREVIEW_VIEW_TYPE, active: true });
+      }
+      if (!isLatest()) return;
+      plugin.app.workspace.revealLeaf(leaf);
+      const view = leaf.view;
+      if (view && view.setPreview) {
+        view.setPreviewContext(file, config, vaultRoot);
+        view.setPreview(page, file.basename, numbers, titles, langMap);
+      } else if (!silent) {
+        new import_obsidian2.Notice(t("preview.viewMissing"));
+      }
     }).then(
       (result) => {
         cleanup();

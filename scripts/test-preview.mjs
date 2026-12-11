@@ -2,6 +2,8 @@
 // DOM 层用 linkedom（Obsidian 的 CSP/沙箱与布局引擎无法在 CI 复现，
 // 但结构转换、文本替换与决策逻辑都可以在标准 DOM 上断言）。
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -73,6 +75,35 @@ const { document } = parseHTML(
 let html = document.body.innerHTML;
 
 // ── 历史问题回归 ──
+
+check("预览按本地资源链接读取原图，保留图注和指定的显示宽度", () => {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), "mew-preview-images-"));
+  try {
+    const folder = path.join(vault, "附件");
+    fs.mkdirSync(folder);
+    const imagePath = path.join(folder, "剖面 & 图.png");
+    fs.writeFileSync(imagePath, "original image fixture");
+    const { document } = parseHTML(
+      '<html><body><figure><img alt="剖面" style="width:95%"\r\nsrc="附件/剖面%20%26%20图.png"><figcaption>原图</figcaption></figure>' +
+      '<img src="附件/剖面 &amp; 图.png"><img src="https://example.test/f.png"></body></html>'
+    );
+    const requested = [];
+    lib.resolvePreviewImages(document, "笔记.md", vault, (filename) => {
+      requested.push(filename);
+      return "app://local/original.png";
+    });
+    assert.deepEqual(requested, [imagePath]);
+    const images = [...document.querySelectorAll("img")];
+    assert.deepEqual(images.map(img => img.getAttribute("src")), [
+      "app://local/original.png", "app://local/original.png", "https://example.test/f.png"
+    ]);
+    assert.equal(images[0].style.width, "95%");
+    assert.equal(document.querySelector("figcaption").textContent, "原图");
+    assert.match(lib.buildPreviewCss(), /max-width:80%;height:auto;/);
+  } finally {
+    fs.rmSync(vault, { recursive: true, force: true });
+  }
+});
 
 check("① 换行 img 标签可被内联正则命中（图片裂图回归）", () => {
   const pattern = /(<img\b[^>]*?src=")([^"]+)(")/gi;

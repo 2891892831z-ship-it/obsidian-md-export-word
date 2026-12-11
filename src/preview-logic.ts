@@ -20,12 +20,6 @@ export const IMAGE_MIME = {
   ".bmp": "image/bmp",
   ".avif": "image/avif"
 };
-// 预览图片体积收紧：srcdoc 过大（>15MB）时部分环境解析 iframe 会失败，
-// 呈现为"内容缺失/空白页"。宽 900 + JPEG 0.72 足够屏幕阅读清晰度。
-export const IMAGE_INLINE_LIMIT = 8 * 1024 * 1024;
-export const IMAGE_PREVIEW_WIDTH = 900;
-export const IMAGE_DECODE_LIMIT = 12 * 1024 * 1024;
-
 export function ptToPx(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.round(n * (4 / 3) * 10) / 10 + "px" : "";
@@ -209,49 +203,17 @@ export function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   return null;
 }
 
-// 图片读取本地文件、缩到预览宽度后内嵌 data URI（避开沙箱内的 app:// 资源限制）。
-// pandoc 的 html 输出会把 <img 与 src 之间的属性排版换行（<img\r\nsrc=），
-// 匹配必须允许标签内换行，否则一张图都匹配不到。
-// downscaleFn 由调用方注入（Electron 渲染端的 canvas 缩图；测试可传 mock）。
-export async function resolvePreviewImages(html, sourcePath, vaultRoot, downscaleFn) {
+// Keep the HTML small by passing local images to the renderer as resource URLs.
+export function resolvePreviewImages(doc, sourcePath, vaultRoot, makeResourceUrl) {
   const sourceDir = path.join(vaultRoot, path.dirname(sourcePath));
-  const pattern = /(<img\b[^>]*?src=")([^"]+)(")/gi;
-  const cache = new Map();
-  let total = 0;
-  const matches = [...html.matchAll(pattern)];
-  for (const match of matches) {
-    const src = match[2];
-    if (cache.has(src)) continue;
-    if (cache.size > 300) { cache.set(src, ""); continue; }
-    let dataUri = "";
-    const resolved = resolveVaultPath(vaultRoot, src, sourceDir);
-    if (resolved) {
-      const mime = IMAGE_MIME[path.extname(resolved).toLowerCase()] || "image/png";
-      try {
-        const buffer = fs.readFileSync(resolved);
-        if (mime === "image/svg+xml" || mime === "image/gif" || buffer.length <= 60 * 1024) {
-          // 矢量与超小图原样内联。
-          if (total + buffer.length <= IMAGE_INLINE_LIMIT) {
-            total += buffer.length;
-            dataUri = "data:" + mime + ";base64," + buffer.toString("base64");
-          }
-        } else if (buffer.length <= IMAGE_DECODE_LIMIT) {
-          // 位图统一缩放并转 JPEG（按内联后的实际体积计量总额，
-          // 避免按原始字节累计时大图占满配额、后续图片全部漏内联）。
-          const scaled = await downscaleFn(buffer, mime, IMAGE_PREVIEW_WIDTH);
-          if (scaled && total + scaled.length <= IMAGE_INLINE_LIMIT) {
-            total += scaled.length;
-            dataUri = scaled;
-          }
-        }
-      } catch { /* 读取失败保持空 */ }
-    }
-    cache.set(src, dataUri);
+  const urls = new Map();
+  for (const image of Array.from(doc.images || doc.querySelectorAll("img"))) {
+    const resolved = resolveVaultPath(vaultRoot, image.getAttribute("src"), sourceDir);
+    if (!resolved) continue;
+    if (!urls.has(resolved)) urls.set(resolved, makeResourceUrl(resolved));
+    const url = urls.get(resolved);
+    if (url) image.setAttribute("src", url);
   }
-  return html.replace(pattern, (match, head, src, tail) => {
-    const dataUri = cache.get(src);
-    return dataUri ? head + dataUri + tail : match;
-  });
 }
 
 // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；按条目汉字占比
@@ -591,7 +553,8 @@ export function buildPreviewCss(config = {}) {
     ".mew-page p.mew-p-break{text-align-last:justify;}",
     ".mew-page h1.title{text-align:center;font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
     "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:0;}",
-    ".mew-page figure{margin:0;text-align:center;}.mew-page figure img{max-width:100%;}",
+    ".mew-page figure{margin:0;text-align:center;}",
+    ".mew-page figure img,.mew-page p>img:only-child,.mew-page-content>img{max-width:80%;height:auto;}",
     ".mew-page figcaption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";}",
     ".mew-page p:has(>img){text-indent:0;text-align:center;}",
     ".mew-page h1,.mew-page h2,.mew-page h3,.mew-page h4{text-indent:0;font-weight:bold;line-height:" + L(f.heading_line_spacing, 1.5) + ";margin:0;}",
