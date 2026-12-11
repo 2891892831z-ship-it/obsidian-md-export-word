@@ -62,6 +62,8 @@ export const en: Record<TranslationKey, string> = {
   "settings.autoOpen.name": "Open Word after a successful export",
   "settings.autoOpen.desc":
     "Enabled by default. The generated .docx opens only after export and automatic checks both succeed.",
+  "settings.paragraphSplit.name": "Split paragraphs across preview pages",
+  "settings.paragraphSplit.desc": "Continue long paragraphs on the next page. Turn this off to move paragraphs as whole blocks.",
   "settings.scrollSync.name": "Two-way scroll sync (preview ⇄ editor)",
   "settings.scrollSync.desc":
     "Off by default: each side scrolls independently. When enabled, scrolling either side follows the other.",

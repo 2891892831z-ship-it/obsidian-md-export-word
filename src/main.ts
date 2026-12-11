@@ -2050,6 +2050,15 @@ class MdExportWordSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName(t("settings.paragraphSplit.name"))
+      .setDesc(t("settings.paragraphSplit.desc"))
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.exportSettings.paragraphSplit !== false).onChange(async (value) => {
+          this.plugin.exportSettings.paragraphSplit = value;
+          await this.plugin.saveData(this.plugin.exportSettings);
+        })
+      );
+    new Setting(containerEl)
       .setName(t("settings.scrollSync.name"))
       .setDesc(t("settings.scrollSync.desc"))
       .addToggle((toggle) =>

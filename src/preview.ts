@@ -13,11 +13,10 @@ import {
   applyFigureCaptionNumbers,
   applyTableCaptions,
   applyTableNoteStyle,
+  bibliographyPageBlocks,
   buildPreviewCss,
   buildPreviewDocument,
   collectEnTableCaptions,
-  computePageBreaks,
-  backfillFigureGaps,
   buildDocTitleHtml,
   collectTableCaptions,
   countLabelNumbers,
@@ -26,18 +25,14 @@ import {
   fixCitationLanguageDoc,
   fixResidualCrossrefsDoc,
   ensureBundledPandocStyle,
-  isSplittableParagraph,
   mapScrollRatio,
   pandocStyleFallback,
   parseBibLanguages,
-  planParagraphSplit,
   replaceCrossReferences,
   resolveBibliographyConfig,
   resolvePreviewImages,
   resolveStylePath,
-  splitParagraphAt,
-  extractCitedKeys,
-  extractBibEntries,
+  splitPreviewParagraph,
   smartTableColumnsDoc,
   stripCellAlignment
 } from "./preview-logic";
@@ -58,10 +53,6 @@ export {
 } from "./preview-logic";
 
 export const PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
-// 段落跨页切分 + 图片换页回填：1.7.7 引入后在部分真实文档上产生分页错乱
-//（内容块顺序异常、首页空白），暂默认关闭——预览回到整块分页的稳定行为，
-// 修复验证后再放开。
-const PARAGRAPH_SPLIT_ENABLED = false;
 const REFRESH_DEBOUNCE_MS = 1500;
 // 双向滚动同步的防乒乓锁：程序化滚动触发的事件在此时间窗内被忽略。
 const SYNC_LOCK_MS = 160;
@@ -80,6 +71,8 @@ export class ExportPreviewView extends ItemView {
     this.sourceFile = null;
     this.previewConfig = null;
     this.refreshTimer = null;
+    this.renderController = null;
+    this.previewReady = Promise.resolve();
     this.labelNumbers = null;
     this.labelTitles = null;
     this.syncLock = 0;
@@ -116,48 +109,24 @@ export class ExportPreviewView extends ItemView {
     setIcon(pdfButton, "file-down");
     pdfButton.addEventListener("click", () => this.exportPdf());
     this.registerDomEvent(pdfButton, "contextmenu", (event) => this.showContextMenu(event));
-    this.frame = this.contentEl.createEl("iframe", { cls: "mew-export-preview-frame" });
-    // allow-modals 允许沙箱内的 iframe 调起浏览器打印对话框（导出 PDF）。
-    this.frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-modals");
-    this.frame.addEventListener("load", () => {
-      const doc = this.frame && this.frame.contentDocument;
-      if (!doc || !doc.body) return;
-      // 预览文档内右键同样弹出刷新菜单
-      doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
-      // 点击跳转：图表/公式引用 → 对应位置；文献引用 → 文献表条目
-      doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
-      // 预览滚动 → MD 编辑器跟随（文档随刷新整体替换，监听器随之销毁，无需手动解绑）
-      const previewScroller = doc.scrollingElement || doc.documentElement;
-      if (previewScroller) {
-        previewScroller.addEventListener("scroll", () => this.syncFromPreview(previewScroller), { passive: true });
-      }
-      const images = Array.from(doc.images);
-      void Promise.all(
-        images.map((image) =>
-          image.complete
-            ? Promise.resolve()
-            : new Promise((resolve) => {
-                image.onload = () => resolve();
-                image.onerror = () => resolve();
-              })
-        )
-      ).then(() => {
-        this.fixResidualCrossrefs(doc);
-        this.fixCitationLanguage(doc);
-        this.smartTableColumns(doc);
-        setTimeout(() => {
-          this.paginateFrame();
-          // 渲染后强制回到文档顶部：Chromium 会恢复 iframe 旧滚动位置，
-          // 旧位置停在文档中部 + 悬浮横幅，会被误判为"标题/摘要丢失"。
-          try {
-            const sc = doc.scrollingElement || doc.documentElement;
-            if (sc) sc.scrollTop = 0;
-            doc.body.scrollTop = 0;
-          } catch { /* 滚动重置失败可忽略 */ }
-          // 分页完成后补绑预览文档内的导出 PDF 按钮（若模板含自定义按钮）
-        }, 30);
-      });
+    this.frame = this.contentEl.createEl("iframe", {
+      cls: "mew-export-preview-frame",
+      attr: { sandbox: "allow-scripts allow-same-origin allow-modals" }
     });
+    const frame = this.frame;
+    const doc = frame.contentDocument;
+    doc.open();
+    doc.write("<!DOCTYPE html><html><head></head><body></body></html>");
+    doc.close();
+    doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
+    doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
+    doc.addEventListener("scroll", () => this.syncFromPreview(doc.scrollingElement || doc.documentElement), { passive: true });
+    this.layoutObserver = new ResizeObserver(async () => {
+      const ready = this.previewReady;
+      await ready;
+      if (this.frame === frame && ready === this.previewReady) this.paginateFrame();
+    });
+    this.layoutObserver.observe(frame);
     this.applyHtml();
     // 源笔记落盘后自动重跑（防抖），预览跟随最新内容。
     this.registerEvent(
@@ -202,16 +171,15 @@ export class ExportPreviewView extends ItemView {
 
   // 导出 PDF：调起浏览器打印对话框。Obsidian 沙箱内没有直接生成 PDF
   // 文件的接口，用户在打印对话框选择 Microsoft Print to PDF 即可保存。
-  exportPdf() {
+  async exportPdf() {
     const t = this.plugin.t.bind(this.plugin);
     const frame = this.frame;
     if (!frame || !frame.contentWindow) return;
     // 确保已完成分页
-    if (frame.contentDocument && frame.contentDocument.body.dataset.paginated !== "1") {
-      this.paginateFrame();
-    }
-    // 常驻提示 60 秒：打印写入无进度显示，提示期间用户不会误以为卡死。
-    // macOS 没有 Microsoft Print to PDF，对应入口是打印对话框的 PDF 菜单。
+    const ready = this.previewReady;
+    await ready;
+    if (this.frame !== frame || this.previewReady !== ready) return;
+    this.paginateFrame();
     const guideKey = process.platform === "darwin" ? "preview.pdfGuideMac" : "preview.pdfGuide";
     const guideNotice = new Notice(t(guideKey), 0);
     setTimeout(() => guideNotice.hide(), 60000);
@@ -239,6 +207,8 @@ export class ExportPreviewView extends ItemView {
   }
 
   onClose() {
+    this.renderController?.abort();
+    this.layoutObserver?.disconnect();
     globalThis.clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
     if (this.mdSyncFrame) {
@@ -264,9 +234,47 @@ export class ExportPreviewView extends ItemView {
   }
 
   applyHtml() {
-    if (this.frame) this.frame.srcdoc = this.html;
+    const frame = this.frame;
+    const doc = frame?.contentDocument;
+    if (!doc || !this.html) return;
+    const parsed = new DOMParser().parseFromString(this.html, "text/html");
+    if (!parsed.body.firstElementChild?.classList.contains("mew-preview-banner")) {
+      throw new Error("Preview HTML is missing its opening banner");
+    }
+    this.renderController?.abort();
+    const controller = new AbortController();
+    this.renderController = controller;
+    doc.replaceChild(doc.adoptNode(parsed.documentElement), doc.documentElement);
+    const body = doc.body;
+    const isCurrent = () => !controller.signal.aborted && this.frame === frame && doc.body === body;
+    this.previewReady = this.preparePreview(doc, controller.signal).then(() => {
+      if (!isCurrent()) return;
+      this.paginateFrame();
+      (doc.scrollingElement || body).scrollTop = 0;
+    }).catch((error) => {
+      if (isCurrent()) console.error("[md-export-word] Preview preparation failed", error);
+    });
   }
-
+  async preparePreview(doc, signal) {
+    this.fixResidualCrossrefs(doc);
+    this.fixCitationLanguage(doc);
+    this.smartTableColumns(doc);
+    // Decode can reject for broken images. A bounded wait also covers lazy or slow images.
+    const ready = Promise.allSettled([
+      doc.fonts.ready,
+      ...Array.from(doc.images, (img) => img.decode())
+    ]);
+    await new Promise((resolve) => {
+      const finish = () => {
+        globalThis.clearTimeout(timeout);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      const timeout = globalThis.setTimeout(finish, 4000);
+      signal.addEventListener("abort", finish, { once: true });
+      void ready.then(finish);
+    });
+  }
   // 深度兜底：预览文档里残留的 @fig:/@tbl:/@eq: 引用文本直接替换为编号
   //（正常管线已在 Pandoc 前占位符化，这里只在异常路径下兜住）。
   fixResidualCrossrefs(doc) {
@@ -396,201 +404,109 @@ export class ExportPreviewView extends ItemView {
     this.syncFromMarkdown(target);
   }
 
-  // A4 纸面近似分页：图片加载完成后按实际高度把顶级块切进每一页。
-  // 断页位置按块估算（不跨块拆分），与 Word 排版引擎存在一两段的差异。
+  // Flow preview blocks into A4 pages using their rendered heights.
   paginateFrame() {
     const frame = this.frame;
-    if (!frame) return;
-    const doc = frame.contentDocument;
-    if (!doc || !doc.body || doc.body.dataset.paginated === "1") return;
-    doc.body.dataset.paginated = "1";
-    const win = frame.contentWindow;
-    const PAGE_H = 1123;
+    const doc = frame?.contentDocument;
+    const body = doc?.body;
+    const win = frame?.contentWindow;
+    if (!win || !body || body.dataset.paginated === "1" || !frame.getClientRects().length) return;
+    const banner = body.firstElementChild;
+    if (!banner?.classList.contains("mew-preview-banner")) return;
+
+    // Keep the original child nodes available until all page groups have been committed.
+    const original = Array.from(body.childNodes);
     const nodes = [];
-    for (const el of Array.from(doc.body.children)) {
-      const cl = el.classList;
-      if (cl && (cl.contains("mew-preview-banner") || cl.contains("mew-page"))) continue;
-      nodes.push(el);
-    }
-    if (!nodes.length) return;
-    const pages = [];
-    const newPage = () => {
-      const page = doc.createElement("div");
-      page.className = "mew-page";
-      const content = doc.createElement("div");
-      content.className = "mew-page-content";
-      page.appendChild(content);
-      doc.body.appendChild(page);
-      pages.push(content);
-      return content;
-    };
-    const content = newPage();
-    const rootStyle = win.getComputedStyle(pages[0].parentNode);
-    const padY = parseFloat(rootStyle.paddingTop) || 90;
-    const avail = PAGE_H - padY * 2;
-    // 先把元素放进首页测实际堆叠位置（页宽会影响折行）。超高图片先压到
-    // 版心内（与 Word 导出的纵向缩放行为一致），否则它在任何页都放不下。
-    for (const el of nodes) content.appendChild(el);
-    for (const img of Array.from(content.querySelectorAll("img"))) {
-      if (img.getBoundingClientRect().height > avail - 24) {
-        img.style.maxHeight = (avail - 24) + "px";
-        img.style.width = "auto";
-      }
-    }
-    // 相邻元素 offsetTop 之差即净高：自动计入外边距折叠，比逐个累加
-    // margin 更接近真实排版，分页点更准。
-    const heights = [];
-    for (let i = 0; i < nodes.length; i++) {
-      const el = nodes[i];
-      if (i < nodes.length - 1) {
-        heights.push(nodes[i + 1].offsetTop - el.offsetTop);
-      } else {
-        const style = win.getComputedStyle(el);
-        heights.push(el.offsetHeight + (parseFloat(style.marginBottom) || 0));
-      }
-    }
-    // 标题孤行判定：h1-h6 视为标题，页尾标题随下一段一起换页
-    let pageGroups = computePageBreaks(heights, avail, (index) =>
-      /^h[1-6]$/i.test(nodes[index].tagName || "")
-    );
-    // 图片换页自动回填（与正式导出一致）：图放不下整体挪到下页时，
-    // 把图后的连续正文段提前填补当前页底的空白。
-    if (PARAGRAPH_SPLIT_ENABLED) pageGroups = backfillFigureGaps(pageGroups, heights, avail, (index) => {
-      const el = nodes[index];
-      const tag = String(el.tagName || "").toLowerCase();
-      const hasImg = tag === "img" || (typeof el.querySelector === "function" && !!el.querySelector("img"));
-      const figure = hasImg || tag === "figure";
-      const barrier =
-        /^h[1-6]$/i.test(el.tagName || "") ||
-        ["table", "figure", "math"].includes(tag) ||
-        (typeof el.querySelector === "function" && !!el.querySelector("table, figure, math")) ||
-        (el.classList && el.classList.contains("mew-eq-row"));
-      return { figure, filler: tag === "p" && !hasImg && !barrier };
-    });
-    // 按 group 重新分配元素到各页
-    const containers = [];
-    for (let p = 0; p < pageGroups.length; p++) {
-      containers.push(p === 0 ? content : newPage());
-    }
-    const lineHeightOf = (el) => {
-      try {
-        const lh = parseFloat(win.getComputedStyle(el).lineHeight);
-        return lh > 0 ? lh : 0;
-      } catch {
-        return 0;
-      }
-    };
-    // 切点精修：在克隆上二分试切并真实测量高度，找到"前半高度 ≤ 目标
-    // 高度"的最大切点。字符数估算只能给初值——行的实际占位受标点、行内
-    // 标记影响，估算会留下空带或把切点推得过晚。
-    const refineSplitCut = (el, initialCut, targetHeight) => {
-      const total = (el.textContent || "").length;
-      if (total < 6) return Math.max(1, Math.min(initialCut, total - 1));
-      let lo = 2;
-      let hi = total - 2;
-      let cut = Math.max(lo, Math.min(initialCut, hi));
-      for (let iter = 0; iter < 8; iter++) {
-        const trial = cloneKeepHead(el, cut);
-        content.appendChild(trial);
-        const h = trial.offsetHeight || 0;
-        if (trial.parentNode) trial.parentNode.removeChild(trial);
-        if (h <= 0) break;
-        const lh = lineHeightOf(el) || 24;
-        if (h <= targetHeight && targetHeight - h < lh * 0.5) break; // 已贴近页底
-        if (h <= targetHeight) {
-          lo = Math.max(lo, cut);
-          const step = Math.max(1, Math.round(((targetHeight - h) / targetHeight) * (hi - cut)));
-          cut = Math.min(hi, cut + step);
-        } else {
-          hi = Math.min(hi, cut);
-          cut = Math.max(lo, Math.round((lo + hi) / 2));
+    try {
+      for (const node of original) {
+        if (node === banner) continue;
+        if (node.nodeType === 1) {
+          nodes.push(...(node.id === "refs" ? bibliographyPageBlocks(node) : [node]));
+        } else if (node.nodeType === 3 && node.textContent.trim()) {
+          const paragraph = doc.createElement("p");
+          paragraph.appendChild(node.cloneNode());
+          nodes.push(paragraph);
+          body.replaceChild(paragraph, node);
         }
-        if (hi - lo <= 2) break;
       }
-      return cut;
-    };
-    let prevLeftover = 0; // 上一页剩余未填空间
-    for (let p = 0; p < pageGroups.length; p++) {
-      const group = pageGroups[p];
-      let used = 0; // 本页已用高度
-      for (let gi = 0; gi < group.length; gi++) {
-        const index = group[gi];
-        const el = nodes[index];
-        const h = Number(heights[index]) || 0;
-        const lh = lineHeightOf(el) || 24;
-        const minLines = 2;
-        // ① 页首节点：上一页还有 ≥2 行空间时，边界切分回填上一页
-        if (PARAGRAPH_SPLIT_ENABLED && gi === 0 && p > 0 && prevLeftover >= minLines * lh && isSplittableParagraph(el)) {
-          const plan = planParagraphSplit((el.textContent || "").length, h, lh, prevLeftover, minLines);
-          if (plan.splittable) {
-            const cut = refineSplitCut(el, plan.cutChars, prevLeftover);
-            const restEl = splitParagraphAt(doc, el, cut);
-            restEl.classList.add("mew-p-cont");
-            containers[p].appendChild(restEl);
-            // 前半必须显式移入上一页容器：el 此刻还挂在第一页的测量容器里，
-            // 若不移走，所有被切段的前半都会堆到第 1 页、打乱全文顺序
-            containers[p - 1].appendChild(el);
-            used = Math.max(1, h - prevLeftover); // 本页以余段开始
-            prevLeftover = 0; // 上一页已被填满
+      if (!nodes.length) return;
+
+      const makePage = () => {
+        const page = doc.createElement("div");
+        page.className = "mew-page";
+        const content = doc.createElement("div");
+        content.className = "mew-page-content";
+        page.appendChild(content);
+        return { page, content };
+      };
+      const measure = makePage();
+      body.appendChild(measure.page);
+      measure.content.append(...nodes);
+      const pageStyle = win.getComputedStyle(measure.page);
+      const verticalPadding = parseFloat(pageStyle.paddingTop) + parseFloat(pageStyle.paddingBottom);
+      const available = 1123 - verticalPadding;
+      if (!(available > 0) || !measure.content.getBoundingClientRect().width) {
+        body.replaceChildren(...original);
+        return;
+      }
+      for (const img of measure.content.querySelectorAll("img")) {
+        if (img.getBoundingClientRect().height > available - 24) {
+          img.style.maxHeight = available - 24 + "px";
+          img.style.width = "auto";
+        }
+      }
+      measure.content.replaceChildren();
+      const pages = [];
+      const content = measure.content;
+      const pageBottom = content.getBoundingClientRect().top + available;
+      const splitEnabled = this.plugin.exportSettings.paragraphSplit !== false;
+      const finishPage = () => {
+        const page = makePage();
+        page.content.append(...content.children);
+        pages.push(page);
+      };
+
+      for (const node of nodes) {
+        let next = node;
+        for (;;) {
+          content.appendChild(next);
+          if (next.getBoundingClientRect().bottom <= pageBottom) break;
+
+          const parts = splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
+          if (parts) {
+            next.replaceWith(parts.head);
+            finishPage();
+            next = parts.tail;
             continue;
           }
-        }
-        const remainingNow = avail - used;
-        // ② 本页装不下：可切段落切成两段，前半填满本页，余段紧随其后，
-        //    本页后续节点接在余段之后（标题后大段落放不下同样适用）
-        if (PARAGRAPH_SPLIT_ENABLED && h > remainingNow && remainingNow >= minLines * lh && isSplittableParagraph(el)) {
-          const plan = planParagraphSplit((el.textContent || "").length, h, lh, remainingNow, minLines);
-          if (plan.splittable) {
-            const cut = refineSplitCut(el, plan.cutChars, remainingNow);
-            const restEl = splitParagraphAt(doc, el, cut);
-            restEl.classList.add("mew-p-cont");
-            containers[p].appendChild(el); // 前半（从测量容器移入本页）
-            containers[p].appendChild(restEl); // 余段；本页后续节点接在其后
-            used = avail; // 前半按剩余空间填满
-            prevLeftover = 0;
-            continue;
+
+          const headings = [];
+          let before = next.previousElementSibling;
+          while (before && /^h[1-6]$/i.test(before.tagName)) {
+            headings.unshift(before);
+            before = before.previousElementSibling;
           }
+          // An indivisible block may be taller than a full page.
+          if (!before) break;
+          next.remove();
+          for (const heading of headings) heading.remove();
+          finishPage();
+          content.append(...headings);
         }
-        containers[p].appendChild(el);
-        used += h;
       }
-      prevLeftover = avail - used;
+      if (content.firstElementChild) finishPage();
+      pages.forEach(({ page }, index) => {
+        const pageNo = doc.createElement("div");
+        pageNo.className = "mew-page-no";
+        pageNo.textContent = (index + 1) + " / " + pages.length;
+        page.appendChild(pageNo);
+      });
+      body.replaceChildren(banner, ...pages.map(({ page }) => page));
+      body.dataset.paginated = "1";
+    } catch (error) {
+      body.replaceChildren(...original);
+      console.error("[md-export-word] Preview pagination failed", error);
     }
-    // 完整性校验：重排后所有节点必须按原始顺序、恰好出现一次。
-    // 切分/回填/空页丢弃叠加后一旦出现乱序或丢失，立即回退安全分页
-    // （按原始顺序整块分配，牺牲切分保内容），不再让问题内容呈现。
-    const posIndex = new Map(nodes.map((n, i) => [n, i]));
-    const seen = new Set();
-    const seq = [];
-    let ordered = true;
-    let prevIdx = -1;
-    for (const c of containers) {
-      for (const child of Array.from(c.children)) {
-        const i = posIndex.get(child);
-        if (i === undefined || seen.has(i)) { ordered = false; continue; }
-        seen.add(i);
-        if (i <= prevIdx) ordered = false;
-        prevIdx = i;
-        seq.push(i);
-      }
-    }
-    if (!ordered || seen.size !== nodes.length) {
-      new Notice(t("preview.orderSafetyFallback"), 12000);
-      // 安全模式：按原始顺序与原始分组重新分配（不做切分/回填/孤行处理）
-      for (let p = 0; p < pageGroups.length; p++) {
-        for (const index of pageGroups[p]) containers[p].appendChild(nodes[index]);
-      }
-    }
-    // 页码（近似页序，与 Word 实际分页可能有差异）
-    for (let p = 0; p < containers.length; p++) {
-      const pageEl = containers[p].parentNode;
-      const pageNo = doc.createElement("div");
-      pageNo.className = "mew-page-no";
-      pageNo.textContent = (p + 1) + " / " + containers.length;
-      pageEl.appendChild(pageNo);
-    }
-    const banner = doc.body.querySelector(".mew-preview-banner");
-    if (banner) doc.body.insertBefore(banner, doc.body.firstChild);
   }
 }
 
@@ -717,6 +633,9 @@ function downscaleImage(buffer, mime, maxWidth) {
   });
 }
 
+const previewRequests = new WeakMap();
+let nextPreviewRequest = 0;
+
 export async function runExportPreview(plugin, file, config, silent = false) {
   const t = plugin.t.bind(plugin);
   if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
@@ -730,6 +649,9 @@ export async function runExportPreview(plugin, file, config, silent = false) {
   if (!silent) {
     new Notice(t("preview.working"));
   }
+  const request = ++nextPreviewRequest;
+  previewRequests.set(plugin, request);
+  const isLatest = () => previewRequests.get(plugin) === request;
   const runtimeRoot = plugin.getRuntimeRoot();
   const runtimePaths = runtimeRoot ? plugin.runtimePaths(runtimeRoot) : null;
   const pandocPath = runtimePaths && runtimePaths.pandoc;
@@ -760,7 +682,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
 
     const workDir = path.join(os.tmpdir(), "md-export-word-preview");
     fs.mkdirSync(workDir, { recursive: true });
-    const stamp = String(Date.now());
+    const stamp = process.pid + "-" + Date.now() + "-" + request;
     const sourcePath = path.join(workDir, "preview-source-" + stamp + ".md");
     const htmlPath = path.join(workDir, "preview-output-" + stamp + ".html");
     fs.writeFileSync(sourcePath, text, "utf8");
@@ -883,14 +805,15 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         bodyHtml = applyTableCaptions(en.html, numbers, titles, en.captions, tableCaptions);
         bodyHtml = stripCellAlignment(bodyHtml);
         bodyHtml = applyEqRowLayout(bodyHtml);
-        return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then((withImages) => {
+        return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then(async (withImages) => {
+          if (!isLatest()) return;
           // 打印对话框的建议文件名取自文档标题——用笔记名（与导出 Word 一致）。
           // 横幅带渲染时间与插件版本：面板会保留上一次的内容，且插件代码
           // 只有禁用/启用才更新——时间戳+版本号让"新代码旧渲染"一目了然。
           const renderedAt = new Date();
           const hh = String(renderedAt.getHours()).padStart(2, "0");
           const mm = String(renderedAt.getMinutes()).padStart(2, "0");
-          const pluginVersion = (this.plugin && this.plugin.manifest && this.plugin.manifest.version) || "";
+          const pluginVersion = plugin.manifest?.version || "";
           const banner =
             t("preview.banner") + " · v" + pluginVersion + " · " + hh + ":" + mm;
           // 英文稿首行缩进按半角字符（与正式导出一致）
@@ -908,8 +831,9 @@ export async function runExportPreview(plugin, file, config, silent = false) {
           const leaf = existing || plugin.app.workspace.getRightLeaf(false);
           if (!leaf) return;
           if (!existing) {
-            leaf.setViewState({ type: PREVIEW_VIEW_TYPE, active: true });
+            await leaf.setViewState({ type: PREVIEW_VIEW_TYPE, active: true });
           }
+          if (!isLatest()) return;
           plugin.app.workspace.revealLeaf(leaf);
           const view = leaf.view;
           if (view && view.setPreview) {
@@ -945,7 +869,7 @@ export function annotateCitationAnchors(html) {
   );
   // 兜底：未被 citeproc 链接的多条目簇（span 内无 <a），按分号拆分。
   anchored = anchored.replace(
-    /(<span class="citation"[^>]*data-cites="([^"]+)"[^>]*>)([\s\S]*?)(<\/span>)/gi,
+    /(<span\s+class="citation"[^>]*data-cites="([^"]+)"[^>]*>)([\s\S]*?)(<\/span>)/gi,
     (match, head, keysAttr, body, tail) => {
       if (/<a\s/i.test(body)) return match; // 已有锚点，交给上面的归一化结果
       const keys = keysAttr.split(/\s+/).filter(Boolean);

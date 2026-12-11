@@ -64,7 +64,7 @@ export function parseBibLanguages(bibText) {
 // 汉字占比推断。返回 "zh" | "west"。
 export function entryLanguageType(langRaw, text) {
   const lang = String(langRaw || "").trim().toLowerCase();
-  if (/^(zh|ch|cn)/.test(lang)) return "zh";
+  if (/^(?:(?:zh|zho|chi|cmn|yue|cn)(?:[-_]|$)|chinese$|中文$|汉语$|漢語$|普通话$|普通話$)/.test(lang)) return "zh";
   if (lang) return "west";
   return isChineseEntry(text) ? "zh" : "west";
 }
@@ -263,7 +263,7 @@ export async function resolvePreviewImages(html, sourcePath, vaultRoot, downscal
 // 分号拆分 + 剥离标签后的汉字占比（历史 bug：href 等标签字母参与占比，
 // 中文条目被误判成英文、等被换成 et al.）。
 export function applyCitationLanguageFix(html, langMap) {
-  return html.replace(/(<span class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
+  return html.replace(/(<span\s+class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
     if (!body.includes("等") && !body.includes("et al.")) return match;
     const getLang = (key) => (langMap && typeof langMap.get === "function" ? langMap.get(String(key || "").toLowerCase()) : undefined);
     let out = "";
@@ -286,9 +286,7 @@ function fixItemLanguageText(text, langRaw) {
   const plain = text.replace(/<[^>]*>/g, "");
   if (!plain.trim()) return text;
   const type = entryLanguageType(langRaw, plain);
-  return type === "zh"
-    ? text.replace(/et al\./gi, "等")
-    : text.replace(/等/g, "et al.");
+  return normalizeAuthorOmission(text, type);
 }
 
 // 无 key 的文本段（锚点间分隔符或未锚点的整簇）：按分号切段，
@@ -425,30 +423,27 @@ export function fixResidualCrossrefsDoc(doc, labelNumbers, labelTitles) {
   }
 }
 
-// GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
-// 按条目汉字占比（≥8% 视为中文条目）把拉丁条目的「等」改回 et al.。
-// DOM 层 等/et al. 兜底：只处理文献表条目（csl-entry）。正文引用簇已由
-// 字符串层（applyCitationLanguageFix）在 iframe 载入前处理完，这里不再
-// 碰 span.citation——旧版在此处用 span.textContent 重写，会把簇内的
-// 条目锚点压平成纯文本，破坏点击跳转。条目语言同样优先 Zotero 字段。
+// Replace author omission markers without rewriting titles, names or HTML.
+function normalizeAuthorOmission(text, type) {
+  return type === "zh"
+    ? text.replace(/\bet\s+al\./gi, "等")
+    : text.replace(/(^|\s)等(?=\s*(?:[,，.．。;；)）]|$))/g, "$1et al.");
+}
+
+// Browser parsing handles line breaks, attribute order, and nested citation markup.
 export function fixCitationLanguageDoc(doc, langMap) {
-  const getLang = (key) => (langMap && typeof langMap.get === "function" ? langMap.get(String(key || "").toLowerCase()) : undefined);
-  for (const entry of Array.from(doc.querySelectorAll("div#refs .csl-entry"))) {
-    const text = entry.textContent || "";
-    if (!text.includes("等") && !text.includes("et al.")) continue;
-    const host = entry.closest("[id]") || entry.parentNode;
-    const id = host && host.id ? host.id : "";
-    const langRaw = getLang(id.replace(/^ref-/, ""));
-    const type = entryLanguageType(langRaw, text);
-    const want = type === "zh" ? "等" : "et al.";
-    const other = type === "zh" ? /et al\./gi : /等/g;
-    const walker = doc.createTreeWalker(entry, 4); // SHOW_TEXT
-    const nodes = [];
+  const references = [...doc.querySelectorAll("div#refs .csl-entry")];
+  const citations = [...doc.querySelectorAll('.citation a[href^="#ref-"]')];
+  for (const element of [...references, ...citations]) {
+    const id = element.getAttribute("href")?.slice(1) || element.closest('[id^="ref-"]')?.id || "";
+    let key = id.replace(/^ref-/, "");
+    try { key = decodeURIComponent(key); } catch { /* Keep the original key. */ }
+    const type = entryLanguageType(langMap?.get(key.toLowerCase()), element.textContent || "");
+    const walker = doc.createTreeWalker(element, 4);
     let node;
     while ((node = walker.nextNode())) {
-      if (node.textContent && (node.textContent.includes("等") || /et al\./i.test(node.textContent))) nodes.push(node);
+      node.nodeValue = normalizeAuthorOmission(node.nodeValue, type);
     }
-    for (node of nodes) node.nodeValue = node.nodeValue.replace(other, want);
   }
 }
 
@@ -593,13 +588,14 @@ export function buildPreviewCss(config = {}) {
     ".mew-page p{margin:0;text-align:justify;text-indent:" + textIndent + ";}",
     // 跨页段落的续段（下一页开头那半段）不带首行缩进，与 Word 一致
     ".mew-page p.mew-p-cont{text-indent:0;}",
-    ".mew-page h1.title{font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
+    ".mew-page p.mew-p-break{text-align-last:justify;}",
+    ".mew-page h1.title{text-align:center;font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
     "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:0;}",
     ".mew-page figure{margin:0;text-align:center;}.mew-page figure img{max-width:100%;}",
     ".mew-page figcaption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";}",
     ".mew-page p:has(>img){text-indent:0;text-align:center;}",
     ".mew-page h1,.mew-page h2,.mew-page h3,.mew-page h4{text-indent:0;font-weight:bold;line-height:" + L(f.heading_line_spacing, 1.5) + ";margin:0;}",
-    ".mew-page h1{font-size:" + ptToPx(f.heading1_size_pt) + ";text-align:center;}",
+    ".mew-page h1{font-size:" + ptToPx(f.heading1_size_pt) + ";text-align:left;}",
     ".mew-page h2{font-size:" + ptToPx(f.heading2_size_pt) + ";}",
     ".mew-page h3{font-size:" + ptToPx(f.heading3_size_pt) + ";}",
     ".mew-page h4{font-size:" + ptToPx(f.heading4_size_pt) + ";}",
@@ -607,7 +603,8 @@ export function buildPreviewCss(config = {}) {
     ".mew-page th,.mew-page td{border:none;padding:3px 6px;vertical-align:middle !important;text-align:center !important;text-indent:0;min-width:3.5em;word-break:break-word;}",
     ".mew-page thead th{border-bottom:1px solid #000;font-weight:normal;}",
     ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
-    ".mew-page math{font-size:" + ptToPx(f.formula_size_pt) + ";font-family:'Cambria Math','STIX Two Math','Times New Roman'," + String(f.east_asia_font).replace(/'/g, "") + ",serif;}",
+    ".mew-page math{font-size:inherit;font-family:'Cambria Math','STIX Two Math','Times New Roman'," + String(f.east_asia_font).replace(/'/g, "") + ",serif;}",
+    '.mew-page math[display="block"]{font-size:' + ptToPx(f.formula_size_pt) + ";}",
     ".mew-eq-row{display:flex;align-items:center;margin:0;}",
     ".mew-eq-body{flex:1 1 auto;text-align:center;text-indent:0;}",
     ".mew-eq-no{flex-shrink:0;margin-left:1em;text-indent:0;}",
@@ -623,7 +620,7 @@ export function buildPreviewCss(config = {}) {
     ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:#888;}",
     ".mew-flash{background:#fff3a3;outline:2px solid #f59e0b;outline-offset:2px;transition:background .8s ease,outline-color .8s ease;}",
     "div#refs{text-indent:0;}",
-    "div#refs p,div#refs .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}",
+    "div#refs p,div#refs .csl-entry,.mew-reference-section p,.mew-reference-section .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}",
     // 打印 / 导出 PDF：隐藏界面元素、每张 A4 纸独占一页。打印页高必须用
     // 297mm 与 @page 精确相等——用 1123px 会让每页多出约 0.5px，逐页累积
     // 后 PDF 分割线漂移、出现窄条空白页。末页取消 break-after，避免多出
@@ -733,7 +730,12 @@ export function buildDocTitleHtml(frontmatter, bodyHtml) {
   if (!title) return bodyHtml;
   const plain = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/\s+/g, "");
   const first = /^\s*<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(String(bodyHtml || ""));
-  if (first && plain(first[1]) === plain(title)) return bodyHtml;
+  if (first && plain(first[1]) === plain(title)) {
+    const doc = new DOMParser().parseFromString("<html><body>" + first[0] + "</body></html>", "text/html");
+    const heading = doc.body.firstElementChild;
+    heading.classList.add("title");
+    return heading.outerHTML + bodyHtml.slice(first[0].length);
+  }
   const escaped = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return '<h1 class="title">' + escaped + "</h1>\n" + String(bodyHtml || "");
 }
@@ -802,12 +804,104 @@ export function isSplittableParagraph(el) {
   const tag = String(el.tagName || "").toLowerCase();
   if (tag !== "p") return false;
   if (typeof el.querySelector === "function" && el.querySelector("img, figure, table, math")) return false;
-  if (el.classList && (el.classList.contains("mew-eq-row") || el.classList.contains("mew-p-cont"))) return false;
+  if (el.classList.contains("mew-eq-row")) return false;
   return true;
 }
 
 // 段落跨页切分规划：剩余空间能放下几行、切在哪一个字符附近。
 // 与 Word 的孤行控制一致：切分后两侧各至少保留 minLines 行，否则不切。
+// Pandoc groups the bibliography in one container. Paginate it at entry boundaries.
+export function bibliographyPageBlocks(node) {
+  const entries = Array.from(node.children);
+  if (!entries.length || entries.some(entry => !entry.matches(".csl-entry"))) return [node];
+  if (Array.from(node.childNodes).some(child => child.nodeType === 3 && child.textContent.trim())) return [node];
+  return entries.map((entry, index) => {
+    const block = node.cloneNode(false);
+    block.classList.add("mew-reference-section");
+    if (index > 0) {
+      block.removeAttribute("id");
+      block.removeAttribute("role");
+    }
+    block.appendChild(entry.cloneNode(true));
+    return block;
+  });
+}
+
+export function splitPreviewParagraph(node, pageBottom) {
+  if (!isSplittableParagraph(node)) return null;
+  const doc = node.ownerDocument;
+  const lineHeight = parseFloat(doc.defaultView.getComputedStyle(node).lineHeight) || 24;
+  const minHeadHeight = 2 * lineHeight - 1;
+  const minTailHeight = lineHeight - 1;
+  const bounds = node.getBoundingClientRect();
+  if (pageBottom - bounds.top < minHeadHeight || bounds.height < minHeadHeight + minTailHeight) return null;
+
+  const points = [];
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+  const collect = (parent) => {
+    Array.from(parent.childNodes).forEach((child, index) => {
+      if (child.nodeType === 3) {
+        for (const { index: offset } of segmenter.segment(child.data)) {
+          points.push([child, offset]);
+        }
+        points.push([child, child.length]);
+      } else if (child.nodeType === 1) {
+        // Keep citations, anchors, and inline scientific notation intact at page breaks.
+        if (child.matches("a, .citation, sup, sub, code, br, [id]")) {
+          points.push([parent, index], [parent, index + 1]);
+        } else {
+          collect(child);
+        }
+      }
+    });
+  };
+  collect(node);
+
+  const range = doc.createRange();
+  let best = null;
+  let low = 0;
+  let high = points.length - 1;
+  const parent = node.parentNode;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const [container, offset] = points[middle];
+    range.selectNodeContents(node);
+    range.setEnd(container, offset);
+    const head = node.cloneNode(false);
+    head.classList.add("mew-p-break");
+    head.appendChild(range.cloneContents());
+    range.selectNodeContents(node);
+    range.setStart(container, offset);
+    const tail = node.cloneNode(false);
+    tail.classList.add("mew-p-cont");
+    tail.removeAttribute("id");
+    tail.appendChild(range.cloneContents());
+
+    parent.replaceChild(head, node);
+    let headFits;
+    let headHeight;
+    let tailHeight;
+    try {
+      const box = head.getBoundingClientRect();
+      headFits = box.bottom <= pageBottom;
+      headHeight = box.height;
+      if (headFits) {
+        parent.replaceChild(tail, head);
+        tailHeight = tail.getBoundingClientRect().height;
+      }
+    } finally {
+      parent.replaceChild(node, tail.parentNode === parent ? tail : head);
+    }
+    if (!headFits || tailHeight < minTailHeight || !tail.textContent.trim()) {
+      high = middle - 1;
+    } else {
+      if (headHeight >= minHeadHeight) best = { head, tail };
+      low = middle + 1;
+    }
+  }
+  return best;
+}
+
 export function planParagraphSplit(textLen, blockHeight, lineHeight, remaining, minLines) {
   const min = Number(minLines) >= 1 ? Number(minLines) : 2;
   const h = Number(blockHeight) || 0;

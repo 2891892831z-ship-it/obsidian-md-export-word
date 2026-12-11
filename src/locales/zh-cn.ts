@@ -57,6 +57,8 @@ export const zhCN = {
   "settings.autoOpen.name": "导出成功后自动打开 Word",
   "settings.autoOpen.desc":
     "默认开启；只有导出和自动自检均成功时才会打开生成的 .docx。",
+  "settings.paragraphSplit.name": "预览段落跨页续行",
+  "settings.paragraphSplit.desc": "长段落在下一页续排。关闭后按整段分页。",
   "settings.scrollSync.name": "预览与编辑器双向滚动同步",
   "settings.scrollSync.desc":
     "默认关闭：两侧各自独立滚动。开启后滚动任一侧另一侧按比例跟随。",

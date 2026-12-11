@@ -196,6 +196,32 @@ check("⑪b DOM 层不压平引用簇锚点（跳转被破坏回归）", () => {
 
 // ── 历史问题清单完 ──
 
+check("参考文献可按条目分页且保留唯一锚点", () => {
+  const { document } = parseHTML('<html><body><div id="refs" role="doc-bibliography"><div id="ref-A" class="csl-entry">A</div><div id="ref-B" class="csl-entry">B</div></div></body></html>');
+  const source = document.getElementById("refs");
+  const blocks = lib.bibliographyPageBlocks(source);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].id, "refs");
+  assert.equal(blocks[1].id, "");
+  assert.deepEqual(blocks.map(block => block.firstElementChild.id), ["ref-A", "ref-B"]);
+  assert.equal(source.children.length, 2);
+});
+
+check("跨行和重排属性的引文按条目语言修正，保留作者和锚点", () => {
+  const html = '<span data-cites="CN EN"\r\nclass="citation">（<a role="doc-biblioref" href="#ref-EN"><i>Cao C</i> 等, 2025</a>; <a href="#ref-CN">陈某 等, 2023</a>）</span>';
+  const { document } = parseHTML("<html><body>" + html + "</body></html>");
+  lib.fixCitationLanguageDoc(document, new Map([["en", "en-US"], ["cn", "中文"]]));
+  assert.equal(document.querySelector('[href="#ref-EN"]').textContent, "Cao C et al., 2025");
+  assert.equal(document.querySelector('[href="#ref-CN"]').textContent, "陈某 等, 2023");
+  assert.equal(document.querySelector("i").textContent, "Cao C");
+});
+
+check("任意位置的行内公式继承父元素字号", () => {
+  const css = lib.buildPreviewCss({formula_size_pt: 15});
+  assert.match(css, /\.mew-page math\{font-size:inherit;/);
+  assert.match(css, /math\[display="block"\]\{font-size:20px;/);
+});
+
 check("⑫ 重排簇的锚点归一化（点郭刚跳钟锴回归）", () => {
   // GB/T 样式按引用编号重排簇内条目：源顺序 A;B，渲染顺序 B;A。
   // 每条锚点必须用自己 href 里的 key，绝不能按位置配 data-cites 的 key。
@@ -430,7 +456,15 @@ check("㉞ frontmatter 标题注入（预览无大标题回归）", () => {
   assert.ok(out.includes(">摘要</h1>"), "正文摘要标题保留");
   // 英文稿：正文已有同名 H1 → 不重复注入
   const en = "<h1 class=\"title\">Controls of Faulting</h1><p>text</p>";
-  assert.equal(lib.buildDocTitleHtml({ title: "Controls of Faulting" }, en), en, "正文已有同名标题不注入");
+  const { window } = parseHTML("<html></html>");
+  globalThis.DOMParser = window.DOMParser;
+  try {
+    const result = lib.buildDocTitleHtml({ title: "Controls of Faulting" }, en);
+    assert.equal([...result.matchAll(/<h1\b/g)].length, 1);
+    assert.match(result, /class="title"/);
+  } finally {
+    delete globalThis.DOMParser;
+  }
   // 无标题元数据：原样返回
   assert.equal(lib.buildDocTitleHtml({}, body), body);
   // 特殊字符转义
