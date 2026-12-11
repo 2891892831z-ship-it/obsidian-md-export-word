@@ -37,6 +37,38 @@ var import_node_child_process3 = require("node:child_process");
 var fs8 = __toESM(require("node:fs"), 1);
 var path8 = __toESM(require("node:path"), 1);
 
+// src/export-fonts.ts
+var DEFAULT_EAST_ASIA_FONT = "\u5B8B\u4F53";
+var DEFAULT_WESTERN_FONT = "Times New Roman";
+var EAST_ASIA_FONTS = [
+  DEFAULT_EAST_ASIA_FONT,
+  "\u9ED1\u4F53",
+  "\u6977\u4F53",
+  "\u4EFF\u5B8B",
+  "\u5FAE\u8F6F\u96C5\u9ED1",
+  "\u7B49\u7EBF",
+  "\u601D\u6E90\u5B8B\u4F53",
+  "\u601D\u6E90\u9ED1\u4F53",
+  "PingFang SC",
+  "Noto Serif CJK SC",
+  "Noto Sans CJK SC"
+];
+var WESTERN_FONTS = [
+  DEFAULT_WESTERN_FONT,
+  "Arial",
+  "Calibri",
+  "Cambria",
+  "Aptos",
+  "Georgia",
+  "Garamond",
+  "Palatino Linotype",
+  "Helvetica",
+  "Verdana"
+];
+function effectiveEastAsiaFont(config, english) {
+  return english && config.use_east_asia_font_in_english !== true ? config.western_font || DEFAULT_WESTERN_FONT : config.east_asia_font || DEFAULT_EAST_ASIA_FONT;
+}
+
 // src/output-path.ts
 var import_node_fs = require("node:fs");
 var path = __toESM(require("node:path"), 1);
@@ -1507,13 +1539,17 @@ var en = {
   "format.eastAsiaFont.default": "Default: {font}",
   "format.westernFont.name": "Latin and numeric font",
   "format.westernFont.default": "Default: {font}",
+  "format.font.followWestern": "Use the Latin and numeric font",
+  "format.font.followWesternDefault": "English manuscripts use the Latin and numeric font by default.",
+  "format.font.custom": "Custom font\u2026",
+  "format.font.customDesc": "Enter the font name shown in Word or your system.",
   "format.bodySize.name": "Body font size",
   "format.bodyLineSpacing.name": "Body line spacing",
   "format.bodyIndent.name": "Body first-line indent",
   "format.documentLanguage.name": "Manuscript language",
   "format.englishCaptions.name": "Include English figure/table captions",
   "format.englishCaptions.desc": "On by default: export existing English captions. Turn off to omit Figure Caption EN and Table Caption EN blocks from this Word output only. Markdown is unchanged; no translation is generated. Can be saved in a format preset.",
-  "format.documentLanguage.desc": "Defaults to the note's lang. English uses a two-halfwidth-character indent (1 em) and Times New Roman; Chinese uses two fullwidth characters (2 em). Body text is justified; settings remain editable.",
+  "format.documentLanguage.desc": "Defaults to the note's lang. English uses a two-halfwidth-character indent (1 em). Chinese uses two fullwidth characters (2 em). In English manuscripts, the East Asian font follows the Latin font by default and can be set separately.",
   "format.documentLanguage.zhCN": "Chinese",
   "format.documentLanguage.en": "English",
   "format.section.headings": "Title and headings",
@@ -1906,13 +1942,17 @@ var zhCN = {
   "format.eastAsiaFont.default": "\u9ED8\u8BA4\uFF1A{font}",
   "format.westernFont.name": "\u82F1\u6587\u548C\u6570\u5B57\u5B57\u4F53",
   "format.westernFont.default": "\u9ED8\u8BA4\uFF1A{font}",
+  "format.font.followWestern": "\u8DDF\u968F\u82F1\u6587\u548C\u6570\u5B57\u5B57\u4F53",
+  "format.font.followWesternDefault": "\u82F1\u6587\u7A3F\u9ED8\u8BA4\u8DDF\u968F\u82F1\u6587\u548C\u6570\u5B57\u5B57\u4F53\u3002",
+  "format.font.custom": "\u81EA\u5B9A\u4E49\u5B57\u4F53\u2026",
+  "format.font.customDesc": "\u8F93\u5165\u7CFB\u7EDF\u6216 Word \u4E2D\u663E\u793A\u7684\u5B57\u4F53\u540D\u79F0\u3002",
   "format.bodySize.name": "\u6B63\u6587\u5B57\u53F7",
   "format.bodyLineSpacing.name": "\u6B63\u6587\u884C\u8DDD",
   "format.bodyIndent.name": "\u6B63\u6587\u9996\u884C\u7F29\u8FDB",
   "format.documentLanguage.name": "\u7A3F\u4EF6\u8BED\u8A00",
   "format.englishCaptions.name": "\u5305\u542B\u82F1\u6587\u56FE\u9898\uFF0F\u8868\u9898",
   "format.englishCaptions.desc": "\u9ED8\u8BA4\u5F00\u542F\uFF0C\u5BFC\u51FA\u7A3F\u4EF6\u4E2D\u5DF2\u6709\u7684\u5BF9\u5E94\u82F1\u6587\u9898\u540D\u3002\u5173\u95ED\u540E\u4EC5\u4ECE\u672C\u6B21 Word \u8F93\u51FA\u4E2D\u7701\u7565 Figure Caption EN \u548C Table Caption EN \u9898\u6CE8\u5757\uFF0C\u4E0D\u4FEE\u6539 Markdown\uFF0C\u4E5F\u4E0D\u81EA\u52A8\u751F\u6210\u7FFB\u8BD1\u3002\u53EF\u4FDD\u5B58\u5230\u683C\u5F0F\u65B9\u6848\u3002",
-  "format.documentLanguage.desc": "\u9ED8\u8BA4\u6CBF\u7528\u7B14\u8BB0 lang\uFF1B\u82F1\u6587\u7A3F\u9996\u884C\u7F29\u8FDB\u4E24\u4E2A\u534A\u89D2\u5B57\u7B26\u5BBD\uFF081 em\uFF09\u3001\u5168\u5B57\u4F53\u65B0\u7F57\u9A6C\uFF0C\u4E2D\u6587\u7A3F\u9996\u884C\u7F29\u8FDB\u4E24\u4E2A\u5168\u89D2\u5B57\u5BBD\uFF082 em\uFF09\u3002\u6B63\u6587\u5747\u4E24\u7AEF\u5BF9\u9F50\uFF0C\u53EF\u7EE7\u7EED\u8C03\u6574\u3002",
+  "format.documentLanguage.desc": "\u9ED8\u8BA4\u6CBF\u7528\u7B14\u8BB0\u7684 lang\u3002\u82F1\u6587\u7A3F\u9996\u884C\u7F29\u8FDB\u4E24\u4E2A\u534A\u89D2\u5B57\u7B26\u5BBD\uFF081 em\uFF09\uFF0C\u4E2D\u6587\u7A3F\u9996\u884C\u7F29\u8FDB\u4E24\u4E2A\u5168\u89D2\u5B57\u7B26\u5BBD\uFF082 em\uFF09\u3002\u82F1\u6587\u7A3F\u7684\u4E2D\u6587\u5B57\u4F53\u9ED8\u8BA4\u8DDF\u968F\u897F\u6587\u5B57\u4F53\uFF0C\u53EF\u5355\u72EC\u8BBE\u7F6E\u3002",
   "format.documentLanguage.zhCN": "\u4E2D\u6587\u7A3F",
   "format.documentLanguage.en": "\u82F1\u6587\u7A3F",
   "format.section.headings": "\u9898\u76EE\u4E0E\u6807\u9898",
@@ -3012,7 +3052,7 @@ function previewWordSnapshot(source, imageFiles, config = {}) {
   snapshot.head.prepend(meta);
   const prefix = "MEW" + (0, import_node_crypto2.randomUUID)().replaceAll("-", "") + "_";
   const pageStyle = win.getComputedStyle(pages[0].parentElement);
-  const westernFont = config.western_font || "Times New Roman";
+  const westernFont = config.western_font || DEFAULT_WESTERN_FONT;
   const english = /^en(?:[-_]|$)/i.test(source.documentElement.lang || config.document_language || "");
   const margins = Object.fromEntries(["top", "right", "bottom", "left"].map((side) => [
     side,
@@ -3025,7 +3065,7 @@ function previewWordSnapshot(source, imageFiles, config = {}) {
     pageOrientations: pages.map((page) => page.parentElement?.hasAttribute("data-mew-landscape") ? "landscape" : "portrait"),
     title: source.querySelector(".mew-page h1.title")?.textContent?.replace(/\s+/g, " ").trim() || "",
     westernFont,
-    eastAsiaFont: english ? westernFont : config.east_asia_font || "\u5B8B\u4F53",
+    eastAsiaFont: effectiveEastAsiaFont(config, english),
     paragraphStyles: {},
     characterStyles: {},
     images: [],
@@ -3963,10 +4003,12 @@ function mapScrollRatio(sourceTop, sourceMax, targetMax) {
   const ratio = Math.min(1, Math.max(0, sTop / sMax));
   return Math.round(ratio * tMax);
 }
+function quoteCssFont(font) {
+  return "'" + font.replace(/['\\<\n\r\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `) + "'";
+}
 function buildPreviewCss(config = {}) {
   const f = {
-    east_asia_font: "\u5B8B\u4F53",
-    western_font: "Times New Roman",
+    western_font: DEFAULT_WESTERN_FONT,
     body_size_pt: 12,
     body_line_spacing: 1.5,
     body_first_line_chars: 2,
@@ -3992,7 +4034,9 @@ function buildPreviewCss(config = {}) {
   const imageOverflow = 2 * Math.min(margins.left, margins.right);
   const indentChars = Number.isFinite(indent) && indent >= 0 ? indent : 2;
   const textIndent = (f.doc_language === "en" ? indentChars / 2 : indentChars) + "em";
-  const westernFont = "'" + String(f.western_font).replace(/'/g, "") + "'";
+  const westernFont = quoteCssFont(f.western_font || DEFAULT_WESTERN_FONT);
+  const eastAsiaFont = quoteCssFont(effectiveEastAsiaFont(f, f.doc_language === "en"));
+  const textFonts = westernFont + "," + eastAsiaFont + ",serif";
   const lineFactor = 1.3;
   const L = (value, dflt) => {
     const multiple = Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : dflt;
@@ -4000,7 +4044,7 @@ function buildPreviewCss(config = {}) {
   };
   return [
     "body{margin:0;padding:34px 0 40px;background:#e3e3e3;color:#1a1a1a;",
-    "font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;",
+    "font-family:" + textFonts + ";",
     "font-size:" + ptToPx(f.body_size_pt) + ";line-height:" + L(f.body_line_spacing, 1.5) + ";}",
     // 横幅不悬浮：随内容滚动。此前 position:fixed 让横幅永远钉在面板
     // 顶部，文档滚到中部时横幅仍在"顶部"，用户会误以为标题/摘要丢失。
@@ -4012,7 +4056,7 @@ function buildPreviewCss(config = {}) {
     ".mew-page[data-mew-landscape]{width:1123px;min-height:794px;}",
     ".mew-page[data-mew-landscape]>.mew-page-content{min-height:calc(794px - " + margins.top + "cm - " + margins.bottom + "cm);}",
     ".mew-page-no{position:absolute;bottom:" + margins.bottom / 2.5 + "cm;left:0;right:0;text-align:center;color:#4a4a4a;",
-    "font-size:" + ptToPx(9) + ";font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;text-indent:0;}",
+    "font-size:" + ptToPx(9) + ";font-family:" + textFonts + ";text-indent:0;}",
     "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
     // Word 正文段落段前/段后均为 0（styles 实测 line=360 before=0 after=0），段间距保持一致
     ".mew-page p{margin:0;text-align:justify;text-indent:" + textIndent + ";}",
@@ -4038,7 +4082,7 @@ function buildPreviewCss(config = {}) {
     ".mew-page thead th{border-bottom:1px solid #000;font-weight:normal;}",
     "@media screen{.mew-table-selected th,.mew-table-selected td{box-shadow:inset -1px -1px #b3bdcc;}.mew-table-guides{position:absolute;z-index:2;pointer-events:none;}.mew-table-grip{position:absolute;top:0;height:100%;width:20px;transform:translateX(-50%);pointer-events:auto;cursor:col-resize;touch-action:none;}.mew-table-grip::before{content:'';position:absolute;top:0;bottom:0;left:calc(50% - .5px);border-left:1px dashed #7d95b7;}.mew-table-grip::after{content:'';position:absolute;top:4px;left:calc(50% - 4px);width:8px;height:12px;border:1px solid #7d95b7;border-radius:3px;background:white;}.mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging){background:#376bc233;outline:0;}.mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging)::before{border-left:2px solid #376bc2;}}",
     ".mew-page caption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
-    ".mew-page math{font-size:inherit;font-family:'Cambria Math','STIX Two Math','Times New Roman'," + String(f.east_asia_font).replace(/'/g, "") + ",serif;}",
+    ".mew-page math{font-size:inherit;font-family:'Cambria Math','STIX Two Math','Times New Roman'," + eastAsiaFont + ",serif;}",
     '.mew-page math[display="block"]{font-size:' + ptToPx(f.formula_size_pt) + ";}",
     ".mew-eq-row{display:flex;align-items:center;margin:0;}",
     ".mew-eq-body{flex:1 1 auto;text-align:center;text-indent:0;}",
@@ -5605,6 +5649,7 @@ DEFAULT_FORMAT_CONFIG: dict[str, Any] = {
     "include_english_captions": True,
     "east_asia_font": "\u5B8B\u4F53",
     "western_font": "Times New Roman",
+    "use_east_asia_font_in_english": False,
     "body_size_pt": 12.0,
     "body_line_spacing": 1.5,
     "body_first_line_chars": 2.0,
@@ -5681,7 +5726,10 @@ def load_format_config(raw_json: str | None) -> dict[str, Any]:
             raise ExportError("\u683C\u5F0F\u8BBE\u7F6E document_language \u5FC5\u987B\u662F zh-CN \u6216 en-US")
         config["document_language"] = language
 
-    for key in ("figure_reflow", "include_english_captions", "include_bibliography", "thesis_chapter_page_breaks"):
+    for key in (
+        "figure_reflow", "include_english_captions", "include_bibliography",
+        "thesis_chapter_page_breaks", "use_east_asia_font_in_english",
+    ):
         if key in supplied:
             value = supplied[key]
             if not isinstance(value, bool):
@@ -5994,12 +6042,11 @@ def language_aware_format_config(
     format_config: dict[str, Any],
     document_language: str | None,
 ) -> dict[str, Any]:
-    """Use one font in every Word font slot for English documents.
+    """Default to one font in every Word font slot for English documents.
 
-    Word may classify otherwise-ASCII punctuation in refreshed Zotero fields
-    through the East Asian font slot.  English documents therefore need the
-    configured Western font in all four slots.  Chinese and unspecified
-    documents retain the configured East Asian/Western font pairing.
+    Word may use the East Asian slot for ASCII punctuation in refreshed Zotero
+    fields. English manuscripts default to Western fonts in all slots. The
+    format dialog can set a separate East Asian font for mixed-script text.
     """
     effective = copy.deepcopy(format_config)
     # The format dialog supplies an explicit manuscript language.  Keep the
@@ -6008,7 +6055,7 @@ def language_aware_format_config(
     configured = normalize_document_language(format_config.get("document_language"))
     language = configured or normalize_document_language(document_language)
     effective["document_language"] = language
-    if is_english_document_language(language):
+    if is_english_document_language(language) and not effective.get("use_east_asia_font_in_english"):
         effective["east_asia_font"] = str(effective["western_font"])
     return effective
 
@@ -6127,9 +6174,7 @@ def patch_inherited_font_defaults(
 
     return {
         "document_language": normalize_document_language(document_language),
-        "english_all_western_slots": is_english_document_language(
-            document_language
-        ),
+        "english_all_western_slots": is_english_document_language(document_language) and east_asia == western,
         "east_asia_font": east_asia,
         "western_font": western,
         "styles_patched": patched_styles,
@@ -12638,8 +12683,9 @@ var DEFAULT_FORMAT = Object.freeze({
   document_language: "zh-CN",
   include_bibliography: true,
   include_english_captions: true,
-  east_asia_font: "\u5B8B\u4F53",
-  western_font: "Times New Roman",
+  east_asia_font: DEFAULT_EAST_ASIA_FONT,
+  western_font: DEFAULT_WESTERN_FONT,
+  use_east_asia_font_in_english: false,
   body_size_pt: 12,
   body_line_spacing: 1.5,
   body_first_line_chars: 2,
@@ -12822,6 +12868,11 @@ function detectedRuntimeTargetId() {
 }
 function cloneFormat(config = DEFAULT_FORMAT) {
   const resolved = { ...DEFAULT_FORMAT, ...config };
+  for (const key of ["east_asia_font", "western_font"]) {
+    const font = resolved[key];
+    resolved[key] = (typeof font === "string" ? font.trim() : "") || DEFAULT_FORMAT[key];
+  }
+  resolved.use_east_asia_font_in_english = resolved.use_east_asia_font_in_english === true;
   const margins = pageMarginsCm(config || {});
   delete resolved.margin_cm;
   for (const side of PAGE_MARGIN_SIDES) resolved[pageMarginKey(side)] = margins[side];
@@ -12830,7 +12881,7 @@ function cloneFormat(config = DEFAULT_FORMAT) {
 function formatSummary(config, t = DEFAULT_TRANSLATOR) {
   return t("format.summary", {
     documentLanguage: config.document_language === "en-US" ? "English" : "\u4E2D\u6587",
-    eastAsiaFont: config.east_asia_font,
+    eastAsiaFont: effectiveEastAsiaFont(config, config.document_language === "en-US"),
     westernFont: config.western_font,
     bodySize: config.body_size_pt,
     bodyLineSpacing: config.body_line_spacing,
@@ -13067,7 +13118,6 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
   defaultCommandFormat() {
     return cloneFormat({
       document_language: this.documentLanguage,
-      ...this.documentLanguage === "en-US" ? { body_first_line_chars: 2, east_asia_font: "Times New Roman" } : {},
       figure_reflow: this.figureReflowDefault
     });
   }
@@ -13161,6 +13211,69 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       });
     });
   }
+  addFontDropdown(container, name, key, choices, updateSummary) {
+    const t = this.plugin.t.bind(this.plugin);
+    const label = t(`format.${name}.name`);
+    const allowWestern = key === "east_asia_font" && this.config.document_language === "en-US";
+    const followsWestern = allowWestern && this.config.use_east_asia_font_in_english !== true;
+    const familyOption = (font) => `font:${font}`;
+    const current = this.config[key];
+    new import_obsidian3.Setting(container).setName(label).setDesc(allowWestern ? t("format.font.followWesternDefault") : t(`format.${name}.default`, { font: DEFAULT_FORMAT[key] })).addDropdown((dropdown) => {
+      const families = /* @__PURE__ */ new Set([...choices, current]);
+      for (const font of families) dropdown.addOption(familyOption(font), font);
+      if (allowWestern) dropdown.addOption("western", t("format.font.followWestern"));
+      dropdown.addOption("custom", t("format.font.custom"));
+      dropdown.selectEl.setAttribute("aria-label", label);
+      dropdown.selectEl.style.maxWidth = "min(240px, 42vw)";
+      dropdown.setValue(followsWestern ? "western" : familyOption(current));
+      dropdown.onChange((value) => {
+        if (value === "custom") {
+          dropdown.setValue(allowWestern && this.config.use_east_asia_font_in_english !== true ? "western" : familyOption(this.config[key]));
+          this.openCustomFont(label, this.config[key], (font) => {
+            if (!dropdown.selectEl.isConnected) return;
+            if (!families.has(font)) {
+              families.add(font);
+              dropdown.addOption(familyOption(font), font);
+              dropdown.selectEl.append(dropdown.selectEl.querySelector('option[value="custom"]'));
+            }
+            dropdown.setValue(familyOption(font));
+            this.config[key] = font;
+            if (allowWestern) this.config.use_east_asia_font_in_english = true;
+            updateSummary();
+          });
+          return;
+        }
+        if (allowWestern) this.config.use_east_asia_font_in_english = value !== "western";
+        if (value.startsWith("font:")) this.config[key] = value.slice("font:".length);
+      });
+    });
+  }
+  openCustomFont(label, current, apply) {
+    const t = this.plugin.t.bind(this.plugin);
+    const modal = new import_obsidian3.Modal(this.plugin.app).setTitle(t("format.font.custom"));
+    const form = modal.contentEl.createEl("form");
+    let input;
+    new import_obsidian3.Setting(form).setName(label).setDesc(t("format.font.customDesc")).addText((text) => {
+      text.setValue(current);
+      input = text.inputEl;
+      input.required = true;
+      input.setAttribute("aria-label", label);
+    });
+    new import_obsidian3.Setting(form).addButton((button) => {
+      button.setButtonText(t("common.continue")).setCta();
+      button.buttonEl.type = "submit";
+    }).addButton((button) => button.setButtonText(t("common.cancel")).onClick(() => modal.close()));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const font = input.value.trim();
+      if (!font) return;
+      modal.close();
+      apply(font);
+    });
+    modal.open();
+    input.focus();
+    input.select();
+  }
   render() {
     const { contentEl } = this;
     const t = this.plugin.t.bind(this.plugin);
@@ -13181,7 +13294,8 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       const styleLabel = selectedStyle?.title || this.citationReport.style;
       const english = this.config.document_language === "en-US", uiEnglish = this.plugin.getLanguage() === "en";
       const indent = Number(this.config.body_first_line_chars) * (english ? 0.5 : 1);
-      const lines = uiEnglish ? ["Current export format", `Manuscript: ${english ? "English" : "Chinese"}`, `Font: ${english ? this.config.western_font : this.config.east_asia_font + " / " + this.config.western_font}`, `Body: ${this.config.body_size_pt} pt; line spacing ${this.config.body_line_spacing}`, `First-line indent: ${indent} em; alignment: justified`, `CSL: ${this.citationReport.style || "Global/default citation style"}`] : ["\u672C\u6B21\u5B9E\u9645\u5BFC\u51FA\u683C\u5F0F", `\u7A3F\u4EF6\uFF1A${english ? "\u82F1\u6587" : "\u4E2D\u6587"}`, `\u5B57\u4F53\uFF1A${english ? this.config.western_font : this.config.east_asia_font + " / " + this.config.western_font}`, `\u6B63\u6587\uFF1A${this.config.body_size_pt} pt\uFF1B\u884C\u8DDD ${this.config.body_line_spacing} \u500D`, `\u9996\u884C\u7F29\u8FDB\uFF1A${indent} em\uFF1B\u6B63\u6587\u4E24\u7AEF\u5BF9\u9F50`, `\u5F15\u7528\u6837\u5F0F\uFF1A${this.citationReport.style || "\u5168\u5C40\uFF0F\u9ED8\u8BA4 CSL"}`];
+      const fonts = english && this.config.use_east_asia_font_in_english !== true ? this.config.western_font : `${this.config.east_asia_font} / ${this.config.western_font}`;
+      const lines = uiEnglish ? ["Current export format", `Manuscript: ${english ? "English" : "Chinese"}`, `Font: ${fonts}`, `Body: ${this.config.body_size_pt} pt; line spacing ${this.config.body_line_spacing}`, `First-line indent: ${indent} em; alignment: justified`, `CSL: ${this.citationReport.style || "Global/default citation style"}`] : ["\u672C\u6B21\u5B9E\u9645\u5BFC\u51FA\u683C\u5F0F", `\u7A3F\u4EF6\uFF1A${english ? "\u82F1\u6587" : "\u4E2D\u6587"}`, `\u5B57\u4F53\uFF1A${fonts}`, `\u6B63\u6587\uFF1A${this.config.body_size_pt} pt\uFF1B\u884C\u8DDD ${this.config.body_line_spacing} \u500D`, `\u9996\u884C\u7F29\u8FDB\uFF1A${indent} em\uFF1B\u6B63\u6587\u4E24\u7AEF\u5BF9\u9F50`, `\u5F15\u7528\u6837\u5F0F\uFF1A${this.citationReport.style || "\u5168\u5C40\uFF0F\u9ED8\u8BA4 CSL"}`];
       lines[lines.length - 1] = (uiEnglish ? "Citation style: " : "\u5F15\u7528\u6837\u5F0F\uFF1A") + (styleLabel || t("format.citationStyle.follow"));
       if (!selectedStyle && this.citationReport.issues?.length) lines.push((uiEnglish ? "Check: " : "\u9700\u6838\u5B9E\uFF1A") + this.citationReport.issues.join("\n"));
       if (this.previewOnly) lines[0] = t("preview.formatSummary");
@@ -13221,7 +13335,6 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       button.setButtonText(t("format.documentLanguage.zhCN")).onClick(() => {
         this.config.document_language = "zh-CN";
         this.config.body_first_line_chars = 2;
-        this.config.east_asia_font = "\u5B8B\u4F53";
         this.render();
       });
       if (this.config.document_language !== "en-US") button.setCta();
@@ -13229,7 +13342,6 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       button.setButtonText(t("format.documentLanguage.en")).onClick(() => {
         this.config.document_language = "en-US";
         this.config.body_first_line_chars = 2;
-        this.config.east_asia_font = this.config.western_font;
         this.render();
       });
       if (this.config.document_language === "en-US") button.setCta();
@@ -13284,24 +13396,8 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       });
     }
     contentEl.createEl("h3", { text: t("format.section.body") });
-    new import_obsidian3.Setting(contentEl).setName(t("format.eastAsiaFont.name")).setDesc(
-      t("format.eastAsiaFont.default", {
-        font: DEFAULT_FORMAT.east_asia_font
-      })
-    ).addText(
-      (text) => text.setValue(this.config.east_asia_font).onChange((value) => {
-        this.config.east_asia_font = value.trim() || DEFAULT_FORMAT.east_asia_font;
-      })
-    );
-    new import_obsidian3.Setting(contentEl).setName(t("format.westernFont.name")).setDesc(
-      t("format.westernFont.default", {
-        font: DEFAULT_FORMAT.western_font
-      })
-    ).addText(
-      (text) => text.setValue(this.config.western_font).onChange((value) => {
-        this.config.western_font = value.trim() || DEFAULT_FORMAT.western_font;
-      })
-    );
+    this.addFontDropdown(contentEl, "eastAsiaFont", "east_asia_font", EAST_ASIA_FONTS, updateSummary);
+    this.addFontDropdown(contentEl, "westernFont", "western_font", WESTERN_FONTS, updateSummary);
     this.addDropdown(
       contentEl,
       t("format.bodySize.name"),

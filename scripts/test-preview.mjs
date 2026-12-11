@@ -143,6 +143,13 @@ check("自定义图片宽度接受百分比和倍数", () => {
   }
 });
 
+check("预览按稿件语言和字体配置应用中西文字体", () => {
+  assert.match(lib.buildPreviewCss(), /font-family:'Times New Roman','宋体',serif;/);
+  const fonts = { doc_language: "en", east_asia_font: "楷体", western_font: "Georgia" };
+  assert.match(lib.buildPreviewCss(fonts), /font-family:'Georgia','Georgia',serif;/);
+  assert.match(lib.buildPreviewCss({ ...fonts, use_east_asia_font_in_english: true }), /font-family:'Georgia','楷体',serif;/);
+});
+
 check("① 换行 img 标签可被内联正则命中（图片裂图回归）", () => {
   const pattern = /(<img\b[^>]*?src=")([^"]+)(")/gi;
   const hits = [...html.matchAll(pattern)];

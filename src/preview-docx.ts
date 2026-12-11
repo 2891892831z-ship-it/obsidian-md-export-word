@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { promisify } from "node:util";
+import { DEFAULT_WESTERN_FONT, effectiveEastAsiaFont } from "./export-fonts";
 import { measureTableColumns } from "./preview-tables";
 import layoutScript from "./preview-docx-layout.py";
 
@@ -10,7 +11,7 @@ const run = promisify(execFile);
 const processOptions = { windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024 };
 
 export function previewWordSnapshot(source: Document, imageFiles: Map<string, string>, config: {
-  western_font?: string; east_asia_font?: string; document_language?: string;
+  western_font?: string; east_asia_font?: string; use_east_asia_font_in_english?: boolean; document_language?: string;
 } = {}) {
   const pages = Array.from(source.querySelectorAll<HTMLElement>("body > .mew-page > .mew-page-content"));
   const win = source.defaultView;
@@ -21,7 +22,7 @@ export function previewWordSnapshot(source: Document, imageFiles: Map<string, st
   snapshot.head.prepend(meta);
   const prefix = "MEW" + randomUUID().replaceAll("-", "") + "_";
   const pageStyle = win.getComputedStyle(pages[0].parentElement!);
-  const westernFont = config.western_font || "Times New Roman";
+  const westernFont = config.western_font || DEFAULT_WESTERN_FONT;
   const english = /^en(?:[-_]|$)/i.test(source.documentElement.lang || config.document_language || "");
   const margins = Object.fromEntries(["top", "right", "bottom", "left"].map(side => [
     side, parseFloat(pageStyle.getPropertyValue("padding-" + side))
@@ -31,7 +32,7 @@ export function previewWordSnapshot(source: Document, imageFiles: Map<string, st
     pageOrientations: pages.map(page => page.parentElement?.hasAttribute("data-mew-landscape") ? "landscape" : "portrait"),
     title: source.querySelector(".mew-page h1.title")?.textContent?.replace(/\s+/g, " ").trim() || "",
     westernFont,
-    eastAsiaFont: english ? westernFont : config.east_asia_font || "宋体",
+    eastAsiaFont: effectiveEastAsiaFont(config, english),
     paragraphStyles: {},
     characterStyles: {},
     images: [],

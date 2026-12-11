@@ -1,5 +1,6 @@
 """Targeted structural checks without starting Word or modifying manuscripts."""
 import importlib.util
+import json
 from pathlib import Path
 from lxml import etree
 
@@ -17,6 +18,17 @@ for language, indent, font in [('en-US', 2, 'Times New Roman'), ('zh-CN', 2, '�
     for fonts in styles.xpath('.//w:rFonts', namespaces=m.NS):
         assert fonts.get(m.W('ascii')) == 'Times New Roman'
         assert fonts.get(m.W('eastAsia')) == font
+
+custom = m.load_format_config(json.dumps(dict(document_language='en-US', east_asia_font='楷体',
+    western_font='Georgia', use_east_asia_font_in_english=True)))
+effective = m.language_aware_format_config(custom, 'en-US')
+assert effective['east_asia_font'] == '楷体'
+styles = etree.Element(m.W('styles'), nsmap={'w': m.W_NS})
+report = m.patch_inherited_font_defaults(styles, document_language='en-US', format_config=effective)
+assert not report['english_all_western_slots']
+fonts = styles.find('.//w:rFonts', m.NS)
+assert fonts.get(m.W('eastAsia')) == '楷体'
+assert fonts.get(m.W('ascii')) == 'Georgia'
 
 doc = etree.Element(m.W('document'), nsmap={'w': m.W_NS})
 body = etree.SubElement(doc, m.W('body'))

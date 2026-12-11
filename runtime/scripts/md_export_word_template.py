@@ -122,6 +122,7 @@ DEFAULT_FORMAT_CONFIG: dict[str, Any] = {
     "include_english_captions": True,
     "east_asia_font": "宋体",
     "western_font": "Times New Roman",
+    "use_east_asia_font_in_english": False,
     "body_size_pt": 12.0,
     "body_line_spacing": 1.5,
     "body_first_line_chars": 2.0,
@@ -198,7 +199,10 @@ def load_format_config(raw_json: str | None) -> dict[str, Any]:
             raise ExportError("格式设置 document_language 必须是 zh-CN 或 en-US")
         config["document_language"] = language
 
-    for key in ("figure_reflow", "include_english_captions", "include_bibliography", "thesis_chapter_page_breaks"):
+    for key in (
+        "figure_reflow", "include_english_captions", "include_bibliography",
+        "thesis_chapter_page_breaks", "use_east_asia_font_in_english",
+    ):
         if key in supplied:
             value = supplied[key]
             if not isinstance(value, bool):
@@ -511,12 +515,11 @@ def language_aware_format_config(
     format_config: dict[str, Any],
     document_language: str | None,
 ) -> dict[str, Any]:
-    """Use one font in every Word font slot for English documents.
+    """Default to one font in every Word font slot for English documents.
 
-    Word may classify otherwise-ASCII punctuation in refreshed Zotero fields
-    through the East Asian font slot.  English documents therefore need the
-    configured Western font in all four slots.  Chinese and unspecified
-    documents retain the configured East Asian/Western font pairing.
+    Word may use the East Asian slot for ASCII punctuation in refreshed Zotero
+    fields. English manuscripts default to Western fonts in all slots. The
+    format dialog can set a separate East Asian font for mixed-script text.
     """
     effective = copy.deepcopy(format_config)
     # The format dialog supplies an explicit manuscript language.  Keep the
@@ -525,7 +528,7 @@ def language_aware_format_config(
     configured = normalize_document_language(format_config.get("document_language"))
     language = configured or normalize_document_language(document_language)
     effective["document_language"] = language
-    if is_english_document_language(language):
+    if is_english_document_language(language) and not effective.get("use_east_asia_font_in_english"):
         effective["east_asia_font"] = str(effective["western_font"])
     return effective
 
@@ -644,9 +647,7 @@ def patch_inherited_font_defaults(
 
     return {
         "document_language": normalize_document_language(document_language),
-        "english_all_western_slots": is_english_document_language(
-            document_language
-        ),
+        "english_all_western_slots": is_english_document_language(document_language) and east_asia == western,
         "east_asia_font": east_asia,
         "western_font": western,
         "styles_patched": patched_styles,

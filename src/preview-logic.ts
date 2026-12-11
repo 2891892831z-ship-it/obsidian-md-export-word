@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { DEFAULT_WESTERN_FONT, effectiveEastAsiaFont } from "./export-fonts";
 import { PAGE_MARGIN_SIDES, pageMarginsCm } from "./page-margins";
 
 export const PLACEHOLDER_PATTERN = /MEXWRREF(\d+)END/g;
@@ -599,10 +600,13 @@ export function mapScrollRatio(sourceTop, sourceMax, targetMax) {
   return Math.round(ratio * tMax);
 }
 
+function quoteCssFont(font: string): string {
+  return "'" + font.replace(/['\\<\n\r\f]/g, char => `\\${char.charCodeAt(0).toString(16)} `) + "'";
+}
+
 export function buildPreviewCss(config = {}) {
   const f = {
-    east_asia_font: "宋体",
-    western_font: "Times New Roman",
+    western_font: DEFAULT_WESTERN_FONT,
     body_size_pt: 12,
     body_line_spacing: 1.5,
     body_first_line_chars: 2,
@@ -630,7 +634,9 @@ export function buildPreviewCss(config = {}) {
   // 中文稿两个全角汉字（2em）。
   const indentChars = Number.isFinite(indent) && indent >= 0 ? indent : 2;
   const textIndent = (f.doc_language === "en" ? indentChars / 2 : indentChars) + "em";
-  const westernFont = "'" + String(f.western_font).replace(/'/g, "") + "'";
+  const westernFont = quoteCssFont(f.western_font || DEFAULT_WESTERN_FONT);
+  const eastAsiaFont = quoteCssFont(effectiveEastAsiaFont(f, f.doc_language === "en"));
+  const textFonts = westernFont + "," + eastAsiaFont + ",serif";
   // Word 的"N 倍行距"按字体的单倍行高计算（宋体/Times 淮 12pt 实测 15.6pt，
   // ≈1.3 倍字号），而浏览器 line-height:N 直接按字号计算。预览的倍数须乘
   // 1.3 才与 Word 行距一致（1.docx 导出 PDF 实测正文行距 23.4pt @12pt/1.5 倍），
@@ -642,7 +648,7 @@ export function buildPreviewCss(config = {}) {
   };
   return [
     "body{margin:0;padding:34px 0 40px;background:#e3e3e3;color:#1a1a1a;",
-    "font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;",
+    "font-family:" + textFonts + ";",
     "font-size:" + ptToPx(f.body_size_pt) + ";line-height:" + L(f.body_line_spacing, 1.5) + ";}",
     // 横幅不悬浮：随内容滚动。此前 position:fixed 让横幅永远钉在面板
     // 顶部，文档滚到中部时横幅仍在"顶部"，用户会误以为标题/摘要丢失。
@@ -654,7 +660,7 @@ export function buildPreviewCss(config = {}) {
     ".mew-page[data-mew-landscape]{width:1123px;min-height:794px;}",
     ".mew-page[data-mew-landscape]>.mew-page-content{min-height:calc(794px - " + margins.top + "cm - " + margins.bottom + "cm);}",
     ".mew-page-no{position:absolute;bottom:" + (margins.bottom / 2.5) + "cm;left:0;right:0;text-align:center;color:#4a4a4a;",
-    "font-size:" + ptToPx(9) + ";font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;text-indent:0;}",
+    "font-size:" + ptToPx(9) + ";font-family:" + textFonts + ";text-indent:0;}",
     "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
     // Word 正文段落段前/段后均为 0（styles 实测 line=360 before=0 after=0），段间距保持一致
     ".mew-page p{margin:0;text-align:justify;text-indent:" + textIndent + ";}",
@@ -686,7 +692,7 @@ export function buildPreviewCss(config = {}) {
       ".mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging){background:#376bc233;outline:0;}" +
       ".mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging)::before{border-left:2px solid #376bc2;}}",
     ".mew-page caption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
-    ".mew-page math{font-size:inherit;font-family:'Cambria Math','STIX Two Math','Times New Roman'," + String(f.east_asia_font).replace(/'/g, "") + ",serif;}",
+    ".mew-page math{font-size:inherit;font-family:'Cambria Math','STIX Two Math','Times New Roman'," + eastAsiaFont + ",serif;}",
     '.mew-page math[display="block"]{font-size:' + ptToPx(f.formula_size_pt) + ";}",
     ".mew-eq-row{display:flex;align-items:center;margin:0;}",
     ".mew-eq-body{flex:1 1 auto;text-align:center;text-indent:0;}",

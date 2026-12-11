@@ -11,6 +11,7 @@ import {
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { DEFAULT_EAST_ASIA_FONT, DEFAULT_WESTERN_FONT, EAST_ASIA_FONTS, WESTERN_FONTS, effectiveEastAsiaFont } from "./export-fonts";
 import { uniqueOutputPath } from "./output-path";
 import { DEFAULT_MARGIN_CM, MAX_MARGIN_CM, MIN_MARGIN_CM, PAGE_MARGIN_SIDES, pageMarginKey, pageMarginsCm, validMarginCm } from "./page-margins";
 import {
@@ -101,8 +102,9 @@ const DEFAULT_FORMAT = Object.freeze({
   document_language: "zh-CN",
   include_bibliography: true,
   include_english_captions: true,
-  east_asia_font: "宋体",
-  western_font: "Times New Roman",
+  east_asia_font: DEFAULT_EAST_ASIA_FONT,
+  western_font: DEFAULT_WESTERN_FONT,
+  use_east_asia_font_in_english: false,
   body_size_pt: 12,
   body_line_spacing: 1.5,
   body_first_line_chars: 2,
@@ -310,6 +312,11 @@ function detectedRuntimeTargetId() {
 
 function cloneFormat(config = DEFAULT_FORMAT) {
   const resolved = { ...DEFAULT_FORMAT, ...config };
+  for (const key of ["east_asia_font", "western_font"]) {
+    const font = resolved[key];
+    resolved[key] = (typeof font === "string" ? font.trim() : "") || DEFAULT_FORMAT[key];
+  }
+  resolved.use_east_asia_font_in_english = resolved.use_east_asia_font_in_english === true;
   const margins = pageMarginsCm(config || {});
   delete resolved.margin_cm;
   for (const side of PAGE_MARGIN_SIDES) resolved[pageMarginKey(side)] = margins[side];
@@ -319,7 +326,7 @@ function cloneFormat(config = DEFAULT_FORMAT) {
 function formatSummary(config, t = DEFAULT_TRANSLATOR) {
   return t("format.summary", {
     documentLanguage: config.document_language === "en-US" ? "English" : "中文",
-    eastAsiaFont: config.east_asia_font,
+    eastAsiaFont: effectiveEastAsiaFont(config, config.document_language === "en-US"),
     westernFont: config.western_font,
     bodySize: config.body_size_pt,
     bodyLineSpacing: config.body_line_spacing,
@@ -637,7 +644,6 @@ class FormatSettingsModal extends Modal {
   defaultCommandFormat() {
     return cloneFormat({
       document_language: this.documentLanguage,
-      ...(this.documentLanguage === "en-US" ? {body_first_line_chars: 2, east_asia_font: "Times New Roman"} : {}),
       figure_reflow: this.figureReflowDefault
     });
   }
@@ -760,6 +766,78 @@ class FormatSettingsModal extends Modal {
       });
   }
 
+  addFontDropdown(container, name, key, choices, updateSummary) {
+    const t = this.plugin.t.bind(this.plugin);
+    const label = t(`format.${name}.name`);
+    const allowWestern = key === "east_asia_font" && this.config.document_language === "en-US";
+    const followsWestern = allowWestern && this.config.use_east_asia_font_in_english !== true;
+    const familyOption = font => `font:${font}`;
+    const current = this.config[key];
+    new Setting(container)
+      .setName(label)
+      .setDesc(allowWestern ? t("format.font.followWesternDefault")
+        : t(`format.${name}.default`, { font: DEFAULT_FORMAT[key] }))
+      .addDropdown(dropdown => {
+        const families = new Set([...choices, current]);
+        for (const font of families) dropdown.addOption(familyOption(font), font);
+        if (allowWestern) dropdown.addOption("western", t("format.font.followWestern"));
+        dropdown.addOption("custom", t("format.font.custom"));
+        dropdown.selectEl.setAttribute("aria-label", label);
+        dropdown.selectEl.style.maxWidth = "min(240px, 42vw)";
+        dropdown.setValue(followsWestern ? "western" : familyOption(current));
+        dropdown.onChange(value => {
+          if (value === "custom") {
+            dropdown.setValue(allowWestern && this.config.use_east_asia_font_in_english !== true
+              ? "western" : familyOption(this.config[key]));
+            this.openCustomFont(label, this.config[key], font => {
+              if (!dropdown.selectEl.isConnected) return;
+              if (!families.has(font)) {
+                families.add(font);
+                dropdown.addOption(familyOption(font), font);
+                dropdown.selectEl.append(dropdown.selectEl.querySelector('option[value="custom"]'));
+              }
+              dropdown.setValue(familyOption(font));
+              this.config[key] = font;
+              if (allowWestern) this.config.use_east_asia_font_in_english = true;
+              updateSummary();
+            });
+            return;
+          }
+          if (allowWestern) this.config.use_east_asia_font_in_english = value !== "western";
+          if (value.startsWith("font:")) this.config[key] = value.slice("font:".length);
+        });
+      });
+  }
+
+  openCustomFont(label, current, apply) {
+    const t = this.plugin.t.bind(this.plugin);
+    const modal = new Modal(this.plugin.app).setTitle(t("format.font.custom"));
+    const form = modal.contentEl.createEl("form");
+    let input;
+    new Setting(form).setName(label).setDesc(t("format.font.customDesc")).addText(text => {
+      text.setValue(current);
+      input = text.inputEl;
+      input.required = true;
+      input.setAttribute("aria-label", label);
+    });
+    new Setting(form)
+      .addButton(button => {
+        button.setButtonText(t("common.continue")).setCta();
+        button.buttonEl.type = "submit";
+      })
+      .addButton(button => button.setButtonText(t("common.cancel")).onClick(() => modal.close()));
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const font = input.value.trim();
+      if (!font) return;
+      modal.close();
+      apply(font);
+    });
+    modal.open();
+    input.focus();
+    input.select();
+  }
+
   render() {
     const { contentEl } = this;
     const t = this.plugin.t.bind(this.plugin);
@@ -786,8 +864,10 @@ class FormatSettingsModal extends Modal {
       const styleLabel=selectedStyle?.title || this.citationReport.style;
       const english=this.config.document_language==="en-US",uiEnglish=this.plugin.getLanguage()==="en";
       const indent=Number(this.config.body_first_line_chars)*(english?0.5:1);
-      const lines=uiEnglish ? ["Current export format",`Manuscript: ${english?"English":"Chinese"}`,`Font: ${english?this.config.western_font:this.config.east_asia_font+" / "+this.config.western_font}`,`Body: ${this.config.body_size_pt} pt; line spacing ${this.config.body_line_spacing}`,`First-line indent: ${indent} em; alignment: justified`,`CSL: ${this.citationReport.style || "Global/default citation style"}`] :
-        ["本次实际导出格式",`稿件：${english?"英文":"中文"}`,`字体：${english?this.config.western_font:this.config.east_asia_font+" / "+this.config.western_font}`,`正文：${this.config.body_size_pt} pt；行距 ${this.config.body_line_spacing} 倍`,`首行缩进：${indent} em；正文两端对齐`,`引用样式：${this.citationReport.style || "全局／默认 CSL"}`];
+      const fonts = english && this.config.use_east_asia_font_in_english !== true
+        ? this.config.western_font : `${this.config.east_asia_font} / ${this.config.western_font}`;
+      const lines=uiEnglish ? ["Current export format",`Manuscript: ${english?"English":"Chinese"}`,`Font: ${fonts}`,`Body: ${this.config.body_size_pt} pt; line spacing ${this.config.body_line_spacing}`,`First-line indent: ${indent} em; alignment: justified`,`CSL: ${this.citationReport.style || "Global/default citation style"}`] :
+        ["本次实际导出格式",`稿件：${english?"英文":"中文"}`,`字体：${fonts}`,`正文：${this.config.body_size_pt} pt；行距 ${this.config.body_line_spacing} 倍`,`首行缩进：${indent} em；正文两端对齐`,`引用样式：${this.citationReport.style || "全局／默认 CSL"}`];
       lines[lines.length-1]=(uiEnglish?"Citation style: ":"引用样式：")+(styleLabel || t("format.citationStyle.follow"));
       if(!selectedStyle && this.citationReport.issues?.length)lines.push((uiEnglish?"Check: ":"需核实：")+this.citationReport.issues.join("\n"));
       if (this.previewOnly) lines[0] = t("preview.formatSummary");
@@ -841,7 +921,6 @@ class FormatSettingsModal extends Modal {
           .onClick(() => {
             this.config.document_language = "zh-CN";
             this.config.body_first_line_chars = 2;
-            this.config.east_asia_font = "宋体";
             this.render();
           });
         if (this.config.document_language !== "en-US") button.setCta();
@@ -852,7 +931,6 @@ class FormatSettingsModal extends Modal {
           .onClick(() => {
             this.config.document_language = "en-US";
             this.config.body_first_line_chars = 2;
-            this.config.east_asia_font = this.config.western_font;
             this.render();
           });
         if (this.config.document_language === "en-US") button.setCta();
@@ -926,33 +1004,8 @@ class FormatSettingsModal extends Modal {
 
     contentEl.createEl("h3", { text: t("format.section.body") });
 
-    new Setting(contentEl)
-      .setName(t("format.eastAsiaFont.name"))
-      .setDesc(
-        t("format.eastAsiaFont.default", {
-          font: DEFAULT_FORMAT.east_asia_font
-        })
-      )
-      .addText((text) =>
-        text.setValue(this.config.east_asia_font).onChange((value) => {
-          this.config.east_asia_font =
-            value.trim() || DEFAULT_FORMAT.east_asia_font;
-        })
-      );
-
-    new Setting(contentEl)
-      .setName(t("format.westernFont.name"))
-      .setDesc(
-        t("format.westernFont.default", {
-          font: DEFAULT_FORMAT.western_font
-        })
-      )
-      .addText((text) =>
-        text.setValue(this.config.western_font).onChange((value) => {
-          this.config.western_font =
-            value.trim() || DEFAULT_FORMAT.western_font;
-        })
-      );
+    this.addFontDropdown(contentEl, "eastAsiaFont", "east_asia_font", EAST_ASIA_FONTS, updateSummary);
+    this.addFontDropdown(contentEl, "westernFont", "western_font", WESTERN_FONTS, updateSummary);
 
     this.addDropdown(
       contentEl,
