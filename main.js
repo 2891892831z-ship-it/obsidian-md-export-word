@@ -2848,6 +2848,14 @@ function backfillFigureGaps(pages, heights, avail, info) {
   }
   return pages;
 }
+function isSplittableParagraph(el) {
+  if (!el) return false;
+  const tag = String(el.tagName || "").toLowerCase();
+  if (tag !== "p") return false;
+  if (typeof el.querySelector === "function" && el.querySelector("img, figure, table, math")) return false;
+  if (el.classList && (el.classList.contains("mew-eq-row") || el.classList.contains("mew-p-cont"))) return false;
+  return true;
+}
 function planParagraphSplit(textLen, blockHeight, lineHeight, remaining, minLines) {
   const min = Number(minLines) >= 1 ? Number(minLines) : 2;
   const h = Number(blockHeight) || 0;
@@ -3316,7 +3324,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       for (let gi = 0; gi < group.length; gi++) {
         const index = group[gi];
         const el = nodes[index];
-        if (p > 0 && gi === 0) {
+        if (p > 0 && gi === 0 && isSplittableParagraph(el)) {
           const remaining = avail - (pageUsed[p - 1] || 0);
           const lh = lineHeightOf(el);
           const plan = planParagraphSplit((el.textContent || "").length, heights[index], lh, remaining);

@@ -476,6 +476,26 @@ check("㊱ 段落跨页切分规划与 DOM 切分（整段挪页空白回归）"
   assert.ok(el2.querySelector("strong") || el2.textContent.length > 0, "原块保留前半");
 });
 
+check("㊲ 可切分判定：图片/表格/公式永不切分（图片出现两个回归）", () => {
+  const { document } = parseHTML(
+    "<!DOCTYPE html><html><head></head><body>" +
+    "<p id=\"p1\">纯文字段落。</p>" +
+    "<p id=\"p2\">段落带图<img src=\"a.png\" /></p>" +
+    "<figure id=\"fg\"><img src=\"b.png\" /><figcaption>图题文字</figcaption></figure>" +
+    "<table id=\"tb\"><caption>表题</caption><tr><td>单元格</td></tr></table>" +
+    "<p id=\"p3\">带行内公式<math><mi>x</mi></math>的段落。</p>" +
+    "<div id=\"eq\" class=\"mew-eq-row\">式</div>" +
+    "</body></html>"
+  );
+  assert.equal(lib.isSplittableParagraph(document.getElementById("p1")), true, "纯文字段落可切");
+  assert.equal(lib.isSplittableParagraph(document.getElementById("p2")), false, "段落内带图不可切");
+  assert.equal(lib.isSplittableParagraph(document.getElementById("fg")), false, "figure 不可切（图片重复根因）");
+  assert.equal(lib.isSplittableParagraph(document.getElementById("tb")), false, "table 不可切");
+  assert.equal(lib.isSplittableParagraph(document.getElementById("p3")), false, "含行内公式不可切");
+  assert.equal(lib.isSplittableParagraph(document.getElementById("eq")), false, "公式行不可切");
+  assert.equal(lib.isSplittableParagraph(null), false);
+});
+
 check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
   const source = [
     "前人研究[@GuoGang2024; @ZhongKai2018]指出。",

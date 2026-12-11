@@ -26,6 +26,7 @@ import {
   fixCitationLanguageDoc,
   fixResidualCrossrefsDoc,
   ensureBundledPandocStyle,
+  isSplittableParagraph,
   mapScrollRatio,
   pandocStyleFallback,
   parseBibLanguages,
@@ -479,8 +480,9 @@ export class ExportPreviewView extends ItemView {
         const el = nodes[index];
         // 页首节点 + 上一页还有 ≥2 行空间 + 本身是可切文本段落：
         // 切成两段——前半留在上一页填满，后半从本页继续（与 Word 逐行
-        // 分页一致，消除"整段挪页"留下的大片空白）。
-        if (p > 0 && gi === 0) {
+        // 分页一致，消除"整段挪页"留下的大片空白）。图片/表格/公式等
+        // 非文字块一律整体挪页，绝不做切分（否则图随克隆重复出现）。
+        if (p > 0 && gi === 0 && isSplittableParagraph(el)) {
           const remaining = avail - (pageUsed[p - 1] || 0);
           const lh = lineHeightOf(el);
           const plan = planParagraphSplit((el.textContent || "").length, heights[index], lh, remaining);

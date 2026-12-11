@@ -18,4 +18,4 @@ export {
   stripCellAlignment
 } from "./preview";
 export { fixCitationLanguageDoc, fixResidualCrossrefsDoc, smartTableColumnsDoc } from "./preview-logic";
-export { backfillFigureGaps, buildDocTitleHtml, collectTableCaptions, computePageBreaks, detectDocumentLanguage, ensureBundledPandocStyle, entryLanguageType, extractBibEntries, extractCitedKeys, findOrphanTableLabels, isTableCaptionLine, mapScrollRatio, pandocStyleFallback, parseBibLanguages, planParagraphSplit, resolveStylePath, splitParagraphAt } from "./preview-logic";
+export { backfillFigureGaps, buildDocTitleHtml, collectTableCaptions, computePageBreaks, detectDocumentLanguage, ensureBundledPandocStyle, entryLanguageType, extractBibEntries, extractCitedKeys, findOrphanTableLabels, isSplittableParagraph, isTableCaptionLine, mapScrollRatio, pandocStyleFallback, parseBibLanguages, planParagraphSplit, resolveStylePath, splitParagraphAt } from "./preview-logic";

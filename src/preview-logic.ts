@@ -790,6 +790,18 @@ export function backfillFigureGaps(pages, heights, avail, info) {
   return pages;
 }
 
+// 可跨页切分的元素判定：只允许纯文字段落参与切分。图片（figure/img）、
+// 表格、公式一旦被"按文字切分"，图片会随克隆整块重复出现（预览图片
+// 出现两个的根因），因此非纯文字段落一律整体挪页、不做切分。
+export function isSplittableParagraph(el) {
+  if (!el) return false;
+  const tag = String(el.tagName || "").toLowerCase();
+  if (tag !== "p") return false;
+  if (typeof el.querySelector === "function" && el.querySelector("img, figure, table, math")) return false;
+  if (el.classList && (el.classList.contains("mew-eq-row") || el.classList.contains("mew-p-cont"))) return false;
+  return true;
+}
+
 // 段落跨页切分规划：剩余空间能放下几行、切在哪一个字符附近。
 // 与 Word 的孤行控制一致：切分后两侧各至少保留 minLines 行，否则不切。
 export function planParagraphSplit(textLen, blockHeight, lineHeight, remaining, minLines) {
