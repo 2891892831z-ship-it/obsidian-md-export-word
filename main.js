@@ -1333,7 +1333,9 @@ var en = {
   "command.installRuntime": "Install or repair Word export runtime",
   "command.checkRuntime": "Check Word export runtime",
   "preview.view.title": "Export preview",
-  "preview.banner": "<b>Export preview</b> \xB7 Page numbers are approximate. <b>Ctrl+click</b> a citation or cross-reference to jump to its target.",
+  "preview.banner": "<b>Export preview</b> \xB7 Page numbers are approximate. <b>Ctrl+click</b> a citation or cross-reference to jump to its target. Click an image to adjust its width. Press Ctrl+Z (Cmd+Z on Mac) to undo.",
+  "preview.imageWidth": "Image width (% of text area)",
+  "preview.imageWidthDefault": "Restore default width (100%)",
   "preview.working": "Building the dry-run preview\u2026",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
   "preview.orderSafetyFallback": "Preview pagination integrity check failed; fell back to safe pagination (content intact, paragraph page-splitting disabled for this run).",
@@ -1709,7 +1711,9 @@ var zhCN = {
   "command.installRuntime": "\u5B89\u88C5\u6216\u4FEE\u590D Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "command.checkRuntime": "\u68C0\u67E5 Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "preview.view.title": "\u5BFC\u51FA\u9884\u89C8",
-  "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b> \xB7 \u9875\u7801\u4E3A\u4F30\u7B97\u503C\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u6587\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u3002",
+  "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b> \xB7 \u9875\u7801\u4E3A\u4F30\u7B97\u503C\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u6587\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u3002 \u70B9\u51FB\u56FE\u7247\u53EF\u8C03\u6574\u5BBD\u5EA6\uFF0CCtrl+Z \u64A4\u56DE\u3002",
+  "preview.imageWidth": "\u56FE\u7247\u5BBD\u5EA6\uFF08\u5360\u7248\u5FC3\uFF09",
+  "preview.imageWidthDefault": "\u6062\u590D\u9ED8\u8BA4\u5BBD\u5EA6\uFF08100%\uFF09",
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
   "preview.needMarkdown": "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A Markdown \u7B14\u8BB0\u518D\u9884\u89C8\u3002",
   "preview.orderSafetyFallback": "\u9884\u89C8\u5206\u9875\u5B8C\u6574\u6027\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u5DF2\u81EA\u52A8\u56DE\u9000\u5230\u5B89\u5168\u5206\u9875\u6A21\u5F0F\uFF08\u5185\u5BB9\u5B8C\u6574\uFF0C\u4F46\u672C\u9875\u4E0D\u518D\u505A\u6BB5\u843D\u8DE8\u9875\u5207\u5206\uFF09\u3002",
@@ -2347,6 +2351,7 @@ async function writePreviewPdf(snapshot, destination, electron, messages) {
 }
 
 // src/preview-logic.ts
+var import_node_crypto2 = require("node:crypto");
 var fs4 = __toESM(require("node:fs"), 1);
 var os3 = __toESM(require("node:os"), 1);
 var path4 = __toESM(require("node:path"), 1);
@@ -2537,6 +2542,29 @@ function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
     }
   }
   return null;
+}
+function applyPreviewImageWidths(doc, widths, naturalSizes) {
+  const occurrences = /* @__PURE__ */ new Map();
+  for (const image of Array.from(doc.querySelectorAll("img"))) {
+    const figure = image.closest("figure");
+    const paragraph = image.closest("p");
+    const standalone = paragraph && !paragraph.textContent.trim() && paragraph.querySelectorAll("img").length === 1;
+    if (!figure && !standalone && image.parentElement !== doc.body || image.closest("table")) continue;
+    const src = image.getAttribute("src") || "";
+    const fingerprint = (0, import_node_crypto2.createHash)("sha256").update(JSON.stringify([figure?.id || "", src])).digest("hex");
+    const index = (occurrences.get(fingerprint) || 0) + 1;
+    occurrences.set(fingerprint, index);
+    const key = fingerprint + "-" + index;
+    image.dataset.mewImageKey = key;
+    image.tabIndex = 0;
+    image.setAttribute("aria-haspopup", "menu");
+    const width = widths?.get(key) ?? 100;
+    image.style.width = width + "%";
+    image.style.maxWidth = width + "%";
+    image.style.height = "auto";
+    const size = naturalSizes?.get(key);
+    if (size) image.style.aspectRatio = "auto " + size[0] + " / " + size[1];
+  }
 }
 function resolvePreviewImages(doc, sourcePath, vaultRoot, makeResourceUrl) {
   const sourceDir = path4.join(vaultRoot, path4.dirname(sourcePath));
@@ -2788,9 +2816,11 @@ function buildPreviewCss(config = {}) {
     ".mew-page h1.title{text-align:center;font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
     "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:0;}",
     ".mew-page figure{margin:0;text-align:center;}",
-    ".mew-page figure img,.mew-page p>img:only-child,.mew-page-content>img{max-width:80%;height:auto;}",
+    ".mew-page figure img,.mew-page p>img:only-child,.mew-page-content>img,.mew-page img[data-mew-image-key]{max-width:100%;height:auto;}",
     ".mew-page figcaption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";}",
-    ".mew-page p:has(>img){text-indent:0;text-align:center;}",
+    ".mew-page img[data-mew-image-key]{cursor:pointer;}",
+    ".mew-page img[data-mew-image-key]:focus-visible{outline:2px solid #315ee8;outline-offset:2px;}",
+    ".mew-page p:has(>img,>a>img[data-mew-image-key]){text-indent:0;text-align:center;}",
     ".mew-page h1,.mew-page h2,.mew-page h3,.mew-page h4{text-indent:0;font-weight:bold;line-height:" + L(f.heading_line_spacing, 1.5) + ";margin:0;}",
     ".mew-page h1{font-size:" + ptToPx(f.heading1_size_pt) + ";text-align:left;}",
     ".mew-page h2{font-size:" + ptToPx(f.heading2_size_pt) + ";}",
@@ -3080,6 +3110,8 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.refreshTimer = null;
     this.renderController = null;
     this.previewReady = Promise.resolve();
+    this.imageWidthsBySource = /* @__PURE__ */ new Map();
+    this.imageWidthHistory = /* @__PURE__ */ new Map();
     this.labelNumbers = null;
     this.labelTitles = null;
     this.syncLock = 0;
@@ -3134,7 +3166,16 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     doc.open();
     doc.write("<!DOCTYPE html><html><head></head><body></body></html>");
     doc.close();
-    doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
+    doc.addEventListener("contextmenu", (event) => {
+      if (!this.showImageWidthMenu(event)) this.showContextMenu(event);
+    });
+    doc.addEventListener("pointerdown", () => this.imageWidthMenu?.hide());
+    this.registerDomEvent(this.contentEl, "keydown", (event) => this.handleImageUndo(event));
+    doc.addEventListener("keydown", (event) => {
+      this.handleImageUndo(event);
+      if (event.key === "Escape") this.imageWidthMenu?.hide();
+      if (event.key === "Enter" || event.key === " ") this.showImageWidthMenu(event);
+    });
     doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
     doc.addEventListener("scroll", () => this.syncFromPreview(doc.scrollingElement || doc.documentElement), { passive: true });
     this.layoutObserver = new ResizeObserver(async () => {
@@ -3161,6 +3202,70 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       (event) => this.handleWindowScrollCapture(event),
       { capture: true }
     );
+  }
+  handleImageUndo(event) {
+    if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
+    if (event.target?.closest?.("input, textarea, [contenteditable]")) return;
+    const source = this.sourceFile?.path;
+    const history = this.imageWidthHistory.get(source);
+    const doc = this.frame?.contentDocument;
+    if (!history?.length || !doc) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { key, width } = history.pop();
+    this.setImageWidth(source, key, width);
+    this.applyHtml({ key, reveal: true, focus: true });
+  }
+  setImageWidth(source, key, width) {
+    let widths = this.imageWidthsBySource.get(source);
+    if (width === void 0) {
+      widths?.delete(key);
+      if (!widths?.size) this.imageWidthsBySource.delete(source);
+      return;
+    }
+    if (!widths) {
+      widths = /* @__PURE__ */ new Map();
+      this.imageWidthsBySource.set(source, widths);
+    }
+    widths.set(key, width);
+  }
+  showImageWidthMenu(event) {
+    const image = event.target?.closest?.("img[data-mew-image-key]");
+    const frame = this.frame;
+    if (!image || !frame || image.ownerDocument !== frame.contentDocument || !this.sourceFile) return false;
+    event.preventDefault();
+    const t = this.plugin.t.bind(this.plugin);
+    const source = this.sourceFile.path;
+    const key = image.dataset.mewImageKey;
+    const current = this.imageWidthsBySource.get(source)?.get(key);
+    const selectWidth = (width) => {
+      if (!image.isConnected || this.frame !== frame || this.sourceFile?.path !== source || current === width) return;
+      const history = this.imageWidthHistory.get(source) || [];
+      history.push({ key, width: current });
+      this.imageWidthHistory.set(source, history);
+      this.setImageWidth(source, key, width);
+      this.applyHtml({ key, top: image.getBoundingClientRect().top, focus: true });
+    };
+    this.imageWidthMenu?.hide();
+    const menu = new import_obsidian2.Menu();
+    this.imageWidthMenu = menu;
+    menu.onHide(() => {
+      if (this.imageWidthMenu === menu) this.imageWidthMenu = null;
+    });
+    menu.addItem((item) => item.setTitle(t("preview.imageWidth")).setDisabled(true));
+    for (const width of [50, 65, 70, 80, 90]) {
+      menu.addItem((item) => item.setTitle(width + "%").setChecked(current === width).onClick(() => selectWidth(width)));
+    }
+    menu.addItem((item) => item.setTitle(t("preview.imageWidthDefault")).setChecked(current === void 0).onClick(() => selectWidth(void 0)));
+    const bounds = frame.getBoundingClientRect();
+    const imageBounds = image.getBoundingClientRect();
+    const pointer = event.type === "click" || event.type === "contextmenu";
+    const x = pointer ? event.clientX : imageBounds.left + imageBounds.width / 2;
+    const y = pointer ? event.clientY : imageBounds.top + imageBounds.height / 2;
+    const zoomX = bounds.width / frame.offsetWidth || 1;
+    const zoomY = bounds.height / frame.offsetHeight || 1;
+    menu.showAtPosition({ x: bounds.left + x * zoomX, y: bounds.top + y * zoomY }, frame.ownerDocument);
+    return true;
   }
   showContextMenu(event) {
     const t = this.plugin.t.bind(this.plugin);
@@ -3213,6 +3318,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     }
   }
   onClose() {
+    this.imageWidthMenu?.hide();
     this.renderController?.abort();
     this.layoutObserver?.disconnect();
     globalThis.clearTimeout(this.refreshTimer);
@@ -3241,10 +3347,19 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     if (langMap) this.langMap = langMap;
     this.applyHtml();
   }
-  applyHtml() {
+  applyHtml(imageAnchor = null) {
     const frame = this.frame;
     const doc = frame?.contentDocument;
     if (!doc || !this.html) return;
+    this.imageWidthMenu?.hide();
+    const naturalSizes = /* @__PURE__ */ new Map();
+    if (imageAnchor) {
+      for (const image of doc.images) {
+        if (image.dataset.mewImageKey && image.naturalWidth && image.naturalHeight) {
+          naturalSizes.set(image.dataset.mewImageKey, [image.naturalWidth, image.naturalHeight]);
+        }
+      }
+    }
     const parsed = new DOMParser().parseFromString(this.html, "text/html");
     if (!parsed.body.firstElementChild?.classList.contains("mew-preview-banner")) {
       throw new Error("Preview HTML is missing its opening banner");
@@ -3254,6 +3369,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.renderController = controller;
     const imageFiles = /* @__PURE__ */ new Map();
     try {
+      applyPreviewImageWidths(parsed, this.imageWidthsBySource?.get(this.sourceFile?.path), naturalSizes);
       if (this.sourceFile && this.previewVaultRoot) {
         const adapter = this.plugin.app.vault.adapter;
         const urls = [];
@@ -3279,6 +3395,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           }
         });
       }
+      (doc.scrollingElement || doc.body).scrollTop = 0;
       doc.replaceChild(doc.adoptNode(parsed.documentElement), doc.documentElement);
       this.previewImageFiles = imageFiles;
     } catch (error) {
@@ -3290,7 +3407,20 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.previewReady = this.preparePreview(doc, controller.signal).then(() => {
       if (!isCurrent()) return;
       this.paginateFrame();
-      (doc.scrollingElement || body).scrollTop = 0;
+      const scroller = doc.scrollingElement || body;
+      if (imageAnchor) {
+        const image = Array.from(doc.images).find((item) => item.dataset.mewImageKey === imageAnchor.key);
+        if (image) {
+          if (imageAnchor.reveal) {
+            image.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+          } else {
+            scroller.scrollTop += image.getBoundingClientRect().top - imageAnchor.top;
+          }
+          if (imageAnchor.focus) image.focus({ preventScroll: true });
+        }
+      } else {
+        scroller.scrollTop = 0;
+      }
     }).catch((error) => {
       if (isCurrent()) console.error("[md-export-word] Preview preparation failed", error);
     });
@@ -3302,20 +3432,36 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.fixResidualCrossrefs(doc);
     this.fixCitationLanguage(doc);
     this.smartTableColumns(doc);
-    const ready = Promise.allSettled([
-      doc.fonts.ready,
-      ...Array.from(doc.images, (img) => img.decode())
-    ]);
+    const images = Array.from(doc.images);
+    for (const image of images) {
+      if (image.loading === "lazy") image.loading = "eager";
+    }
     await new Promise((resolve2) => {
+      const pending = new Set(images.filter((image) => !image.complete && !image.naturalWidth));
       const finish = () => {
         globalThis.clearTimeout(timeout);
+        doc.removeEventListener("load", settle, true);
+        doc.removeEventListener("error", settle, true);
         signal.removeEventListener("abort", finish);
         resolve2();
       };
-      const timeout = globalThis.setTimeout(finish, 4e3);
+      const settle = (event) => {
+        if (pending.delete(event.target) && !pending.size) finish();
+      };
+      const timeout = globalThis.setTimeout(finish, 15e3);
+      doc.addEventListener("load", settle, true);
+      doc.addEventListener("error", settle, true);
       signal.addEventListener("abort", finish, { once: true });
-      void ready.then(finish);
+      if (!pending.size || signal.aborted) finish();
     });
+    if (signal.aborted) return;
+    await doc.fonts.ready;
+    if (signal.aborted) return;
+    for (const image of images) {
+      if (image.dataset.mewImageKey && image.naturalWidth && image.naturalHeight) {
+        image.style.aspectRatio = "auto " + image.naturalWidth + " / " + image.naturalHeight;
+      }
+    }
   }
   // 深度兜底：预览文档里残留的 @fig:/@tbl:/@eq: 引用文本直接替换为编号
   //（正常管线已在 Pandoc 前占位符化，这里只在异常路径下兜住）。
@@ -3341,6 +3487,8 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   // Ctrl 都拦截锚点原生跳转（普通点击不动作，避免 iframe 原生锚点跳到
   // 空白处），按住 Ctrl/Cmd 才实际滚动。
   handlePreviewClick(event, doc) {
+    this.imageWidthMenu?.hide();
+    if (!event.ctrlKey && !event.metaKey && this.showImageWidthMenu(event)) return;
     const action = resolvePreviewClickAction(event.target, doc, {
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
@@ -3476,6 +3624,12 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       const measure = makePage();
       body.appendChild(measure.page);
       measure.content.append(...nodes);
+      const figureCaptions = /* @__PURE__ */ new Map();
+      const englishCaption = '[data-custom-style="Figure Caption EN"], [custom-style="Figure Caption EN"]';
+      for (const figure of measure.content.querySelectorAll(":scope > figure")) {
+        const following = figure.nextElementSibling;
+        if (following?.matches(englishCaption)) figureCaptions.set(figure, following);
+      }
       const pageStyle = win.getComputedStyle(measure.page);
       const verticalPadding = parseFloat(pageStyle.paddingTop) + parseFloat(pageStyle.paddingBottom);
       const available = 1123 - verticalPadding;
@@ -3484,26 +3638,34 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         return;
       }
       for (const img of measure.content.querySelectorAll("img")) {
-        if (img.getBoundingClientRect().height > available - 24) {
-          img.style.maxHeight = available - 24 + "px";
+        const height = img.getBoundingClientRect().height;
+        const block = img.closest("figure,p");
+        const extra = block?.querySelectorAll("img").length === 1 ? block.getBoundingClientRect().height - height : 0;
+        const captionHeight = figureCaptions.get(block)?.getBoundingClientRect().height || 0;
+        const usable = available - Math.max(24, extra + captionHeight + 2);
+        if (usable > 0 && height > usable) {
+          img.style.maxHeight = usable + "px";
           img.style.width = "auto";
         }
       }
       measure.content.replaceChildren();
       const pages = [];
       const content = measure.content;
-      const pageBottom = content.getBoundingClientRect().top + available;
       const splitEnabled = this.plugin.exportSettings.paragraphSplit !== false;
       const finishPage = () => {
         const page = makePage();
         page.content.append(...content.children);
         pages.push(page);
       };
-      for (const node of nodes) {
-        let next = node;
+      for (let index = 0; index < nodes.length; index++) {
+        let next = nodes[index];
+        const caption = figureCaptions.get(next);
+        if (caption) index++;
         for (; ; ) {
           content.appendChild(next);
-          if (next.getBoundingClientRect().bottom <= pageBottom) break;
+          if (caption) content.appendChild(caption);
+          const pageBottom = content.getBoundingClientRect().top + available;
+          if ((caption || next).getBoundingClientRect().bottom <= pageBottom) break;
           const parts = splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
           if (parts) {
             next.replaceWith(parts.head);
@@ -3519,6 +3681,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           }
           if (!before) break;
           next.remove();
+          caption?.remove();
           for (const heading of headings) heading.remove();
           finishPage();
           content.append(...headings);

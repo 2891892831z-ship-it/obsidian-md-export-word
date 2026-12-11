@@ -5,6 +5,7 @@
 // - 编号计算、图片内联、分页与列宽决策
 // - 预览文档组装与样式生成
 // DOM 操作使用标准 DOM API（测试环境用 linkedom），文件读取用 node:fs。
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -201,6 +202,33 @@ export function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
     } catch { /* 忽略不可访问路径 */ }
   }
   return null;
+}
+
+// Index standalone figures before local filenames are rewritten to resource URLs.
+export function applyPreviewImageWidths(doc, widths, naturalSizes) {
+  const occurrences = new Map();
+  for (const image of Array.from(doc.querySelectorAll("img"))) {
+    const figure = image.closest("figure");
+    const paragraph = image.closest("p");
+    const standalone = paragraph && !paragraph.textContent.trim()
+      && paragraph.querySelectorAll("img").length === 1;
+    if ((!figure && !standalone && image.parentElement !== doc.body) || image.closest("table")) continue;
+
+    const src = image.getAttribute("src") || "";
+    const fingerprint = createHash("sha256").update(JSON.stringify([figure?.id || "", src])).digest("hex");
+    const index = (occurrences.get(fingerprint) || 0) + 1;
+    occurrences.set(fingerprint, index);
+    const key = fingerprint + "-" + index;
+    image.dataset.mewImageKey = key;
+    image.tabIndex = 0;
+    image.setAttribute("aria-haspopup", "menu");
+    const width = widths?.get(key) ?? 100;
+    image.style.width = width + "%";
+    image.style.maxWidth = width + "%";
+    image.style.height = "auto";
+    const size = naturalSizes?.get(key);
+    if (size) image.style.aspectRatio = "auto " + size[0] + " / " + size[1];
+  }
 }
 
 // Keep the HTML small by passing local images to the renderer as resource URLs.
@@ -553,9 +581,11 @@ export function buildPreviewCss(config = {}) {
     ".mew-page h1.title{text-align:center;font-size:" + ptToPx(f.title_size_pt) + ";line-height:" + L(f.title_line_spacing, 1.5) + ";}",
     "div[data-custom-style]{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin:0;}",
     ".mew-page figure{margin:0;text-align:center;}",
-    ".mew-page figure img,.mew-page p>img:only-child,.mew-page-content>img{max-width:80%;height:auto;}",
+    ".mew-page figure img,.mew-page p>img:only-child,.mew-page-content>img,.mew-page img[data-mew-image-key]{max-width:100%;height:auto;}",
     ".mew-page figcaption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";}",
-    ".mew-page p:has(>img){text-indent:0;text-align:center;}",
+    ".mew-page img[data-mew-image-key]{cursor:pointer;}",
+    ".mew-page img[data-mew-image-key]:focus-visible{outline:2px solid #315ee8;outline-offset:2px;}",
+    ".mew-page p:has(>img,>a>img[data-mew-image-key]){text-indent:0;text-align:center;}",
     ".mew-page h1,.mew-page h2,.mew-page h3,.mew-page h4{text-indent:0;font-weight:bold;line-height:" + L(f.heading_line_spacing, 1.5) + ";margin:0;}",
     ".mew-page h1{font-size:" + ptToPx(f.heading1_size_pt) + ";text-align:left;}",
     ".mew-page h2{font-size:" + ptToPx(f.heading2_size_pt) + ";}",

@@ -99,10 +99,36 @@ check("预览按本地资源链接读取原图，保留图注和指定的显示�
     ]);
     assert.equal(images[0].style.width, "95%");
     assert.equal(document.querySelector("figcaption").textContent, "原图");
-    assert.match(lib.buildPreviewCss(), /max-width:80%;height:auto;/);
+    assert.match(lib.buildPreviewCss(), /max-width:100%;height:auto;/);
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
   }
+});
+
+check("图片宽度独立调整，刷新后可重用，默认铺满版心", () => {
+  const html = '<html><body>' +
+    '<figure id="fig-a"><img src="shared.png" style="width:95%"><figcaption>图 A</figcaption></figure>' +
+    '<figure id="fig-b"><img src="shared.png" style="width:90%"></figure>' +
+    '<p><a href="shared.png"><img src="shared.png"></a></p>' +
+    '<p>正文<img src="inline.png">继续</p></body></html>';
+  const parse = () => parseHTML(html).document;
+  const source = parse();
+  lib.applyPreviewImageWidths(source);
+  const images = Array.from(source.querySelectorAll("img"));
+  assert.equal(new Set(images.slice(0,3).map(image => image.dataset.mewImageKey)).size, 3);
+  assert.equal(images[3].dataset.mewImageKey, undefined);
+  const overrides = new Map([[images[0].dataset.mewImageKey, 50], [images[1].dataset.mewImageKey, 60]]);
+  const preview = parse();
+  lib.applyPreviewImageWidths(preview, overrides, new Map([[images[0].dataset.mewImageKey, [2520, 1913]]]));
+  const adjusted = Array.from(preview.querySelectorAll("img"));
+  assert.deepEqual(adjusted.map(image => image.style.width || ""), ["50%", "60%", "100%", ""]);
+  assert.equal(adjusted[0].getAttribute("src"), "shared.png");
+  assert.equal(adjusted[0].style.aspectRatio, "auto 2520 / 1913");
+  assert.equal(preview.querySelector("figcaption").textContent, "图 A");
+  overrides.delete(images[0].dataset.mewImageKey);
+  const reset = parse();
+  lib.applyPreviewImageWidths(reset, overrides);
+  assert.equal(reset.querySelector("#fig-a img").style.width, "100%");
 });
 
 check("① 换行 img 标签可被内联正则命中（图片裂图回归）", () => {

@@ -13,6 +13,7 @@ import {
   applyCitationLanguageFix,
   applyEqRowLayout,
   applyFigureCaptionNumbers,
+  applyPreviewImageWidths,
   applyTableCaptions,
   applyTableNoteStyle,
   bibliographyPageBlocks,
@@ -75,6 +76,8 @@ export class ExportPreviewView extends ItemView {
     this.refreshTimer = null;
     this.renderController = null;
     this.previewReady = Promise.resolve();
+    this.imageWidthsBySource = new Map();
+    this.imageWidthHistory = new Map();
     this.labelNumbers = null;
     this.labelTitles = null;
     this.syncLock = 0;
@@ -133,7 +136,16 @@ export class ExportPreviewView extends ItemView {
     doc.open();
     doc.write("<!DOCTYPE html><html><head></head><body></body></html>");
     doc.close();
-    doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
+    doc.addEventListener("contextmenu", (event) => {
+      if (!this.showImageWidthMenu(event)) this.showContextMenu(event);
+    });
+    doc.addEventListener("pointerdown", () => this.imageWidthMenu?.hide());
+    this.registerDomEvent(this.contentEl, "keydown", event => this.handleImageUndo(event));
+    doc.addEventListener("keydown", (event) => {
+      this.handleImageUndo(event);
+      if (event.key === "Escape") this.imageWidthMenu?.hide();
+      if (event.key === "Enter" || event.key === " ") this.showImageWidthMenu(event);
+    });
     doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
     doc.addEventListener("scroll", () => this.syncFromPreview(doc.scrollingElement || doc.documentElement), { passive: true });
     this.layoutObserver = new ResizeObserver(async () => {
@@ -163,6 +175,76 @@ export class ExportPreviewView extends ItemView {
       (event) => this.handleWindowScrollCapture(event),
       { capture: true }
     );
+  }
+
+  handleImageUndo(event) {
+    if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
+    if (event.target?.closest?.("input, textarea, [contenteditable]")) return;
+    const source = this.sourceFile?.path;
+    const history = this.imageWidthHistory.get(source);
+    const doc = this.frame?.contentDocument;
+    if (!history?.length || !doc) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { key, width } = history.pop();
+    this.setImageWidth(source, key, width);
+    this.applyHtml({ key, reveal: true, focus: true });
+  }
+
+  setImageWidth(source, key, width) {
+    let widths = this.imageWidthsBySource.get(source);
+    if (width === undefined) {
+      widths?.delete(key);
+      if (!widths?.size) this.imageWidthsBySource.delete(source);
+      return;
+    }
+    if (!widths) {
+      widths = new Map();
+      this.imageWidthsBySource.set(source, widths);
+    }
+    widths.set(key, width);
+  }
+
+  showImageWidthMenu(event) {
+    const image = event.target?.closest?.("img[data-mew-image-key]");
+    const frame = this.frame;
+    if (!image || !frame || image.ownerDocument !== frame.contentDocument || !this.sourceFile) return false;
+    event.preventDefault();
+
+    const t = this.plugin.t.bind(this.plugin);
+    const source = this.sourceFile.path;
+    const key = image.dataset.mewImageKey;
+    const current = this.imageWidthsBySource.get(source)?.get(key);
+    const selectWidth = (width) => {
+      if (!image.isConnected || this.frame !== frame || this.sourceFile?.path !== source || current === width) return;
+      const history = this.imageWidthHistory.get(source) || [];
+      history.push({ key, width: current });
+      this.imageWidthHistory.set(source, history);
+      this.setImageWidth(source, key, width);
+      this.applyHtml({ key, top: image.getBoundingClientRect().top, focus: true });
+    };
+
+    this.imageWidthMenu?.hide();
+    const menu = new Menu();
+    this.imageWidthMenu = menu;
+    menu.onHide(() => {
+      if (this.imageWidthMenu === menu) this.imageWidthMenu = null;
+    });
+    menu.addItem(item => item.setTitle(t("preview.imageWidth")).setDisabled(true));
+    for (const width of [50, 65, 70, 80, 90]) {
+      menu.addItem(item => item.setTitle(width + "%").setChecked(current === width).onClick(() => selectWidth(width)));
+    }
+    menu.addItem(item => item.setTitle(t("preview.imageWidthDefault")).setChecked(current === undefined).onClick(() => selectWidth(undefined)));
+
+    const bounds = frame.getBoundingClientRect();
+    const imageBounds = image.getBoundingClientRect();
+    const pointer = event.type === "click" || event.type === "contextmenu";
+    const x = pointer ? event.clientX : imageBounds.left + imageBounds.width / 2;
+    const y = pointer ? event.clientY : imageBounds.top + imageBounds.height / 2;
+    const zoomX = bounds.width / frame.offsetWidth || 1;
+    const zoomY = bounds.height / frame.offsetHeight || 1;
+    menu.showAtPosition({ x: bounds.left + x * zoomX, y: bounds.top + y * zoomY }, frame.ownerDocument);
+    return true;
   }
 
   showContextMenu(event) {
@@ -226,6 +308,7 @@ export class ExportPreviewView extends ItemView {
   }
 
   onClose() {
+    this.imageWidthMenu?.hide();
     this.renderController?.abort();
     this.layoutObserver?.disconnect();
     globalThis.clearTimeout(this.refreshTimer);
@@ -257,10 +340,19 @@ export class ExportPreviewView extends ItemView {
     this.applyHtml();
   }
 
-  applyHtml() {
+  applyHtml(imageAnchor = null) {
     const frame = this.frame;
     const doc = frame?.contentDocument;
     if (!doc || !this.html) return;
+    this.imageWidthMenu?.hide();
+    const naturalSizes = new Map();
+    if (imageAnchor) {
+      for (const image of doc.images) {
+        if (image.dataset.mewImageKey && image.naturalWidth && image.naturalHeight) {
+          naturalSizes.set(image.dataset.mewImageKey, [image.naturalWidth, image.naturalHeight]);
+        }
+      }
+    }
     const parsed = new DOMParser().parseFromString(this.html, "text/html");
     if (!parsed.body.firstElementChild?.classList.contains("mew-preview-banner")) {
       throw new Error("Preview HTML is missing its opening banner");
@@ -270,6 +362,7 @@ export class ExportPreviewView extends ItemView {
     this.renderController = controller;
     const imageFiles = new Map();
     try {
+      applyPreviewImageWidths(parsed, this.imageWidthsBySource?.get(this.sourceFile?.path), naturalSizes);
       if (this.sourceFile && this.previewVaultRoot) {
         const adapter = this.plugin.app.vault.adapter;
         const urls = [];
@@ -296,6 +389,7 @@ export class ExportPreviewView extends ItemView {
           }
         });
       }
+      (doc.scrollingElement || doc.body).scrollTop = 0;
       doc.replaceChild(doc.adoptNode(parsed.documentElement), doc.documentElement);
       this.previewImageFiles = imageFiles;
     } catch (error) {
@@ -307,7 +401,20 @@ export class ExportPreviewView extends ItemView {
     this.previewReady = this.preparePreview(doc, controller.signal).then(() => {
       if (!isCurrent()) return;
       this.paginateFrame();
-      (doc.scrollingElement || body).scrollTop = 0;
+      const scroller = doc.scrollingElement || body;
+      if (imageAnchor) {
+        const image = Array.from(doc.images).find(item => item.dataset.mewImageKey === imageAnchor.key);
+        if (image) {
+          if (imageAnchor.reveal) {
+            image.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+          } else {
+            scroller.scrollTop += image.getBoundingClientRect().top - imageAnchor.top;
+          }
+          if (imageAnchor.focus) image.focus({ preventScroll: true });
+        }
+      } else {
+        scroller.scrollTop = 0;
+      }
     }).catch((error) => {
       if (isCurrent()) console.error("[md-export-word] Preview preparation failed", error);
     });
@@ -319,21 +426,39 @@ export class ExportPreviewView extends ItemView {
     this.fixResidualCrossrefs(doc);
     this.fixCitationLanguage(doc);
     this.smartTableColumns(doc);
-    // Decode can reject for broken images. A bounded wait also covers lazy or slow images.
-    const ready = Promise.allSettled([
-      doc.fonts.ready,
-      ...Array.from(doc.images, (img) => img.decode())
-    ]);
+    // Layout only needs the intrinsic image dimensions. Decoding every full-size
+    // bitmap can stall, especially when Chromium's image cache is cold.
+    const images = Array.from(doc.images);
+    for (const image of images) {
+      if (image.loading === "lazy") image.loading = "eager";
+    }
     await new Promise((resolve) => {
+      const pending = new Set(images.filter(image => !image.complete && !image.naturalWidth));
       const finish = () => {
         globalThis.clearTimeout(timeout);
+        doc.removeEventListener("load", settle, true);
+        doc.removeEventListener("error", settle, true);
         signal.removeEventListener("abort", finish);
         resolve();
       };
-      const timeout = globalThis.setTimeout(finish, 4000);
+      const settle = (event) => {
+        if (pending.delete(event.target) && !pending.size) finish();
+      };
+      const timeout = globalThis.setTimeout(finish, 15000);
+      doc.addEventListener("load", settle, true);
+      doc.addEventListener("error", settle, true);
       signal.addEventListener("abort", finish, { once: true });
-      void ready.then(finish);
+      if (!pending.size || signal.aborted) finish();
     });
+    if (signal.aborted) return;
+    await doc.fonts.ready;
+    if (signal.aborted) return;
+    // Moving an image between page containers can briefly clear its intrinsic size.
+    for (const image of images) {
+      if (image.dataset.mewImageKey && image.naturalWidth && image.naturalHeight) {
+        image.style.aspectRatio = "auto " + image.naturalWidth + " / " + image.naturalHeight;
+      }
+    }
   }
   // 深度兜底：预览文档里残留的 @fig:/@tbl:/@eq: 引用文本直接替换为编号
   //（正常管线已在 Pandoc 前占位符化，这里只在异常路径下兜住）。
@@ -364,6 +489,8 @@ export class ExportPreviewView extends ItemView {
   // Ctrl 都拦截锚点原生跳转（普通点击不动作，避免 iframe 原生锚点跳到
   // 空白处），按住 Ctrl/Cmd 才实际滚动。
   handlePreviewClick(event, doc) {
+    this.imageWidthMenu?.hide();
+    if (!event.ctrlKey && !event.metaKey && this.showImageWidthMenu(event)) return;
     const action = resolvePreviewClickAction(event.target, doc, {
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
@@ -502,6 +629,12 @@ export class ExportPreviewView extends ItemView {
       const measure = makePage();
       body.appendChild(measure.page);
       measure.content.append(...nodes);
+      const figureCaptions = new Map();
+      const englishCaption = '[data-custom-style="Figure Caption EN"], [custom-style="Figure Caption EN"]';
+      for (const figure of measure.content.querySelectorAll(":scope > figure")) {
+        const following = figure.nextElementSibling;
+        if (following?.matches(englishCaption)) figureCaptions.set(figure, following);
+      }
       const pageStyle = win.getComputedStyle(measure.page);
       const verticalPadding = parseFloat(pageStyle.paddingTop) + parseFloat(pageStyle.paddingBottom);
       const available = 1123 - verticalPadding;
@@ -510,15 +643,19 @@ export class ExportPreviewView extends ItemView {
         return;
       }
       for (const img of measure.content.querySelectorAll("img")) {
-        if (img.getBoundingClientRect().height > available - 24) {
-          img.style.maxHeight = available - 24 + "px";
+        const height = img.getBoundingClientRect().height;
+        const block = img.closest("figure,p");
+        const extra = block?.querySelectorAll("img").length === 1 ? block.getBoundingClientRect().height - height : 0;
+        const captionHeight = figureCaptions.get(block)?.getBoundingClientRect().height || 0;
+        const usable = available - Math.max(24, extra + captionHeight + 2);
+        if (usable > 0 && height > usable) {
+          img.style.maxHeight = usable + "px";
           img.style.width = "auto";
         }
       }
       measure.content.replaceChildren();
       const pages = [];
       const content = measure.content;
-      const pageBottom = content.getBoundingClientRect().top + available;
       const splitEnabled = this.plugin.exportSettings.paragraphSplit !== false;
       const finishPage = () => {
         const page = makePage();
@@ -526,11 +663,15 @@ export class ExportPreviewView extends ItemView {
         pages.push(page);
       };
 
-      for (const node of nodes) {
-        let next = node;
+      for (let index = 0; index < nodes.length; index++) {
+        let next = nodes[index];
+        const caption = figureCaptions.get(next);
+        if (caption) index++;
         for (;;) {
           content.appendChild(next);
-          if (next.getBoundingClientRect().bottom <= pageBottom) break;
+          if (caption) content.appendChild(caption);
+          const pageBottom = content.getBoundingClientRect().top + available;
+          if ((caption || next).getBoundingClientRect().bottom <= pageBottom) break;
 
           const parts = splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
           if (parts) {
@@ -549,6 +690,7 @@ export class ExportPreviewView extends ItemView {
           // An indivisible block may be taller than a full page.
           if (!before) break;
           next.remove();
+          caption?.remove();
           for (const heading of headings) heading.remove();
           finishPage();
           content.append(...headings);
