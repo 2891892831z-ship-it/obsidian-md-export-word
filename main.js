@@ -3029,6 +3029,12 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         this.smartTableColumns(doc);
         setTimeout(() => {
           this.paginateFrame();
+          try {
+            const sc = doc.scrollingElement || doc.documentElement;
+            if (sc) sc.scrollTop = 0;
+            doc.body.scrollTop = 0;
+          } catch {
+          }
         }, 30);
       });
     });

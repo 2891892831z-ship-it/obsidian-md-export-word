@@ -143,6 +143,13 @@ export class ExportPreviewView extends ItemView {
         this.smartTableColumns(doc);
         setTimeout(() => {
           this.paginateFrame();
+          // 渲染后强制回到文档顶部：Chromium 会恢复 iframe 旧滚动位置，
+          // 旧位置停在文档中部 + 悬浮横幅，会被误判为"标题/摘要丢失"。
+          try {
+            const sc = doc.scrollingElement || doc.documentElement;
+            if (sc) sc.scrollTop = 0;
+            doc.body.scrollTop = 0;
+          } catch { /* 滚动重置失败可忽略 */ }
           // 分页完成后补绑预览文档内的导出 PDF 按钮（若模板含自定义按钮）
         }, 30);
       });
