@@ -443,13 +443,14 @@ export function smartTableColumnsDoc(doc) {
   for (const table of Array.from(doc.querySelectorAll("table"))) {
     if (table.getAttribute("data-col-sized") === "1") continue;
     table.setAttribute("data-col-sized", "1");
-    const rows = Array.from(table.querySelectorAll("tr"));
+    if (table.querySelector(":scope > colgroup")) continue;
+    const rows = Array.from(table.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr, :scope > tr"));
     if (!rows.length) continue;
-    const headerCells = rows[0].querySelectorAll("td,th");
-    const colCount = headerCells.length;
+    const colCount = Math.max(...rows.map(row => Array.from(row.children).reduce((sum, cell) =>
+      sum + (Number(cell.getAttribute("colspan")) || 1), 0)));
     if (!colCount) continue;
     const rowLengths = rows.map((row) =>
-      Array.from(row.querySelectorAll("td,th")).map(
+      Array.from(row.querySelectorAll(":scope > td, :scope > th")).map(
         (cell) => String(cell.textContent || "").trim().length || 1
       )
     );
@@ -462,7 +463,8 @@ export function smartTableColumnsDoc(doc) {
       col.style.width = ((weights[c] / totalWeight) * 100).toFixed(2) + "%";
       colgroup.appendChild(col);
     }
-    table.insertBefore(colgroup, table.firstElementChild);
+    const caption = table.querySelector(":scope > caption");
+    table.insertBefore(colgroup, caption ? caption.nextElementSibling : table.firstElementChild);
   }
 }
 
@@ -594,6 +596,13 @@ export function buildPreviewCss(config = {}) {
     ".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:0 auto;font-size:" + ptToPx(f.table_size_pt) + ";line-height:" + L(f.table_line_spacing, 1) + ";border-top:2px solid #000;border-bottom:2px solid #000;}",
     ".mew-page th,.mew-page td{border:none;padding:3px 6px;vertical-align:middle !important;text-align:center !important;text-indent:0;min-width:3.5em;word-break:break-word;}",
     ".mew-page thead th{border-bottom:1px solid #000;font-weight:normal;}",
+    "@media screen{.mew-table-selected th,.mew-table-selected td{box-shadow:inset -1px -1px #b3bdcc;}" +
+      ".mew-table-guides{position:absolute;z-index:2;pointer-events:none;}" +
+      ".mew-table-grip{position:absolute;top:0;height:100%;width:20px;transform:translateX(-50%);pointer-events:auto;cursor:col-resize;touch-action:none;}" +
+      ".mew-table-grip::before{content:'';position:absolute;top:0;bottom:0;left:calc(50% - .5px);border-left:1px dashed #7d95b7;}" +
+      ".mew-table-grip::after{content:'';position:absolute;top:4px;left:calc(50% - 4px);width:8px;height:12px;border:1px solid #7d95b7;border-radius:3px;background:white;}" +
+      ".mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging){background:#376bc233;outline:0;}" +
+      ".mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging)::before{border-left:2px solid #376bc2;}}",
     ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
     ".mew-page math{font-size:inherit;font-family:'Cambria Math','STIX Two Math','Times New Roman'," + String(f.east_asia_font).replace(/'/g, "") + ",serif;}",
     '.mew-page math[display="block"]{font-size:' + ptToPx(f.formula_size_pt) + ";}",

@@ -1333,7 +1333,10 @@ var en = {
   "command.installRuntime": "Install or repair Word export runtime",
   "command.checkRuntime": "Check Word export runtime",
   "preview.view.title": "Export preview",
-  "preview.banner": "<b>Export preview</b> \xB7 Page numbers are approximate. <b>Ctrl+click</b> a citation or cross-reference to jump to its target. Click an image to adjust its width. Press Ctrl+Z (Cmd+Z on Mac) to undo.",
+  "preview.banner": "<b>Export preview</b> \xB7 Page numbers are approximate. <b>Ctrl+click</b> a citation or cross-reference to jump to its target. Click an image to adjust its width. Press Ctrl+Z (Cmd+Z on Mac) to undo. Click a table to drag its column boundaries.",
+  "preview.tableBoundary": "Column boundary",
+  "preview.tableContinued": "Table continued",
+  "preview.tableContinuedNumber": "Table {number} (continued)",
   "preview.imageWidth": "Image width (% of text area)",
   "preview.imageWidthDefault": "Restore default width (100%)",
   "preview.working": "Building the dry-run preview\u2026",
@@ -1711,7 +1714,10 @@ var zhCN = {
   "command.installRuntime": "\u5B89\u88C5\u6216\u4FEE\u590D Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "command.checkRuntime": "\u68C0\u67E5 Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "preview.view.title": "\u5BFC\u51FA\u9884\u89C8",
-  "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b> \xB7 \u9875\u7801\u4E3A\u4F30\u7B97\u503C\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u6587\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u3002 \u70B9\u51FB\u56FE\u7247\u53EF\u8C03\u6574\u5BBD\u5EA6\uFF0CCtrl+Z \u64A4\u56DE\u3002",
+  "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b> \xB7 \u9875\u7801\u4E3A\u4F30\u7B97\u503C\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u6587\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u3002 \u70B9\u51FB\u56FE\u7247\u53EF\u8C03\u6574\u5BBD\u5EA6\uFF0CCtrl+Z \u64A4\u56DE\u3002 \u70B9\u51FB\u8868\u683C\u53EF\u62D6\u52A8\u5217\u8FB9\u754C\u3002",
+  "preview.tableBoundary": "\u5217\u8FB9\u754C",
+  "preview.tableContinued": "\u7EED\u8868",
+  "preview.tableContinuedNumber": "\u7EED\u8868 {number}",
   "preview.imageWidth": "\u56FE\u7247\u5BBD\u5EA6\uFF08\u5360\u7248\u5FC3\uFF09",
   "preview.imageWidthDefault": "\u6062\u590D\u9ED8\u8BA4\u5BBD\u5EA6\uFF08100%\uFF09",
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
@@ -2350,6 +2356,327 @@ async function writePreviewPdf(snapshot, destination, electron, messages) {
   }
 }
 
+// src/preview-tables.ts
+function tableColumns(table) {
+  return Array.from(table.querySelectorAll(":scope > colgroup > col"));
+}
+function measureTableColumns(table) {
+  const columns = tableColumns(table);
+  if (columns.some((col) => col.span !== 1)) return [];
+  const widths = columns.map((col) => col.getBoundingClientRect().width);
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  return total && widths.every((width) => width > 0) ? widths.map((width) => width / total * 100) : [];
+}
+function setTableColumns(table, widths) {
+  const columns = tableColumns(table);
+  if (!widths.length || columns.length !== widths.length) return;
+  table.style.tableLayout = "fixed";
+  columns.forEach((column, index) => {
+    column.style.width = widths[index] + "%";
+  });
+}
+function optimizePreviewTable(table) {
+  const initial = measureTableColumns(table);
+  const width = table.clientWidth;
+  const rows = Array.from(table.rows);
+  if (initial.length < 2 || !width || rows.length < 2) return;
+  if (rows.some((row) => row.cells.length !== initial.length || Array.from(row.cells).some((cell) => cell.colSpan !== 1 || cell.rowSpan !== 1))) return;
+  const doc = table.ownerDocument;
+  const win = doc.defaultView;
+  const context = doc.createElement("canvas").getContext("2d");
+  if (!context || !win) return;
+  const cells = rows.map((row) => Array.from(row.cells));
+  const demands = initial.map((_, column) => {
+    const samples = cells.map((row) => {
+      const cell = row[column];
+      const style = win.getComputedStyle(cell);
+      context.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+      const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const lines = (cell.innerText || cell.textContent || "").trim().split(/\n+/);
+      const longest = Math.max(...lines.map((line) => context.measureText(line).width));
+      return longest + padding;
+    });
+    const header = samples[0];
+    const body = samples.slice(1).sort((a, b) => a - b);
+    const typical = body[Math.floor((body.length - 1) * 0.75)];
+    const maximum = body[body.length - 1];
+    return {
+      minimum: Math.max(27, Math.min(62, header * 0.65)),
+      desired: Math.max(header, 0.65 * typical + 0.35 * maximum)
+    };
+  });
+  const minTotal = demands.reduce((sum, demand) => sum + demand.minimum, 0);
+  const minFactor = Math.min(1, width * 0.8 / minTotal);
+  const minimums = demands.map((demand) => demand.minimum * minFactor / width * 100);
+  const flexible = 100 - minimums.reduce((sum, value) => sum + value, 0);
+  const score = (candidate) => {
+    setTableColumns(table, candidate);
+    let sum = 0;
+    let tallest = 0;
+    let overflow = 0;
+    for (const row of rows) {
+      const height = row.getBoundingClientRect().height;
+      sum += height;
+      tallest = Math.max(tallest, height);
+      for (const cell of Array.from(row.cells)) overflow += Math.max(0, cell.scrollWidth - cell.clientWidth - 1);
+    }
+    return sum + tallest * 0.25 + overflow * 4;
+  };
+  let best = initial;
+  let bestScore = score(initial);
+  const consider = (candidate) => {
+    const value = score(candidate);
+    if (value < bestScore - 0.1) {
+      best = candidate;
+      bestScore = value;
+    }
+  };
+  for (const exponent of [0.65, 1]) {
+    const relative2 = demands.map((demand) => Math.pow(Math.max(1, demand.desired - demand.minimum), exponent));
+    const total = relative2.reduce((sum, value) => sum + value, 0);
+    consider(relative2.map((value, index) => minimums[index] + flexible * value / total));
+  }
+  for (let index = 0; index < best.length - 1; index++) {
+    const base = best;
+    for (const direction of [-1, 1]) {
+      const donor = direction < 0 ? index : index + 1;
+      const delta = Math.min(3, base[donor] - minimums[donor]);
+      if (delta < 0.4) continue;
+      const candidate = base.slice();
+      candidate[index] += direction * delta;
+      candidate[index + 1] -= direction * delta;
+      consider(candidate);
+    }
+  }
+  setTableColumns(table, best);
+}
+function tableRowCuts(table) {
+  const cuts = [];
+  let cursor = 0;
+  for (const body of Array.from(table.querySelectorAll(":scope > tbody"))) {
+    const rows = Array.from(body.querySelectorAll(":scope > tr"));
+    let occupiedThrough = 0;
+    rows.forEach((row, index) => {
+      for (const cell of Array.from(row.querySelectorAll(":scope > td, :scope > th"))) {
+        const declared = Number.parseInt(cell.getAttribute("rowspan") || "1", 10);
+        const span = declared === 0 ? rows.length - index : Math.max(1, declared || 1);
+        occupiedThrough = Math.max(occupiedThrough, Math.min(rows.length, index + span));
+      }
+      cursor++;
+      if (index + 1 >= occupiedThrough) cuts.push(cursor);
+    });
+  }
+  return cuts.slice(0, -1);
+}
+function tableFragment(table, first, last, continued, widths) {
+  const fragment = table.cloneNode(false);
+  if (first > 0) fragment.removeAttribute("id");
+  fragment.dataset.mewTableRow = String(Number(table.dataset.mewTableRow || 0) + first);
+  let cursor = 0;
+  for (const child of Array.from(table.children)) {
+    switch (child.tagName) {
+      case "CAPTION": {
+        const caption = child.cloneNode(true);
+        if (first > 0) {
+          caption.removeAttribute("id");
+          caption.textContent = continued;
+        }
+        fragment.appendChild(caption);
+        break;
+      }
+      case "THEAD": {
+        const header = child.cloneNode(true);
+        if (first > 0) {
+          header.removeAttribute("id");
+          for (const anchor of Array.from(header.querySelectorAll("[id]"))) anchor.removeAttribute("id");
+        }
+        fragment.appendChild(header);
+        break;
+      }
+      case "TBODY": {
+        const group = child.cloneNode(false);
+        const rows = Array.from(child.rows);
+        for (const row of rows) {
+          if (first <= cursor && cursor < last) group.appendChild(row.cloneNode(true));
+          cursor++;
+        }
+        if (group.rows.length) {
+          if (first > 0) group.removeAttribute("id");
+          fragment.appendChild(group);
+        }
+        break;
+      }
+      case "TFOOT":
+        if (last === Infinity) fragment.appendChild(child.cloneNode(true));
+        break;
+      case "COLGROUP":
+        fragment.appendChild(child.cloneNode(true));
+        break;
+    }
+  }
+  if (first > 0 && !fragment.caption) fragment.createCaption().textContent = continued;
+  setTableColumns(fragment, widths);
+  return fragment;
+}
+function splitPreviewTable(table, pageBottom, continued) {
+  const cuts = tableRowCuts(table);
+  if (!cuts.length || !table.parentElement) return null;
+  const parent = table.parentElement;
+  const widths = measureTableColumns(table);
+  let split = 0;
+  let head = null;
+  let low = 0;
+  let high = cuts.length - 1;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const candidate = tableFragment(table, 0, cuts[middle], continued, widths);
+    parent.replaceChild(candidate, table);
+    let fits;
+    try {
+      fits = candidate.getBoundingClientRect().bottom <= pageBottom;
+    } finally {
+      parent.replaceChild(table, candidate);
+    }
+    if (fits) {
+      head = candidate;
+      split = cuts[middle];
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return head ? { head, tail: tableFragment(table, split, Infinity, continued, widths) } : null;
+}
+
+// src/preview-table-editor.ts
+var PreviewTableEditor = class {
+  table = null;
+  overlay = null;
+  restoreColumns = null;
+  startDrag = null;
+  startAtBoundary(event) {
+    if (!this.overlay || !this.startDrag || event.button !== 0) return;
+    const box = this.overlay.getBoundingClientRect();
+    if (event.clientY < box.top || event.clientY > box.bottom) return;
+    const handle = Array.from(this.overlay.querySelectorAll(".mew-table-grip")).find((item) => {
+      const bounds = item.getBoundingClientRect();
+      return event.clientX >= bounds.left && event.clientX <= bounds.right;
+    });
+    if (handle) this.startDrag(handle, event);
+  }
+  clear() {
+    this.startDrag = null;
+    this.restoreColumns?.();
+    this.restoreColumns = null;
+    this.table?.classList.remove("mew-table-selected");
+    this.overlay?.remove();
+    this.table = null;
+    this.overlay = null;
+  }
+  select(table, boundaryLabel, commit) {
+    if (this.table === table) return;
+    this.clear();
+    if (!table) return;
+    this.table = table;
+    table.classList.add("mew-table-selected");
+    const doc = table.ownerDocument;
+    const widths = measureTableColumns(table);
+    if (widths.length < 2) return;
+    const overlay = doc.createElement("div");
+    overlay.className = "mew-table-guides";
+    this.overlay = overlay;
+    doc.body.appendChild(overlay);
+    const starters = /* @__PURE__ */ new Map();
+    this.startDrag = (handle, event) => starters.get(handle)?.(event);
+    const handles = widths.slice(0, -1).map((_, index) => {
+      const handle = doc.createElement("div");
+      handle.className = "mew-table-grip";
+      handle.tabIndex = 0;
+      handle.setAttribute("role", "separator");
+      handle.setAttribute("aria-orientation", "vertical");
+      handle.setAttribute("aria-label", boundaryLabel + " " + (index + 1));
+      overlay.appendChild(handle);
+      return handle;
+    });
+    const position = (values) => {
+      const box = table.getBoundingClientRect();
+      const scroll = doc.scrollingElement;
+      overlay.style.left = box.left + (scroll?.scrollLeft || 0) + "px";
+      overlay.style.top = box.top + (scroll?.scrollTop || 0) + (table.caption?.offsetHeight || 0) + "px";
+      overlay.style.width = box.width + "px";
+      overlay.style.height = box.height - (table.caption?.offsetHeight || 0) + "px";
+      let offset = 0;
+      handles.forEach((handle, index) => {
+        offset += values[index];
+        handle.style.left = offset + "%";
+      });
+    };
+    const adjusted = (values, index, distance) => {
+      const width = table.getBoundingClientRect().width;
+      const delta = distance / width * 100;
+      const min = Math.min(2600 / width, values[index], values[index + 1]);
+      const shift = Math.max(min - values[index], Math.min(delta, values[index + 1] - min));
+      const result = values.slice();
+      result[index] += shift;
+      result[index + 1] -= shift;
+      return result;
+    };
+    handles.forEach((handle, index) => {
+      let drag = null;
+      const start = (event) => {
+        if (event.button !== 0 || drag) return;
+        const initial = measureTableColumns(table);
+        if (initial.length !== widths.length) return;
+        handle.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        event.stopPropagation();
+        handle.focus({ preventScroll: true });
+        handle.classList.add("mew-table-dragging");
+        drag = { start: event.clientX, initial, result: initial };
+        const originalStyle = table.getAttribute("style");
+        const columns = Array.from(table.querySelectorAll(":scope > colgroup > col"));
+        const styles = columns.map((column) => column.getAttribute("style"));
+        this.restoreColumns = () => {
+          if (originalStyle === null) table.removeAttribute("style");
+          else table.setAttribute("style", originalStyle);
+          columns.forEach((column, i) => {
+            if (styles[i] === null) column.removeAttribute("style");
+            else column.setAttribute("style", styles[i]);
+          });
+        };
+      };
+      starters.set(handle, start);
+      handle.addEventListener("pointerdown", start);
+      handle.addEventListener("pointermove", (event) => {
+        if (!drag) return;
+        drag.result = adjusted(drag.initial, index, event.clientX - drag.start);
+        setTableColumns(table, drag.result);
+        position(drag.result);
+      });
+      const stop = (save) => {
+        if (!drag) return;
+        const { initial, result } = drag;
+        drag = null;
+        handle.classList.remove("mew-table-dragging");
+        this.restoreColumns?.();
+        this.restoreColumns = null;
+        if (save && Math.abs(result[index] - initial[index]) > 0.05) commit(table, result);
+        else position(initial);
+      };
+      handle.addEventListener("pointerup", () => stop(true));
+      handle.addEventListener("lostpointercapture", () => stop(false));
+      handle.addEventListener("pointercancel", () => stop(false));
+      handle.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const initial = measureTableColumns(table);
+        if (initial.length === widths.length) commit(table, adjusted(initial, index, event.key === "ArrowLeft" ? -8 : 8));
+      });
+    });
+    position(widths);
+  }
+};
+
 // src/preview-logic.ts
 var import_node_crypto2 = require("node:crypto");
 var fs4 = __toESM(require("node:fs"), 1);
@@ -2722,13 +3049,13 @@ function smartTableColumnsDoc(doc) {
   for (const table of Array.from(doc.querySelectorAll("table"))) {
     if (table.getAttribute("data-col-sized") === "1") continue;
     table.setAttribute("data-col-sized", "1");
-    const rows = Array.from(table.querySelectorAll("tr"));
+    if (table.querySelector(":scope > colgroup")) continue;
+    const rows = Array.from(table.querySelectorAll(":scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr, :scope > tr"));
     if (!rows.length) continue;
-    const headerCells = rows[0].querySelectorAll("td,th");
-    const colCount = headerCells.length;
+    const colCount = Math.max(...rows.map((row) => Array.from(row.children).reduce((sum, cell) => sum + (Number(cell.getAttribute("colspan")) || 1), 0)));
     if (!colCount) continue;
     const rowLengths = rows.map(
-      (row) => Array.from(row.querySelectorAll("td,th")).map(
+      (row) => Array.from(row.querySelectorAll(":scope > td, :scope > th")).map(
         (cell) => String(cell.textContent || "").trim().length || 1
       )
     );
@@ -2741,7 +3068,8 @@ function smartTableColumnsDoc(doc) {
       col.style.width = (weights[c] / totalWeight * 100).toFixed(2) + "%";
       colgroup.appendChild(col);
     }
-    table.insertBefore(colgroup, table.firstElementChild);
+    const caption = table.querySelector(":scope > caption");
+    table.insertBefore(colgroup, caption ? caption.nextElementSibling : table.firstElementChild);
   }
 }
 function computeColumnWeights(rowLengths, colCount) {
@@ -2829,6 +3157,7 @@ function buildPreviewCss(config = {}) {
     ".mew-page table{width:100%;max-width:100%;table-layout:auto;border-collapse:collapse;margin:0 auto;font-size:" + ptToPx(f.table_size_pt) + ";line-height:" + L(f.table_line_spacing, 1) + ";border-top:2px solid #000;border-bottom:2px solid #000;}",
     ".mew-page th,.mew-page td{border:none;padding:3px 6px;vertical-align:middle !important;text-align:center !important;text-indent:0;min-width:3.5em;word-break:break-word;}",
     ".mew-page thead th{border-bottom:1px solid #000;font-weight:normal;}",
+    "@media screen{.mew-table-selected th,.mew-table-selected td{box-shadow:inset -1px -1px #b3bdcc;}.mew-table-guides{position:absolute;z-index:2;pointer-events:none;}.mew-table-grip{position:absolute;top:0;height:100%;width:20px;transform:translateX(-50%);pointer-events:auto;cursor:col-resize;touch-action:none;}.mew-table-grip::before{content:'';position:absolute;top:0;bottom:0;left:calc(50% - .5px);border-left:1px dashed #7d95b7;}.mew-table-grip::after{content:'';position:absolute;top:4px;left:calc(50% - 4px);width:8px;height:12px;border:1px solid #7d95b7;border-radius:3px;background:white;}.mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging){background:#376bc233;outline:0;}.mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging)::before{border-left:2px solid #376bc2;}}",
     ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
     ".mew-page math{font-size:inherit;font-family:'Cambria Math','STIX Two Math','Times New Roman'," + String(f.east_asia_font).replace(/'/g, "") + ",serif;}",
     '.mew-page math[display="block"]{font-size:' + ptToPx(f.formula_size_pt) + ";}",
@@ -3112,6 +3441,8 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.previewReady = Promise.resolve();
     this.imageWidthsBySource = /* @__PURE__ */ new Map();
     this.imageWidthHistory = /* @__PURE__ */ new Map();
+    this.tableWidthsBySource = /* @__PURE__ */ new Map();
+    this.tableEditor = new PreviewTableEditor();
     this.labelNumbers = null;
     this.labelTitles = null;
     this.syncLock = 0;
@@ -3169,11 +3500,20 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     doc.addEventListener("contextmenu", (event) => {
       if (!this.showImageWidthMenu(event)) this.showContextMenu(event);
     });
-    doc.addEventListener("pointerdown", () => this.imageWidthMenu?.hide());
+    doc.addEventListener("pointerdown", (event) => {
+      this.imageWidthMenu?.hide();
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.target?.closest?.("a, .mew-table-guides")) return;
+      const table = event.target?.closest?.("table[data-mew-table-key]") || null;
+      this.selectPreviewTable(table);
+      if (table) this.tableEditor.startAtBoundary(event);
+    });
     this.registerDomEvent(this.contentEl, "keydown", (event) => this.handleImageUndo(event));
     doc.addEventListener("keydown", (event) => {
       this.handleImageUndo(event);
-      if (event.key === "Escape") this.imageWidthMenu?.hide();
+      if (event.key === "Escape") {
+        this.imageWidthMenu?.hide();
+        this.tableEditor.clear();
+      }
       if (event.key === "Enter" || event.key === " ") this.showImageWidthMenu(event);
     });
     doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
@@ -3318,6 +3658,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     }
   }
   onClose() {
+    this.tableEditor.clear();
     this.imageWidthMenu?.hide();
     this.renderController?.abort();
     this.layoutObserver?.disconnect();
@@ -3351,6 +3692,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     const frame = this.frame;
     const doc = frame?.contentDocument;
     if (!doc || !this.html) return;
+    this.tableEditor?.clear();
     this.imageWidthMenu?.hide();
     const naturalSizes = /* @__PURE__ */ new Map();
     if (imageAnchor) {
@@ -3408,7 +3750,14 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       if (!isCurrent()) return;
       this.paginateFrame();
       const scroller = doc.scrollingElement || body;
-      if (imageAnchor) {
+      if (imageAnchor?.tableKey) {
+        const fragments = Array.from(doc.querySelectorAll("table[data-mew-table-key]")).filter((table2) => table2.dataset.mewTableKey === imageAnchor.tableKey);
+        const table = fragments.reverse().find((part) => Number(part.dataset.mewTableRow || 0) <= imageAnchor.row);
+        if (table) {
+          scroller.scrollTop += table.getBoundingClientRect().top - imageAnchor.top;
+          this.selectPreviewTable(table);
+        }
+      } else if (imageAnchor) {
         const image = Array.from(doc.images).find((item) => item.dataset.mewImageKey === imageAnchor.key);
         if (image) {
           if (imageAnchor.reveal) {
@@ -3432,6 +3781,12 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.fixResidualCrossrefs(doc);
     this.fixCitationLanguage(doc);
     this.smartTableColumns(doc);
+    const widths = this.tableWidthsBySource?.get(this.sourceFile?.path);
+    Array.from(doc.body.querySelectorAll(":scope > table")).forEach((table, index) => {
+      const key = table.id || "table-" + index;
+      table.dataset.mewTableKey = key;
+      setTableColumns(table, widths?.get(key) || []);
+    });
     const images = Array.from(doc.images);
     for (const image of images) {
       if (image.loading === "lazy") image.loading = "eager";
@@ -3486,7 +3841,26 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   // 判定逻辑在 resolvePreviewClickAction（纯函数，可单测）；无论是否按
   // Ctrl 都拦截锚点原生跳转（普通点击不动作，避免 iframe 原生锚点跳到
   // 空白处），按住 Ctrl/Cmd 才实际滚动。
+  selectPreviewTable(table) {
+    this.tableEditor.select(table, this.plugin.t("preview.tableBoundary"), (target, widths) => {
+      const source = this.sourceFile?.path;
+      if (!source || !target.isConnected) return;
+      let overrides = this.tableWidthsBySource.get(source);
+      if (!overrides) {
+        overrides = /* @__PURE__ */ new Map();
+        this.tableWidthsBySource.set(source, overrides);
+      }
+      overrides.set(target.dataset.mewTableKey, widths);
+      this.applyHtml({
+        tableKey: target.dataset.mewTableKey,
+        row: Number(target.dataset.mewTableRow || 0),
+        top: target.getBoundingClientRect().top
+      });
+    });
+  }
   handlePreviewClick(event, doc) {
+    if (event.target?.closest?.(".mew-table-guides")) return;
+    this.selectPreviewTable(event.target?.closest?.("table[data-mew-table-key]") || null);
     this.imageWidthMenu?.hide();
     if (!event.ctrlKey && !event.metaKey && this.showImageWidthMenu(event)) return;
     const action = resolvePreviewClickAction(event.target, doc, {
@@ -3624,11 +3998,12 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       const measure = makePage();
       body.appendChild(measure.page);
       measure.content.append(...nodes);
-      const figureCaptions = /* @__PURE__ */ new Map();
+      const followingBlocks = /* @__PURE__ */ new Map();
       const englishCaption = '[data-custom-style="Figure Caption EN"], [custom-style="Figure Caption EN"]';
-      for (const figure of measure.content.querySelectorAll(":scope > figure")) {
-        const following = figure.nextElementSibling;
-        if (following?.matches(englishCaption)) figureCaptions.set(figure, following);
+      for (const block of measure.content.querySelectorAll(":scope > figure, :scope > table")) {
+        const following = block.nextElementSibling;
+        const selector = block.tagName === "FIGURE" ? englishCaption : ".mew-table-note";
+        if (following?.matches(selector)) followingBlocks.set(block, following);
       }
       const pageStyle = win.getComputedStyle(measure.page);
       const verticalPadding = parseFloat(pageStyle.paddingTop) + parseFloat(pageStyle.paddingBottom);
@@ -3637,11 +4012,15 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         body.replaceChildren(...original);
         return;
       }
+      const manualWidths = this.tableWidthsBySource?.get(this.sourceFile?.path);
+      for (const table of measure.content.querySelectorAll(":scope > table")) {
+        if (!manualWidths?.has(table.dataset.mewTableKey)) optimizePreviewTable(table);
+      }
       for (const img of measure.content.querySelectorAll("img")) {
         const height = img.getBoundingClientRect().height;
         const block = img.closest("figure,p");
         const extra = block?.querySelectorAll("img").length === 1 ? block.getBoundingClientRect().height - height : 0;
-        const captionHeight = figureCaptions.get(block)?.getBoundingClientRect().height || 0;
+        const captionHeight = followingBlocks.get(block)?.getBoundingClientRect().height || 0;
         const usable = available - Math.max(24, extra + captionHeight + 2);
         if (usable > 0 && height > usable) {
           img.style.maxHeight = usable + "px";
@@ -3657,17 +4036,22 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         page.content.append(...content.children);
         pages.push(page);
       };
+      const tableLabels = createTranslator(this.previewConfig?.document_language === "en-US" ? "en" : "zh-CN");
       for (let index = 0; index < nodes.length; index++) {
         let next = nodes[index];
-        const caption = figureCaptions.get(next);
+        const caption = followingBlocks.get(next);
+        const isTable = next.tagName === "TABLE";
+        const number = isTable ? next.caption?.textContent.match(/(?:表|Table)\s*(\d+(?:[-.]\d+)*)/i)?.[1] : "";
+        const continued = isTable ? tableLabels(number ? "preview.tableContinuedNumber" : "preview.tableContinued", { number }) : "";
         if (caption) index++;
         for (; ; ) {
           content.appendChild(next);
           if (caption) content.appendChild(caption);
           const pageBottom = content.getBoundingClientRect().top + available;
           if ((caption || next).getBoundingClientRect().bottom <= pageBottom) break;
-          const parts = splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
+          const parts = isTable ? splitPreviewTable(next, pageBottom, continued) : splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
           if (parts) {
+            caption?.remove();
             next.replaceWith(parts.head);
             finishPage();
             next = parts.tail;

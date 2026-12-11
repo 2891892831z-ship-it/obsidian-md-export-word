@@ -253,6 +253,14 @@ check("⑪b DOM 层不压平引用簇锚点（跳转被破坏回归）", () => {
 
 // ── 历史问题清单完 ──
 
+check("续表切点保留跨行单元格和行组", () => {
+  const { document } = parseHTML('<html><body><table><thead><tr><th>列名</th></tr></thead>' +
+    '<tbody><tr><td rowspan="2">A</td><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr></tbody>' +
+    '<tbody><tr><td rowspan="0">B</td><td>4</td></tr><tr><td>5</td></tr></tbody>' +
+    '<tbody><tr><td>6</td></tr></tbody></table></body></html>');
+  assert.deepEqual(lib.tableRowCuts(document.querySelector("table")), [2, 3, 5]);
+});
+
 check("参考文献可按条目分页且保留唯一锚点", () => {
   const { document } = parseHTML('<html><body><div id="refs" role="doc-bibliography"><div id="ref-A" class="csl-entry">A</div><div id="ref-B" class="csl-entry">B</div></div></body></html>');
   const source = document.getElementById("refs");

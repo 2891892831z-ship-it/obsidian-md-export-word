@@ -6,7 +6,10 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createTranslator } from "./i18n";
 import { previewPdfElectron, previewPdfSnapshot, writePreviewPdf } from "./preview-pdf";
+import { optimizePreviewTable, setTableColumns, splitPreviewTable } from "./preview-tables";
+import { PreviewTableEditor } from "./preview-table-editor";
 import {
   IMAGE_MIME,
   PLACEHOLDER_PATTERN,
@@ -78,6 +81,8 @@ export class ExportPreviewView extends ItemView {
     this.previewReady = Promise.resolve();
     this.imageWidthsBySource = new Map();
     this.imageWidthHistory = new Map();
+    this.tableWidthsBySource = new Map();
+    this.tableEditor = new PreviewTableEditor();
     this.labelNumbers = null;
     this.labelTitles = null;
     this.syncLock = 0;
@@ -139,11 +144,20 @@ export class ExportPreviewView extends ItemView {
     doc.addEventListener("contextmenu", (event) => {
       if (!this.showImageWidthMenu(event)) this.showContextMenu(event);
     });
-    doc.addEventListener("pointerdown", () => this.imageWidthMenu?.hide());
+    doc.addEventListener("pointerdown", event => {
+      this.imageWidthMenu?.hide();
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.target?.closest?.("a, .mew-table-guides")) return;
+      const table = event.target?.closest?.("table[data-mew-table-key]") || null;
+      this.selectPreviewTable(table);
+      if (table) this.tableEditor.startAtBoundary(event);
+    });
     this.registerDomEvent(this.contentEl, "keydown", event => this.handleImageUndo(event));
     doc.addEventListener("keydown", (event) => {
       this.handleImageUndo(event);
-      if (event.key === "Escape") this.imageWidthMenu?.hide();
+      if (event.key === "Escape") {
+        this.imageWidthMenu?.hide();
+        this.tableEditor.clear();
+      }
       if (event.key === "Enter" || event.key === " ") this.showImageWidthMenu(event);
     });
     doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
@@ -308,6 +322,7 @@ export class ExportPreviewView extends ItemView {
   }
 
   onClose() {
+    this.tableEditor.clear();
     this.imageWidthMenu?.hide();
     this.renderController?.abort();
     this.layoutObserver?.disconnect();
@@ -344,6 +359,7 @@ export class ExportPreviewView extends ItemView {
     const frame = this.frame;
     const doc = frame?.contentDocument;
     if (!doc || !this.html) return;
+    this.tableEditor?.clear();
     this.imageWidthMenu?.hide();
     const naturalSizes = new Map();
     if (imageAnchor) {
@@ -402,7 +418,15 @@ export class ExportPreviewView extends ItemView {
       if (!isCurrent()) return;
       this.paginateFrame();
       const scroller = doc.scrollingElement || body;
-      if (imageAnchor) {
+      if (imageAnchor?.tableKey) {
+        const fragments = Array.from(doc.querySelectorAll("table[data-mew-table-key]"))
+          .filter(table => table.dataset.mewTableKey === imageAnchor.tableKey);
+        const table = fragments.reverse().find(part => Number(part.dataset.mewTableRow || 0) <= imageAnchor.row);
+        if (table) {
+          scroller.scrollTop += table.getBoundingClientRect().top - imageAnchor.top;
+          this.selectPreviewTable(table);
+        }
+      } else if (imageAnchor) {
         const image = Array.from(doc.images).find(item => item.dataset.mewImageKey === imageAnchor.key);
         if (image) {
           if (imageAnchor.reveal) {
@@ -426,6 +450,12 @@ export class ExportPreviewView extends ItemView {
     this.fixResidualCrossrefs(doc);
     this.fixCitationLanguage(doc);
     this.smartTableColumns(doc);
+    const widths = this.tableWidthsBySource?.get(this.sourceFile?.path);
+    Array.from(doc.body.querySelectorAll(":scope > table")).forEach((table, index) => {
+      const key = table.id || "table-" + index;
+      table.dataset.mewTableKey = key;
+      setTableColumns(table, widths?.get(key) || []);
+    });
     // Layout only needs the intrinsic image dimensions. Decoding every full-size
     // bitmap can stall, especially when Chromium's image cache is cold.
     const images = Array.from(doc.images);
@@ -488,7 +518,27 @@ export class ExportPreviewView extends ItemView {
   // 判定逻辑在 resolvePreviewClickAction（纯函数，可单测）；无论是否按
   // Ctrl 都拦截锚点原生跳转（普通点击不动作，避免 iframe 原生锚点跳到
   // 空白处），按住 Ctrl/Cmd 才实际滚动。
+  selectPreviewTable(table) {
+    this.tableEditor.select(table, this.plugin.t("preview.tableBoundary"), (target, widths) => {
+      const source = this.sourceFile?.path;
+      if (!source || !target.isConnected) return;
+      let overrides = this.tableWidthsBySource.get(source);
+      if (!overrides) {
+        overrides = new Map();
+        this.tableWidthsBySource.set(source, overrides);
+      }
+      overrides.set(target.dataset.mewTableKey, widths);
+      this.applyHtml({
+        tableKey: target.dataset.mewTableKey,
+        row: Number(target.dataset.mewTableRow || 0),
+        top: target.getBoundingClientRect().top
+      });
+    });
+  }
+
   handlePreviewClick(event, doc) {
+    if (event.target?.closest?.(".mew-table-guides")) return;
+    this.selectPreviewTable(event.target?.closest?.("table[data-mew-table-key]") || null);
     this.imageWidthMenu?.hide();
     if (!event.ctrlKey && !event.metaKey && this.showImageWidthMenu(event)) return;
     const action = resolvePreviewClickAction(event.target, doc, {
@@ -629,11 +679,12 @@ export class ExportPreviewView extends ItemView {
       const measure = makePage();
       body.appendChild(measure.page);
       measure.content.append(...nodes);
-      const figureCaptions = new Map();
+      const followingBlocks = new Map();
       const englishCaption = '[data-custom-style="Figure Caption EN"], [custom-style="Figure Caption EN"]';
-      for (const figure of measure.content.querySelectorAll(":scope > figure")) {
-        const following = figure.nextElementSibling;
-        if (following?.matches(englishCaption)) figureCaptions.set(figure, following);
+      for (const block of measure.content.querySelectorAll(":scope > figure, :scope > table")) {
+        const following = block.nextElementSibling;
+        const selector = block.tagName === "FIGURE" ? englishCaption : ".mew-table-note";
+        if (following?.matches(selector)) followingBlocks.set(block, following);
       }
       const pageStyle = win.getComputedStyle(measure.page);
       const verticalPadding = parseFloat(pageStyle.paddingTop) + parseFloat(pageStyle.paddingBottom);
@@ -642,11 +693,15 @@ export class ExportPreviewView extends ItemView {
         body.replaceChildren(...original);
         return;
       }
+      const manualWidths = this.tableWidthsBySource?.get(this.sourceFile?.path);
+      for (const table of measure.content.querySelectorAll(":scope > table")) {
+        if (!manualWidths?.has(table.dataset.mewTableKey)) optimizePreviewTable(table);
+      }
       for (const img of measure.content.querySelectorAll("img")) {
         const height = img.getBoundingClientRect().height;
         const block = img.closest("figure,p");
         const extra = block?.querySelectorAll("img").length === 1 ? block.getBoundingClientRect().height - height : 0;
-        const captionHeight = figureCaptions.get(block)?.getBoundingClientRect().height || 0;
+        const captionHeight = followingBlocks.get(block)?.getBoundingClientRect().height || 0;
         const usable = available - Math.max(24, extra + captionHeight + 2);
         if (usable > 0 && height > usable) {
           img.style.maxHeight = usable + "px";
@@ -663,9 +718,13 @@ export class ExportPreviewView extends ItemView {
         pages.push(page);
       };
 
+      const tableLabels = createTranslator(this.previewConfig?.document_language === "en-US" ? "en" : "zh-CN");
       for (let index = 0; index < nodes.length; index++) {
         let next = nodes[index];
-        const caption = figureCaptions.get(next);
+        const caption = followingBlocks.get(next);
+        const isTable = next.tagName === "TABLE";
+        const number = isTable ? next.caption?.textContent.match(/(?:表|Table)\s*(\d+(?:[-.]\d+)*)/i)?.[1] : "";
+        const continued = isTable ? tableLabels(number ? "preview.tableContinuedNumber" : "preview.tableContinued", { number }) : "";
         if (caption) index++;
         for (;;) {
           content.appendChild(next);
@@ -673,8 +732,10 @@ export class ExportPreviewView extends ItemView {
           const pageBottom = content.getBoundingClientRect().top + available;
           if ((caption || next).getBoundingClientRect().bottom <= pageBottom) break;
 
-          const parts = splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
+          const parts = isTable ? splitPreviewTable(next, pageBottom, continued)
+            : splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
           if (parts) {
+            caption?.remove();
             next.replaceWith(parts.head);
             finishPage();
             next = parts.tail;
