@@ -28,6 +28,7 @@ export function previewWordSnapshot(source: Document, imageFiles: Map<string, st
   ]));
   const layout = {
     prefix, margins, pageCount: pages.length,
+    pageOrientations: pages.map(page => page.parentElement?.hasAttribute("data-mew-landscape") ? "landscape" : "portrait"),
     title: source.querySelector(".mew-page h1.title")?.textContent?.replace(/\s+/g, " ").trim() || "",
     westernFont,
     eastAsiaFont: english ? westernFont : config.east_asia_font || "宋体",

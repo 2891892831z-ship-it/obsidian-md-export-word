@@ -1,5 +1,6 @@
 """Apply the measurements of the paginated preview to its Pandoc DOCX."""
 
+from copy import deepcopy
 import json
 from pathlib import Path
 import sys
@@ -151,73 +152,28 @@ def set_table_widths(table, spec, content_width, styles, layout):
             start = stop
 
 
-def apply_document(document, styles, layout):
-    body = document.find(w("body"))
-    section = body.find(w("sectPr"))
-    margins = {side: round(value * 15) for side, value in layout["margins"].items()}
-    content_width = PAGE_WIDTH - margins["left"] - margins["right"]
-    remove(section, "headerReference", "titlePg", "pgNumType")
-    for footer in section.findall(w("footerReference")):
-        if footer.get(w("type")) != "default":
-            section.remove(footer)
-    set_properties(section, {
-        "pgSz": {"w": PAGE_WIDTH, "h": PAGE_HEIGHT},
-        "pgMar": {**margins, "header": 0, "footer": round(margins["bottom"] / 2.5), "gutter": 0},
-    })
-    prefix = layout["prefix"]
-    caption_ids = {styles[name] for name in CAPTION_STYLES if name in styles}
-    for ppr in body.xpath(".//w:pPr[w:pStyle]", namespaces=NS):
-        if ppr.find(w("pStyle")).get(w("val")) in caption_ids:
-            remove(ppr, "ind", "jc")
-            set_properties(ppr, {"ind": {"left": 0, "right": 0, "firstLine": 0}, "jc": {"val": "center"}})
-    page_breaks = 0
-    pending_break = False
-    pending_table = None
-    table_count = 0
-    for block in list(body):
-        if block.tag == w("p"):
-            text = "".join(block.xpath(".//w:t/text()", namespaces=NS))
-            if text == prefix + "PAGE":
-                pending_break = True
-                body.remove(block)
-                continue
-            if text.startswith(prefix + "TABLE"):
-                pending_table = int(text[len(prefix + "TABLE"):])
-                body.remove(block)
-                continue
-            if pending_break:
-                set_properties(ensure(block, "pPr", first=True), {"pageBreakBefore": {"val": 1}})
-                pending_break = False
-                page_breaks += 1
-        elif block.tag == w("tbl"):
-            if pending_table is None:
-                raise ValueError("Could not locate a table in the paginated preview")
-            set_table_widths(block, layout["tables"][pending_table], content_width, styles, layout)
-            pending_table = None
-            table_count += 1
-            if pending_break:
-                paragraph = etree.Element(w("p"))
-                ppr = ensure(paragraph, "pPr")
-                set_properties(ppr, {"pageBreakBefore": {"val": 1}, "spacing": {"before": 0, "after": 0, "line": 1, "lineRule": "exact"}})
-                block.addprevious(paragraph)
-                pending_break = False
-                page_breaks += 1
+def set_section_orientation(section, orientation):
+    width, height = (PAGE_HEIGHT, PAGE_WIDTH) if orientation == "landscape" else (PAGE_WIDTH, PAGE_HEIGHT)
+    set_properties(section, {"pgSz": {"w": width, "h": height, "orient": orientation}})
+    return width
 
-    image_count = 0
-    for details in document.xpath(".//wp:docPr", namespaces=NS):
-        title = details.get("title", "")
-        if not title.startswith(prefix + "IMAGE"):
-            continue
-        image = layout["images"][int(title[len(prefix + "IMAGE"):])]
-        drawing = details.getparent()
-        for extent in drawing.xpath("./wp:extent | .//a:xfrm/a:ext", namespaces=NS):
-            extent.set("cx", str(max(1, round(image["width"] * 9525))))
-            extent.set("cy", str(max(1, round(image["height"] * 9525))))
-        details.set("title", image["title"])
-        image_count += 1
 
+def mark_section_end(marker, previous, section):
+    properties = deepcopy(section)
+    if previous is not None and previous.tag == w("p"):
+        ensure(previous, "pPr", first=True).append(properties)
+        marker.getparent().remove(marker)
+    else:
+        # A table cannot carry a section break. Keep the required paragraph below it short.
+        marker[:] = []
+        ppr = ensure(marker, "pPr")
+        set_properties(ppr, {"spacing": {"before": 0, "after": 0, "line": 1, "lineRule": "exact"}})
+        ppr.append(properties)
+
+
+def number_equations(block, prefix, content_width):
     equations = 0
-    for text in document.xpath(".//w:t", namespaces=NS):
+    for text in block.xpath(".//w:t", namespaces=NS):
         if not (text.text or "").startswith(prefix + "EQ"):
             continue
         number = text.text[len(prefix + "EQ"):]
@@ -235,8 +191,96 @@ def apply_document(document, styles, layout):
         text.addprevious(etree.Element(w("tab")))
         text.text = number
         equations += 1
+    return equations
 
-    if (page_breaks != layout["pageCount"] - 1 or table_count != len(layout["tables"])
+
+def apply_document(document, styles, layout):
+    body = document.find(w("body"))
+    section = body.find(w("sectPr"))
+    margins = {side: round(value * 15) for side, value in layout["margins"].items()}
+    horizontal_margins = margins["left"] + margins["right"]
+    orientations = layout["pageOrientations"]
+    if not orientations or len(orientations) != layout["pageCount"] or set(orientations) - {"portrait", "landscape"}:
+        raise ValueError("Invalid preview page orientations")
+    remove(section, "headerReference", "titlePg", "pgNumType")
+    for footer in section.findall(w("footerReference")):
+        if footer.get(w("type")) != "default":
+            section.remove(footer)
+    content_width = set_section_orientation(section, orientations[0]) - horizontal_margins
+    if len(set(orientations)) > 1:
+        remove(section, "type")
+        section_type = etree.Element(w("type"))
+        section_type.set(w("val"), "nextPage")
+        section.find(w("pgSz")).addprevious(section_type)
+    set_properties(section, {
+        "pgMar": {**margins, "header": 0, "footer": round(margins["bottom"] / 2.5), "gutter": 0},
+    })
+    prefix = layout["prefix"]
+    caption_ids = {styles[name] for name in CAPTION_STYLES if name in styles}
+    for ppr in body.xpath(".//w:pPr[w:pStyle]", namespaces=NS):
+        if ppr.find(w("pStyle")).get(w("val")) in caption_ids:
+            remove(ppr, "ind", "jc")
+            set_properties(ppr, {"ind": {"left": 0, "right": 0, "firstLine": 0}, "jc": {"val": "center"}})
+    page_breaks = 0
+    page_index = 0
+    pending_break = False
+    pending_table = None
+    table_count = 0
+    equations = 0
+    previous_content = None
+    for block in list(body):
+        if block.tag == w("p"):
+            text = "".join(block.xpath(".//w:t/text()", namespaces=NS))
+            if text == prefix + "PAGE":
+                page_index += 1
+                orientation = orientations[page_index]
+                if orientation != orientations[page_index - 1]:
+                    mark_section_end(block, previous_content, section)
+                    content_width = set_section_orientation(section, orientation) - horizontal_margins
+                    page_breaks += 1
+                else:
+                    pending_break = True
+                    body.remove(block)
+                continue
+            if text.startswith(prefix + "TABLE"):
+                pending_table = int(text[len(prefix + "TABLE"):])
+                body.remove(block)
+                continue
+            if pending_break:
+                set_properties(ensure(block, "pPr", first=True), {"pageBreakBefore": {"val": 1}})
+                pending_break = False
+                page_breaks += 1
+            previous_content = block
+        elif block.tag == w("tbl"):
+            if pending_table is None:
+                raise ValueError("Could not locate a table in the paginated preview")
+            set_table_widths(block, layout["tables"][pending_table], content_width, styles, layout)
+            pending_table = None
+            table_count += 1
+            previous_content = block
+            if pending_break:
+                paragraph = etree.Element(w("p"))
+                ppr = ensure(paragraph, "pPr")
+                set_properties(ppr, {"pageBreakBefore": {"val": 1}, "spacing": {"before": 0, "after": 0, "line": 1, "lineRule": "exact"}})
+                block.addprevious(paragraph)
+                pending_break = False
+                page_breaks += 1
+        equations += number_equations(block, prefix, content_width)
+
+    image_count = 0
+    for details in document.xpath(".//wp:docPr", namespaces=NS):
+        title = details.get("title", "")
+        if not title.startswith(prefix + "IMAGE"):
+            continue
+        image = layout["images"][int(title[len(prefix + "IMAGE"):])]
+        drawing = details.getparent()
+        for extent in drawing.xpath("./wp:extent | .//a:xfrm/a:ext", namespaces=NS):
+            extent.set("cx", str(max(1, round(image["width"] * 9525))))
+            extent.set("cy", str(max(1, round(image["height"] * 9525))))
+        details.set("title", image["title"])
+        image_count += 1
+
+    if (page_index != len(orientations) - 1 or page_breaks != page_index or table_count != len(layout["tables"])
             or image_count != len(layout["images"]) or equations != layout["numberedEquations"]):
         raise ValueError(f"The converted Word file differs from the preview (page breaks: {page_breaks}, "
                          f"tables: {table_count}, images: {image_count}, equations: {equations})")

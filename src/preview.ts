@@ -85,6 +85,7 @@ export class ExportPreviewView extends ItemView {
     this.imageWidthsBySource = new Map();
     this.imageWidthHistory = new Map();
     this.tableWidthsBySource = new Map();
+    this.landscapePagesBySource = new Map();
     this.tableEditor = new PreviewTableEditor();
     this.labelNumbers = null;
     this.labelTitles = null;
@@ -214,6 +215,34 @@ export class ExportPreviewView extends ItemView {
     doc.addEventListener("scroll", () => this.syncFromPreview(doc.scrollingElement || doc.documentElement), { passive: true, signal });
   }
 
+  addPageOrientationItem(menu, page) {
+    const source = this.sourceFile?.path;
+    if (!page || !source) return;
+    const number = Number(page.dataset.mewPageNumber);
+    const landscape = page.hasAttribute("data-mew-landscape");
+    const t = this.plugin.t.bind(this.plugin);
+    menu.addItem(item => item
+      .setTitle(t(landscape ? "preview.pagePortrait" : "preview.pageLandscape", { page: number }))
+      .setIcon(landscape ? "rectangle-vertical" : "rectangle-horizontal")
+      .onClick(() => {
+        if (!page.isConnected || page.ownerDocument !== this.frame?.contentDocument || this.sourceFile?.path !== source) return;
+        const selected = this.landscapePagesBySource.get(source) || new Set();
+        if (landscape) selected.delete(number);
+        else selected.add(number);
+        if (selected.size) this.landscapePagesBySource.set(source, selected);
+        else this.landscapePagesBySource.delete(source);
+        this.applyHtml({ pageNumber: number, top: page.getBoundingClientRect().top });
+      }));
+  }
+
+  showMenuInFrame(menu, x, y) {
+    const frame = this.frame;
+    const bounds = frame.getBoundingClientRect();
+    const zoomX = bounds.width / frame.offsetWidth || 1;
+    const zoomY = bounds.height / frame.offsetHeight || 1;
+    menu.showAtPosition({ x: bounds.left + x * zoomX, y: bounds.top + y * zoomY }, frame.ownerDocument);
+  }
+
   handleImageUndo(event) {
     if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
     if (event.target?.closest?.("input, textarea, [contenteditable]")) return;
@@ -272,15 +301,13 @@ export class ExportPreviewView extends ItemView {
       menu.addItem(item => item.setTitle(width + "%").setChecked(current === width).onClick(() => selectWidth(width)));
     }
     menu.addItem(item => item.setTitle(t("preview.imageWidthDefault")).setChecked(current === undefined).onClick(() => selectWidth(undefined)));
+    if (event.type === "contextmenu") this.addPageOrientationItem(menu, image.closest(".mew-page[data-mew-page-number]"));
 
-    const bounds = frame.getBoundingClientRect();
     const imageBounds = image.getBoundingClientRect();
     const pointer = event.type === "click" || event.type === "contextmenu";
     const x = pointer ? event.clientX : imageBounds.left + imageBounds.width / 2;
     const y = pointer ? event.clientY : imageBounds.top + imageBounds.height / 2;
-    const zoomX = bounds.width / frame.offsetWidth || 1;
-    const zoomY = bounds.height / frame.offsetHeight || 1;
-    menu.showAtPosition({ x: bounds.left + x * zoomX, y: bounds.top + y * zoomY }, frame.ownerDocument);
+    this.showMenuInFrame(menu, x, y);
     return true;
   }
 
@@ -288,6 +315,7 @@ export class ExportPreviewView extends ItemView {
     const t = this.plugin.t.bind(this.plugin);
     event.preventDefault();
     const menu = new Menu();
+    this.addPageOrientationItem(menu, event.target?.closest?.(".mew-page[data-mew-page-number]"));
     menu.addItem((item) =>
       item
         .setTitle(t("preview.refresh"))
@@ -303,7 +331,9 @@ export class ExportPreviewView extends ItemView {
     menu.addItem(item =>
       item.setTitle(t("preview.word")).setIcon("file-text").onClick(() => this.savePreview("word"))
     );
-    menu.showAtMouseEvent(event);
+    if (this.frame && event.target?.ownerDocument === this.frame.contentDocument) {
+      this.showMenuInFrame(menu, event.clientX, event.clientY);
+    } else menu.showAtMouseEvent(event);
   }
 
   exportPdf() {
@@ -428,14 +458,14 @@ export class ExportPreviewView extends ItemView {
     this.applyHtml(scrollTop ? { scrollTop } : null);
   }
 
-  applyHtml(imageAnchor = null) {
+  applyHtml(viewAnchor = null) {
     const frame = this.frame;
     const doc = frame?.contentDocument;
     if (!doc?.documentElement || !this.html) return;
     this.tableEditor?.clear();
     this.imageWidthMenu?.hide();
     const naturalSizes = new Map();
-    if (imageAnchor) {
+    if (viewAnchor) {
       for (const image of doc.images) {
         if (image.dataset.mewImageKey && image.naturalWidth && image.naturalHeight) {
           naturalSizes.set(image.dataset.mewImageKey, [image.naturalWidth, image.naturalHeight]);
@@ -493,26 +523,29 @@ export class ExportPreviewView extends ItemView {
       if (!isCurrent()) return;
       this.paginateFrame();
       const scroller = doc.scrollingElement || body;
-      if (imageAnchor?.tableKey) {
+      if (viewAnchor?.tableKey) {
         const fragments = Array.from(doc.querySelectorAll("table[data-mew-table-key]"))
-          .filter(table => table.dataset.mewTableKey === imageAnchor.tableKey);
-        const table = fragments.reverse().find(part => Number(part.dataset.mewTableRow || 0) <= imageAnchor.row);
+          .filter(table => table.dataset.mewTableKey === viewAnchor.tableKey);
+        const table = fragments.reverse().find(part => Number(part.dataset.mewTableRow || 0) <= viewAnchor.row);
         if (table) {
-          scroller.scrollTop += table.getBoundingClientRect().top - imageAnchor.top;
+          scroller.scrollTop += table.getBoundingClientRect().top - viewAnchor.top;
           this.selectPreviewTable(table);
         }
-      } else if (imageAnchor?.key) {
-        const image = Array.from(doc.images).find(item => item.dataset.mewImageKey === imageAnchor.key);
+      } else if (viewAnchor?.key) {
+        const image = Array.from(doc.images).find(item => item.dataset.mewImageKey === viewAnchor.key);
         if (image) {
-          if (imageAnchor.reveal) {
+          if (viewAnchor.reveal) {
             image.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
           } else {
-            scroller.scrollTop += image.getBoundingClientRect().top - imageAnchor.top;
+            scroller.scrollTop += image.getBoundingClientRect().top - viewAnchor.top;
           }
-          if (imageAnchor.focus) image.focus({ preventScroll: true });
+          if (viewAnchor.focus) image.focus({ preventScroll: true });
         }
+      } else if (viewAnchor?.pageNumber) {
+        const page = doc.querySelector('.mew-page[data-mew-page-number="' + viewAnchor.pageNumber + '"]');
+        if (page) scroller.scrollTop += page.getBoundingClientRect().top - viewAnchor.top;
       } else {
-        scroller.scrollTop = imageAnchor?.scrollTop || 0;
+        scroller.scrollTop = viewAnchor?.scrollTop || 0;
       }
     }).catch((error) => {
       if (isCurrent()) console.error("[md-export-word] Preview preparation failed", error);
@@ -762,37 +795,63 @@ export class ExportPreviewView extends ItemView {
         const selector = block.tagName === "FIGURE" ? englishCaption : ".mew-table-note";
         if (following?.matches(selector)) followingBlocks.set(block, following);
       }
+      const pages = [];
+      const content = measure.content;
+      const selected = this.landscapePagesBySource.get(this.sourceFile?.path);
       const pageStyle = win.getComputedStyle(measure.page);
-      const verticalPadding = parseFloat(pageStyle.paddingTop) + parseFloat(pageStyle.paddingBottom);
-      const available = parseFloat(pageStyle.minHeight) - verticalPadding;
+      let landscape;
+      let available;
+      const measureNextPage = () => {
+        const nextOrientation = selected?.has(pages.length + 1) === true;
+        if (nextOrientation === landscape) return;
+        landscape = nextOrientation;
+        measure.page.toggleAttribute("data-mew-landscape", landscape);
+        available = parseFloat(pageStyle.minHeight) - parseFloat(pageStyle.paddingTop) - parseFloat(pageStyle.paddingBottom);
+      };
+      measureNextPage();
       if (!(available > 0) || !measure.content.getBoundingClientRect().width) {
         body.replaceChildren(...original);
         return;
       }
       const manualWidths = this.tableWidthsBySource?.get(this.sourceFile?.path);
-      for (const table of measure.content.querySelectorAll("table[data-mew-table-key]")) {
-        if (!manualWidths?.has(table.dataset.mewTableKey)) optimizePreviewTable(table);
-      }
-      for (const img of measure.content.querySelectorAll("img")) {
-        const height = img.getBoundingClientRect().height;
-        const block = img.closest("figure,p");
-        const extra = block?.querySelectorAll("img").length === 1 ? block.getBoundingClientRect().height - height : 0;
-        const captionHeight = followingBlocks.get(block)?.getBoundingClientRect().height || 0;
-        const usable = available - Math.max(24, extra + captionHeight + 2);
-        if (usable > 0 && height > usable) {
-          img.style.maxHeight = usable + "px";
-          img.style.width = "auto";
+      const fitted = new WeakMap();
+      const fitBlock = (block, caption) => {
+        if (fitted.get(block) === landscape) return;
+        fitted.set(block, landscape);
+        const images = Array.from(block.querySelectorAll("img"));
+        if (block.matches("img")) images.push(block);
+        for (const img of images) {
+          if (img.hasAttribute("data-mew-unfitted-width")) {
+            img.style.maxWidth = img.dataset.mewUnfittedWidth;
+            delete img.dataset.mewUnfittedWidth;
+          }
         }
-      }
+        const tables = Array.from(block.querySelectorAll("table[data-mew-table-key]"));
+        if (block.matches("table[data-mew-table-key]")) tables.unshift(block);
+        for (const table of tables) {
+          if (!manualWidths?.has(table.dataset.mewTableKey)) optimizePreviewTable(table);
+        }
+        const captionHeight = caption?.getBoundingClientRect().height || 0;
+        for (const img of images) {
+          const { height, width } = img.getBoundingClientRect();
+          const container = img.closest("figure,p");
+          const extra = container?.querySelectorAll("img").length === 1 ? container.getBoundingClientRect().height - height : 0;
+          const usable = available - Math.max(24, extra + captionHeight + 2);
+          if (usable > 0 && height > usable && width > 0) {
+            img.dataset.mewUnfittedWidth = img.style.maxWidth;
+            img.style.maxWidth = Math.floor(width * usable / height) + "px";
+          }
+        }
+      };
       measure.content.replaceChildren();
-      const pages = [];
-      const content = measure.content;
       const splitEnabled = this.plugin.exportSettings.paragraphSplit !== false;
       const chapterPageBreaks = this.previewConfig?.thesis_chapter_page_breaks === true;
       const finishPage = () => {
         const page = makePage();
+        page.page.toggleAttribute("data-mew-landscape", landscape);
         page.content.append(...content.children);
         pages.push(page);
+        measureNextPage();
       };
 
       for (let index = 0; index < nodes.length; index++) {
@@ -807,6 +866,7 @@ export class ExportPreviewView extends ItemView {
         for (;;) {
           content.appendChild(next);
           if (caption) content.appendChild(caption);
+          fitBlock(next, caption);
           const pageBottom = content.getBoundingClientRect().top + available;
           if ((caption || next).getBoundingClientRect().bottom <= pageBottom) break;
 
@@ -837,6 +897,7 @@ export class ExportPreviewView extends ItemView {
       }
       if (content.firstElementChild) finishPage();
       pages.forEach(({ page }, index) => {
+        page.dataset.mewPageNumber = String(index + 1);
         const pageNo = doc.createElement("div");
         pageNo.className = "mew-page-no";
         pageNo.textContent = (index + 1) + " / " + pages.length;

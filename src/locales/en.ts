@@ -35,6 +35,8 @@ export const en: Record<TranslationKey, string> = {
   "preview.tableBoundary": "Column boundary",
   "preview.imageWidth": "Image width (% of text area)",
   "preview.imageWidthDefault": "Restore default width (100%)",
+  "preview.pageLandscape": "Set page {page} to landscape",
+  "preview.pagePortrait": "Restore portrait on page {page}",
   "preview.working": "Building the dry-run preview…",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
   "preview.orderSafetyFallback": "Preview pagination integrity check failed; fell back to safe pagination (content intact, paragraph page-splitting disabled for this run).",

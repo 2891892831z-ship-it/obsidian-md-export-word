@@ -5,11 +5,13 @@ import { pathToFileURL } from "node:url";
 import { withTimeout } from "./runtime-install";
 
 const PDF_STYLES = [
-  "@page{size:A4;margin:0}",
-  "html,body{width:210mm;overflow:hidden;padding:0;margin:0;background:#fff;print-color-adjust:exact}",
+  "@page mew-portrait{size:A4 portrait;margin:0}",
+  "@page mew-landscape{size:A4 landscape;margin:0}",
+  "html,body{padding:0;margin:0;background:#fff;print-color-adjust:exact}",
   // Clip sheet overflow to keep Chromium from shrinking the entire document.
   // The 1px height allowance prevents a rounding error from adding blank sheets.
-  ".mew-pdf-sheet{width:210mm;height:calc(297mm - 1px);position:relative;overflow:hidden;break-after:page;break-inside:avoid}",
+  ".mew-pdf-sheet{page:mew-portrait;width:210mm;height:calc(297mm - 1px);position:relative;overflow:hidden;break-after:page;break-inside:avoid}",
+  ".mew-pdf-sheet[data-mew-landscape]{page:mew-landscape;width:297mm;height:calc(210mm - 1px)}",
   ".mew-pdf-sheet:last-child{break-after:auto}",
   ".mew-pdf-sheet>.mew-page{position:absolute;top:0;left:50%;min-height:0;margin:0;box-shadow:none;" +
     "break-before:auto;break-after:auto;overflow:visible;transform-origin:top center}"
@@ -44,13 +46,16 @@ export function previewPdfSnapshot(source: Document, imageFiles = new Map<string
   let imageIndex = 0;
   for (const page of pages) {
     const { width, height } = page.getBoundingClientRect();
+    const landscape = page.hasAttribute("data-mew-landscape");
+    const [sheetWidth, sheetHeight] = landscape ? [297, 210] : [210, 297];
     const sheet = snapshot.createElement("section");
     sheet.className = "mew-pdf-sheet";
+    sheet.toggleAttribute("data-mew-landscape", landscape);
     const copy = snapshot.importNode(page, true);
     copy.style.width = width + "px";
     copy.style.height = height + "px";
     // Exceptionally tall or wide blocks stay on their original sheet and scale proportionally.
-    const scale = Math.min(1, (210 * 96 / 25.4 - 1) / width, (297 * 96 / 25.4 - 2) / height);
+    const scale = Math.min(1, (sheetWidth * 96 / 25.4 - 1) / width, (sheetHeight * 96 / 25.4 - 2) / height);
     copy.style.transform = "translateX(-50%) scale(" + scale + ")";
     for (const element of Array.from(copy.querySelectorAll("script, iframe, object, embed, link, meta, base"))) {
       element.remove();

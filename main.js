@@ -1395,6 +1395,8 @@ var en = {
   "preview.tableBoundary": "Column boundary",
   "preview.imageWidth": "Image width (% of text area)",
   "preview.imageWidthDefault": "Restore default width (100%)",
+  "preview.pageLandscape": "Set page {page} to landscape",
+  "preview.pagePortrait": "Restore portrait on page {page}",
   "preview.working": "Building the dry-run preview\u2026",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
   "preview.orderSafetyFallback": "Preview pagination integrity check failed; fell back to safe pagination (content intact, paragraph page-splitting disabled for this run).",
@@ -1787,6 +1789,8 @@ var zhCN = {
   "preview.tableBoundary": "\u5217\u8FB9\u754C",
   "preview.imageWidth": "\u56FE\u7247\u5BBD\u5EA6\uFF08\u5360\u7248\u5FC3\uFF09",
   "preview.imageWidthDefault": "\u6062\u590D\u9ED8\u8BA4\u5BBD\u5EA6\uFF08100%\uFF09",
+  "preview.pageLandscape": "\u5C06\u7B2C {page} \u9875\u8BBE\u4E3A\u6A2A\u5411",
+  "preview.pagePortrait": "\u5C06\u7B2C {page} \u9875\u6062\u590D\u4E3A\u7AD6\u5411",
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
   "preview.needMarkdown": "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A Markdown \u7B14\u8BB0\u518D\u9884\u89C8\u3002",
   "preview.orderSafetyFallback": "\u9884\u89C8\u5206\u9875\u5B8C\u6574\u6027\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u5DF2\u81EA\u52A8\u56DE\u9000\u5230\u5B89\u5168\u5206\u9875\u6A21\u5F0F\uFF08\u5185\u5BB9\u5B8C\u6574\uFF0C\u4F46\u672C\u9875\u4E0D\u518D\u505A\u6BB5\u843D\u8DE8\u9875\u5207\u5206\uFF09\u3002",
@@ -2332,11 +2336,13 @@ var os2 = __toESM(require("node:os"), 1);
 var path4 = __toESM(require("node:path"), 1);
 var import_node_url = require("node:url");
 var PDF_STYLES = [
-  "@page{size:A4;margin:0}",
-  "html,body{width:210mm;overflow:hidden;padding:0;margin:0;background:#fff;print-color-adjust:exact}",
+  "@page mew-portrait{size:A4 portrait;margin:0}",
+  "@page mew-landscape{size:A4 landscape;margin:0}",
+  "html,body{padding:0;margin:0;background:#fff;print-color-adjust:exact}",
   // Clip sheet overflow to keep Chromium from shrinking the entire document.
   // The 1px height allowance prevents a rounding error from adding blank sheets.
-  ".mew-pdf-sheet{width:210mm;height:calc(297mm - 1px);position:relative;overflow:hidden;break-after:page;break-inside:avoid}",
+  ".mew-pdf-sheet{page:mew-portrait;width:210mm;height:calc(297mm - 1px);position:relative;overflow:hidden;break-after:page;break-inside:avoid}",
+  ".mew-pdf-sheet[data-mew-landscape]{page:mew-landscape;width:297mm;height:calc(210mm - 1px)}",
   ".mew-pdf-sheet:last-child{break-after:auto}",
   ".mew-pdf-sheet>.mew-page{position:absolute;top:0;left:50%;min-height:0;margin:0;box-shadow:none;break-before:auto;break-after:auto;overflow:visible;transform-origin:top center}"
 ].join("");
@@ -2362,12 +2368,15 @@ function previewPdfSnapshot(source, imageFiles = /* @__PURE__ */ new Map(), titl
   let imageIndex = 0;
   for (const page of pages) {
     const { width, height } = page.getBoundingClientRect();
+    const landscape = page.hasAttribute("data-mew-landscape");
+    const [sheetWidth, sheetHeight] = landscape ? [297, 210] : [210, 297];
     const sheet = snapshot.createElement("section");
     sheet.className = "mew-pdf-sheet";
+    sheet.toggleAttribute("data-mew-landscape", landscape);
     const copy = snapshot.importNode(page, true);
     copy.style.width = width + "px";
     copy.style.height = height + "px";
-    const scale = Math.min(1, (210 * 96 / 25.4 - 1) / width, (297 * 96 / 25.4 - 2) / height);
+    const scale = Math.min(1, (sheetWidth * 96 / 25.4 - 1) / width, (sheetHeight * 96 / 25.4 - 2) / height);
     copy.style.transform = "translateX(-50%) scale(" + scale + ")";
     for (const element of Array.from(copy.querySelectorAll("script, iframe, object, embed, link, meta, base"))) {
       element.remove();
@@ -2623,6 +2632,7 @@ function splitPreviewTable(table, pageBottom) {
 // src/preview-docx-layout.py
 var preview_docx_layout_default = `"""Apply the measurements of the paginated preview to its Pandoc DOCX."""
 
+from copy import deepcopy
 import json
 from pathlib import Path
 import sys
@@ -2774,73 +2784,28 @@ def set_table_widths(table, spec, content_width, styles, layout):
             start = stop
 
 
-def apply_document(document, styles, layout):
-    body = document.find(w("body"))
-    section = body.find(w("sectPr"))
-    margins = {side: round(value * 15) for side, value in layout["margins"].items()}
-    content_width = PAGE_WIDTH - margins["left"] - margins["right"]
-    remove(section, "headerReference", "titlePg", "pgNumType")
-    for footer in section.findall(w("footerReference")):
-        if footer.get(w("type")) != "default":
-            section.remove(footer)
-    set_properties(section, {
-        "pgSz": {"w": PAGE_WIDTH, "h": PAGE_HEIGHT},
-        "pgMar": {**margins, "header": 0, "footer": round(margins["bottom"] / 2.5), "gutter": 0},
-    })
-    prefix = layout["prefix"]
-    caption_ids = {styles[name] for name in CAPTION_STYLES if name in styles}
-    for ppr in body.xpath(".//w:pPr[w:pStyle]", namespaces=NS):
-        if ppr.find(w("pStyle")).get(w("val")) in caption_ids:
-            remove(ppr, "ind", "jc")
-            set_properties(ppr, {"ind": {"left": 0, "right": 0, "firstLine": 0}, "jc": {"val": "center"}})
-    page_breaks = 0
-    pending_break = False
-    pending_table = None
-    table_count = 0
-    for block in list(body):
-        if block.tag == w("p"):
-            text = "".join(block.xpath(".//w:t/text()", namespaces=NS))
-            if text == prefix + "PAGE":
-                pending_break = True
-                body.remove(block)
-                continue
-            if text.startswith(prefix + "TABLE"):
-                pending_table = int(text[len(prefix + "TABLE"):])
-                body.remove(block)
-                continue
-            if pending_break:
-                set_properties(ensure(block, "pPr", first=True), {"pageBreakBefore": {"val": 1}})
-                pending_break = False
-                page_breaks += 1
-        elif block.tag == w("tbl"):
-            if pending_table is None:
-                raise ValueError("Could not locate a table in the paginated preview")
-            set_table_widths(block, layout["tables"][pending_table], content_width, styles, layout)
-            pending_table = None
-            table_count += 1
-            if pending_break:
-                paragraph = etree.Element(w("p"))
-                ppr = ensure(paragraph, "pPr")
-                set_properties(ppr, {"pageBreakBefore": {"val": 1}, "spacing": {"before": 0, "after": 0, "line": 1, "lineRule": "exact"}})
-                block.addprevious(paragraph)
-                pending_break = False
-                page_breaks += 1
+def set_section_orientation(section, orientation):
+    width, height = (PAGE_HEIGHT, PAGE_WIDTH) if orientation == "landscape" else (PAGE_WIDTH, PAGE_HEIGHT)
+    set_properties(section, {"pgSz": {"w": width, "h": height, "orient": orientation}})
+    return width
 
-    image_count = 0
-    for details in document.xpath(".//wp:docPr", namespaces=NS):
-        title = details.get("title", "")
-        if not title.startswith(prefix + "IMAGE"):
-            continue
-        image = layout["images"][int(title[len(prefix + "IMAGE"):])]
-        drawing = details.getparent()
-        for extent in drawing.xpath("./wp:extent | .//a:xfrm/a:ext", namespaces=NS):
-            extent.set("cx", str(max(1, round(image["width"] * 9525))))
-            extent.set("cy", str(max(1, round(image["height"] * 9525))))
-        details.set("title", image["title"])
-        image_count += 1
 
+def mark_section_end(marker, previous, section):
+    properties = deepcopy(section)
+    if previous is not None and previous.tag == w("p"):
+        ensure(previous, "pPr", first=True).append(properties)
+        marker.getparent().remove(marker)
+    else:
+        # A table cannot carry a section break. Keep the required paragraph below it short.
+        marker[:] = []
+        ppr = ensure(marker, "pPr")
+        set_properties(ppr, {"spacing": {"before": 0, "after": 0, "line": 1, "lineRule": "exact"}})
+        ppr.append(properties)
+
+
+def number_equations(block, prefix, content_width):
     equations = 0
-    for text in document.xpath(".//w:t", namespaces=NS):
+    for text in block.xpath(".//w:t", namespaces=NS):
         if not (text.text or "").startswith(prefix + "EQ"):
             continue
         number = text.text[len(prefix + "EQ"):]
@@ -2858,8 +2823,96 @@ def apply_document(document, styles, layout):
         text.addprevious(etree.Element(w("tab")))
         text.text = number
         equations += 1
+    return equations
 
-    if (page_breaks != layout["pageCount"] - 1 or table_count != len(layout["tables"])
+
+def apply_document(document, styles, layout):
+    body = document.find(w("body"))
+    section = body.find(w("sectPr"))
+    margins = {side: round(value * 15) for side, value in layout["margins"].items()}
+    horizontal_margins = margins["left"] + margins["right"]
+    orientations = layout["pageOrientations"]
+    if not orientations or len(orientations) != layout["pageCount"] or set(orientations) - {"portrait", "landscape"}:
+        raise ValueError("Invalid preview page orientations")
+    remove(section, "headerReference", "titlePg", "pgNumType")
+    for footer in section.findall(w("footerReference")):
+        if footer.get(w("type")) != "default":
+            section.remove(footer)
+    content_width = set_section_orientation(section, orientations[0]) - horizontal_margins
+    if len(set(orientations)) > 1:
+        remove(section, "type")
+        section_type = etree.Element(w("type"))
+        section_type.set(w("val"), "nextPage")
+        section.find(w("pgSz")).addprevious(section_type)
+    set_properties(section, {
+        "pgMar": {**margins, "header": 0, "footer": round(margins["bottom"] / 2.5), "gutter": 0},
+    })
+    prefix = layout["prefix"]
+    caption_ids = {styles[name] for name in CAPTION_STYLES if name in styles}
+    for ppr in body.xpath(".//w:pPr[w:pStyle]", namespaces=NS):
+        if ppr.find(w("pStyle")).get(w("val")) in caption_ids:
+            remove(ppr, "ind", "jc")
+            set_properties(ppr, {"ind": {"left": 0, "right": 0, "firstLine": 0}, "jc": {"val": "center"}})
+    page_breaks = 0
+    page_index = 0
+    pending_break = False
+    pending_table = None
+    table_count = 0
+    equations = 0
+    previous_content = None
+    for block in list(body):
+        if block.tag == w("p"):
+            text = "".join(block.xpath(".//w:t/text()", namespaces=NS))
+            if text == prefix + "PAGE":
+                page_index += 1
+                orientation = orientations[page_index]
+                if orientation != orientations[page_index - 1]:
+                    mark_section_end(block, previous_content, section)
+                    content_width = set_section_orientation(section, orientation) - horizontal_margins
+                    page_breaks += 1
+                else:
+                    pending_break = True
+                    body.remove(block)
+                continue
+            if text.startswith(prefix + "TABLE"):
+                pending_table = int(text[len(prefix + "TABLE"):])
+                body.remove(block)
+                continue
+            if pending_break:
+                set_properties(ensure(block, "pPr", first=True), {"pageBreakBefore": {"val": 1}})
+                pending_break = False
+                page_breaks += 1
+            previous_content = block
+        elif block.tag == w("tbl"):
+            if pending_table is None:
+                raise ValueError("Could not locate a table in the paginated preview")
+            set_table_widths(block, layout["tables"][pending_table], content_width, styles, layout)
+            pending_table = None
+            table_count += 1
+            previous_content = block
+            if pending_break:
+                paragraph = etree.Element(w("p"))
+                ppr = ensure(paragraph, "pPr")
+                set_properties(ppr, {"pageBreakBefore": {"val": 1}, "spacing": {"before": 0, "after": 0, "line": 1, "lineRule": "exact"}})
+                block.addprevious(paragraph)
+                pending_break = False
+                page_breaks += 1
+        equations += number_equations(block, prefix, content_width)
+
+    image_count = 0
+    for details in document.xpath(".//wp:docPr", namespaces=NS):
+        title = details.get("title", "")
+        if not title.startswith(prefix + "IMAGE"):
+            continue
+        image = layout["images"][int(title[len(prefix + "IMAGE"):])]
+        drawing = details.getparent()
+        for extent in drawing.xpath("./wp:extent | .//a:xfrm/a:ext", namespaces=NS):
+            extent.set("cx", str(max(1, round(image["width"] * 9525))))
+            extent.set("cy", str(max(1, round(image["height"] * 9525))))
+        details.set("title", image["title"])
+        image_count += 1
+
+    if (page_index != len(orientations) - 1 or page_breaks != page_index or table_count != len(layout["tables"])
             or image_count != len(layout["images"]) or equations != layout["numberedEquations"]):
         raise ValueError(f"The converted Word file differs from the preview (page breaks: {page_breaks}, "
                          f"tables: {table_count}, images: {image_count}, equations: {equations})")
@@ -2951,6 +3004,7 @@ function previewWordSnapshot(source, imageFiles, config = {}) {
     prefix,
     margins,
     pageCount: pages.length,
+    pageOrientations: pages.map((page) => page.parentElement?.hasAttribute("data-mew-landscape") ? "landscape" : "portrait"),
     title: source.querySelector(".mew-page h1.title")?.textContent?.replace(/\s+/g, " ").trim() || "",
     westernFont,
     eastAsiaFont: english ? westernFont : config.east_asia_font || "\u5B8B\u4F53",
@@ -3926,6 +3980,8 @@ function buildPreviewCss(config = {}) {
     "font-family:system-ui,sans-serif;font-size:12px;line-height:1.4;padding:5px 14px;text-indent:0;text-align:left;}",
     ".mew-page{width:794px;min-height:1123px;padding:" + padding + ";background:#ffffff;margin:12px auto;box-shadow:0 1px 5px rgba(0,0,0,.28);box-sizing:border-box;position:relative;}",
     ".mew-page-content{min-height:calc(1123px - " + margins.top + "cm - " + margins.bottom + "cm);}",
+    ".mew-page[data-mew-landscape]{width:1123px;min-height:794px;}",
+    ".mew-page[data-mew-landscape]>.mew-page-content{min-height:calc(794px - " + margins.top + "cm - " + margins.bottom + "cm);}",
     ".mew-page-no{position:absolute;bottom:" + margins.bottom / 2.5 + "cm;left:0;right:0;text-align:center;color:#4a4a4a;",
     "font-size:" + ptToPx(9) + ";font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;text-indent:0;}",
     "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
@@ -3978,8 +4034,9 @@ function buildPreviewCss(config = {}) {
     // 一张空白尾页。
     "@media print{body{background:#ffffff;padding:0;}.mew-preview-banner{display:none !important;}",
     ".mew-page{width:210mm;min-height:0;height:297mm;margin:0;box-shadow:none;page-break-after:always;break-after:page;overflow:hidden;}",
+    "body>.mew-page[data-mew-landscape]{page:mew-landscape;width:297mm;min-height:0;height:210mm;}",
     ".mew-page:last-of-type{page-break-after:auto;break-after:auto;}}",
-    "@page{size:A4;margin:0;}"
+    "@page{size:A4;margin:0;}@page mew-landscape{size:A4 landscape;margin:0;}"
   ].join("");
 }
 function buildPreviewDocument(bodyHtml, css, banner, sourcePath, documentLanguage) {
@@ -4247,6 +4304,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.imageWidthsBySource = /* @__PURE__ */ new Map();
     this.imageWidthHistory = /* @__PURE__ */ new Map();
     this.tableWidthsBySource = /* @__PURE__ */ new Map();
+    this.landscapePagesBySource = /* @__PURE__ */ new Map();
     this.tableEditor = new PreviewTableEditor();
     this.labelNumbers = null;
     this.labelTitles = null;
@@ -4368,6 +4426,29 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     body.addEventListener("click", (event) => this.handlePreviewClick(event, doc), { capture: true, signal });
     doc.addEventListener("scroll", () => this.syncFromPreview(doc.scrollingElement || doc.documentElement), { passive: true, signal });
   }
+  addPageOrientationItem(menu, page) {
+    const source = this.sourceFile?.path;
+    if (!page || !source) return;
+    const number = Number(page.dataset.mewPageNumber);
+    const landscape = page.hasAttribute("data-mew-landscape");
+    const t = this.plugin.t.bind(this.plugin);
+    menu.addItem((item) => item.setTitle(t(landscape ? "preview.pagePortrait" : "preview.pageLandscape", { page: number })).setIcon(landscape ? "rectangle-vertical" : "rectangle-horizontal").onClick(() => {
+      if (!page.isConnected || page.ownerDocument !== this.frame?.contentDocument || this.sourceFile?.path !== source) return;
+      const selected = this.landscapePagesBySource.get(source) || /* @__PURE__ */ new Set();
+      if (landscape) selected.delete(number);
+      else selected.add(number);
+      if (selected.size) this.landscapePagesBySource.set(source, selected);
+      else this.landscapePagesBySource.delete(source);
+      this.applyHtml({ pageNumber: number, top: page.getBoundingClientRect().top });
+    }));
+  }
+  showMenuInFrame(menu, x, y) {
+    const frame = this.frame;
+    const bounds = frame.getBoundingClientRect();
+    const zoomX = bounds.width / frame.offsetWidth || 1;
+    const zoomY = bounds.height / frame.offsetHeight || 1;
+    menu.showAtPosition({ x: bounds.left + x * zoomX, y: bounds.top + y * zoomY }, frame.ownerDocument);
+  }
   handleImageUndo(event) {
     if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
     if (event.target?.closest?.("input, textarea, [contenteditable]")) return;
@@ -4422,20 +4503,19 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       menu.addItem((item) => item.setTitle(width + "%").setChecked(current === width).onClick(() => selectWidth(width)));
     }
     menu.addItem((item) => item.setTitle(t("preview.imageWidthDefault")).setChecked(current === void 0).onClick(() => selectWidth(void 0)));
-    const bounds = frame.getBoundingClientRect();
+    if (event.type === "contextmenu") this.addPageOrientationItem(menu, image.closest(".mew-page[data-mew-page-number]"));
     const imageBounds = image.getBoundingClientRect();
     const pointer = event.type === "click" || event.type === "contextmenu";
     const x = pointer ? event.clientX : imageBounds.left + imageBounds.width / 2;
     const y = pointer ? event.clientY : imageBounds.top + imageBounds.height / 2;
-    const zoomX = bounds.width / frame.offsetWidth || 1;
-    const zoomY = bounds.height / frame.offsetHeight || 1;
-    menu.showAtPosition({ x: bounds.left + x * zoomX, y: bounds.top + y * zoomY }, frame.ownerDocument);
+    this.showMenuInFrame(menu, x, y);
     return true;
   }
   showContextMenu(event) {
     const t = this.plugin.t.bind(this.plugin);
     event.preventDefault();
     const menu = new import_obsidian2.Menu();
+    this.addPageOrientationItem(menu, event.target?.closest?.(".mew-page[data-mew-page-number]"));
     menu.addItem(
       (item) => item.setTitle(t("preview.refresh")).setIcon("refresh-cw").onClick(() => this.refresh())
     );
@@ -4445,7 +4525,9 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     menu.addItem(
       (item) => item.setTitle(t("preview.word")).setIcon("file-text").onClick(() => this.savePreview("word"))
     );
-    menu.showAtMouseEvent(event);
+    if (this.frame && event.target?.ownerDocument === this.frame.contentDocument) {
+      this.showMenuInFrame(menu, event.clientX, event.clientY);
+    } else menu.showAtMouseEvent(event);
   }
   exportPdf() {
     return this.savePreview("pdf");
@@ -4561,14 +4643,14 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     if (langMap) this.langMap = langMap;
     this.applyHtml(scrollTop ? { scrollTop } : null);
   }
-  applyHtml(imageAnchor = null) {
+  applyHtml(viewAnchor = null) {
     const frame = this.frame;
     const doc = frame?.contentDocument;
     if (!doc?.documentElement || !this.html) return;
     this.tableEditor?.clear();
     this.imageWidthMenu?.hide();
     const naturalSizes = /* @__PURE__ */ new Map();
-    if (imageAnchor) {
+    if (viewAnchor) {
       for (const image of doc.images) {
         if (image.dataset.mewImageKey && image.naturalWidth && image.naturalHeight) {
           naturalSizes.set(image.dataset.mewImageKey, [image.naturalWidth, image.naturalHeight]);
@@ -4625,25 +4707,28 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       if (!isCurrent()) return;
       this.paginateFrame();
       const scroller = doc.scrollingElement || body;
-      if (imageAnchor?.tableKey) {
-        const fragments = Array.from(doc.querySelectorAll("table[data-mew-table-key]")).filter((table2) => table2.dataset.mewTableKey === imageAnchor.tableKey);
-        const table = fragments.reverse().find((part) => Number(part.dataset.mewTableRow || 0) <= imageAnchor.row);
+      if (viewAnchor?.tableKey) {
+        const fragments = Array.from(doc.querySelectorAll("table[data-mew-table-key]")).filter((table2) => table2.dataset.mewTableKey === viewAnchor.tableKey);
+        const table = fragments.reverse().find((part) => Number(part.dataset.mewTableRow || 0) <= viewAnchor.row);
         if (table) {
-          scroller.scrollTop += table.getBoundingClientRect().top - imageAnchor.top;
+          scroller.scrollTop += table.getBoundingClientRect().top - viewAnchor.top;
           this.selectPreviewTable(table);
         }
-      } else if (imageAnchor?.key) {
-        const image = Array.from(doc.images).find((item) => item.dataset.mewImageKey === imageAnchor.key);
+      } else if (viewAnchor?.key) {
+        const image = Array.from(doc.images).find((item) => item.dataset.mewImageKey === viewAnchor.key);
         if (image) {
-          if (imageAnchor.reveal) {
+          if (viewAnchor.reveal) {
             image.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
           } else {
-            scroller.scrollTop += image.getBoundingClientRect().top - imageAnchor.top;
+            scroller.scrollTop += image.getBoundingClientRect().top - viewAnchor.top;
           }
-          if (imageAnchor.focus) image.focus({ preventScroll: true });
+          if (viewAnchor.focus) image.focus({ preventScroll: true });
         }
+      } else if (viewAnchor?.pageNumber) {
+        const page = doc.querySelector('.mew-page[data-mew-page-number="' + viewAnchor.pageNumber + '"]');
+        if (page) scroller.scrollTop += page.getBoundingClientRect().top - viewAnchor.top;
       } else {
-        scroller.scrollTop = imageAnchor?.scrollTop || 0;
+        scroller.scrollTop = viewAnchor?.scrollTop || 0;
       }
     }).catch((error) => {
       if (isCurrent()) console.error("[md-export-word] Preview preparation failed", error);
@@ -4881,37 +4966,63 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         const selector = block.tagName === "FIGURE" ? englishCaption : ".mew-table-note";
         if (following?.matches(selector)) followingBlocks.set(block, following);
       }
+      const pages = [];
+      const content = measure.content;
+      const selected = this.landscapePagesBySource.get(this.sourceFile?.path);
       const pageStyle = win.getComputedStyle(measure.page);
-      const verticalPadding = parseFloat(pageStyle.paddingTop) + parseFloat(pageStyle.paddingBottom);
-      const available = parseFloat(pageStyle.minHeight) - verticalPadding;
+      let landscape;
+      let available;
+      const measureNextPage = () => {
+        const nextOrientation = selected?.has(pages.length + 1) === true;
+        if (nextOrientation === landscape) return;
+        landscape = nextOrientation;
+        measure.page.toggleAttribute("data-mew-landscape", landscape);
+        available = parseFloat(pageStyle.minHeight) - parseFloat(pageStyle.paddingTop) - parseFloat(pageStyle.paddingBottom);
+      };
+      measureNextPage();
       if (!(available > 0) || !measure.content.getBoundingClientRect().width) {
         body.replaceChildren(...original);
         return;
       }
       const manualWidths = this.tableWidthsBySource?.get(this.sourceFile?.path);
-      for (const table of measure.content.querySelectorAll("table[data-mew-table-key]")) {
-        if (!manualWidths?.has(table.dataset.mewTableKey)) optimizePreviewTable(table);
-      }
-      for (const img of measure.content.querySelectorAll("img")) {
-        const height = img.getBoundingClientRect().height;
-        const block = img.closest("figure,p");
-        const extra = block?.querySelectorAll("img").length === 1 ? block.getBoundingClientRect().height - height : 0;
-        const captionHeight = followingBlocks.get(block)?.getBoundingClientRect().height || 0;
-        const usable = available - Math.max(24, extra + captionHeight + 2);
-        if (usable > 0 && height > usable) {
-          img.style.maxHeight = usable + "px";
-          img.style.width = "auto";
+      const fitted = /* @__PURE__ */ new WeakMap();
+      const fitBlock = (block, caption) => {
+        if (fitted.get(block) === landscape) return;
+        fitted.set(block, landscape);
+        const images = Array.from(block.querySelectorAll("img"));
+        if (block.matches("img")) images.push(block);
+        for (const img of images) {
+          if (img.hasAttribute("data-mew-unfitted-width")) {
+            img.style.maxWidth = img.dataset.mewUnfittedWidth;
+            delete img.dataset.mewUnfittedWidth;
+          }
         }
-      }
+        const tables = Array.from(block.querySelectorAll("table[data-mew-table-key]"));
+        if (block.matches("table[data-mew-table-key]")) tables.unshift(block);
+        for (const table of tables) {
+          if (!manualWidths?.has(table.dataset.mewTableKey)) optimizePreviewTable(table);
+        }
+        const captionHeight = caption?.getBoundingClientRect().height || 0;
+        for (const img of images) {
+          const { height, width } = img.getBoundingClientRect();
+          const container = img.closest("figure,p");
+          const extra = container?.querySelectorAll("img").length === 1 ? container.getBoundingClientRect().height - height : 0;
+          const usable = available - Math.max(24, extra + captionHeight + 2);
+          if (usable > 0 && height > usable && width > 0) {
+            img.dataset.mewUnfittedWidth = img.style.maxWidth;
+            img.style.maxWidth = Math.floor(width * usable / height) + "px";
+          }
+        }
+      };
       measure.content.replaceChildren();
-      const pages = [];
-      const content = measure.content;
       const splitEnabled = this.plugin.exportSettings.paragraphSplit !== false;
       const chapterPageBreaks = this.previewConfig?.thesis_chapter_page_breaks === true;
       const finishPage = () => {
         const page = makePage();
+        page.page.toggleAttribute("data-mew-landscape", landscape);
         page.content.append(...content.children);
         pages.push(page);
+        measureNextPage();
       };
       for (let index = 0; index < nodes.length; index++) {
         let next = nodes[index];
@@ -4924,6 +5035,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         for (; ; ) {
           content.appendChild(next);
           if (caption) content.appendChild(caption);
+          fitBlock(next, caption);
           const pageBottom = content.getBoundingClientRect().top + available;
           if ((caption || next).getBoundingClientRect().bottom <= pageBottom) break;
           const parts = isTable ? splitPreviewTable(next, pageBottom) : splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
@@ -4950,6 +5062,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       }
       if (content.firstElementChild) finishPage();
       pages.forEach(({ page }, index) => {
+        page.dataset.mewPageNumber = String(index + 1);
         const pageNo = doc.createElement("div");
         pageNo.className = "mew-page-no";
         pageNo.textContent = index + 1 + " / " + pages.length;

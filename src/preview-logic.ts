@@ -640,6 +640,8 @@ export function buildPreviewCss(config = {}) {
     "font-family:system-ui,sans-serif;font-size:12px;line-height:1.4;padding:5px 14px;text-indent:0;text-align:left;}",
     ".mew-page{width:794px;min-height:1123px;padding:" + padding + ";background:#ffffff;margin:12px auto;box-shadow:0 1px 5px rgba(0,0,0,.28);box-sizing:border-box;position:relative;}",
     ".mew-page-content{min-height:calc(1123px - " + margins.top + "cm - " + margins.bottom + "cm);}",
+    ".mew-page[data-mew-landscape]{width:1123px;min-height:794px;}",
+    ".mew-page[data-mew-landscape]>.mew-page-content{min-height:calc(794px - " + margins.top + "cm - " + margins.bottom + "cm);}",
     ".mew-page-no{position:absolute;bottom:" + (margins.bottom / 2.5) + "cm;left:0;right:0;text-align:center;color:#4a4a4a;",
     "font-size:" + ptToPx(9) + ";font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;text-indent:0;}",
     "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
@@ -698,8 +700,9 @@ export function buildPreviewCss(config = {}) {
     // 一张空白尾页。
     "@media print{body{background:#ffffff;padding:0;}.mew-preview-banner{display:none !important;}",
     ".mew-page{width:210mm;min-height:0;height:297mm;margin:0;box-shadow:none;page-break-after:always;break-after:page;overflow:hidden;}",
+    "body>.mew-page[data-mew-landscape]{page:mew-landscape;width:297mm;min-height:0;height:210mm;}",
     ".mew-page:last-of-type{page-break-after:auto;break-after:auto;}}",
-    "@page{size:A4;margin:0;}"
+    "@page{size:A4;margin:0;}@page mew-landscape{size:A4 landscape;margin:0;}"
   ].join("");
 }
 

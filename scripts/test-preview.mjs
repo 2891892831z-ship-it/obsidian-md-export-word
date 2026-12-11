@@ -402,6 +402,8 @@ check("⑮ 打印分页几何（PDF 分割漂移回归）", () => {
     "打印页高必须与 @page 精确相等（297mm），1123px 会逐页累积 0.5px 漂移");
   assert.ok(css.includes(".mew-page:last-of-type{page-break-after:auto;"),
     "末页必须取消 break-after，避免多出空白尾页");
+  assert.ok(css.includes("@page mew-landscape{size:A4 landscape;margin:0;}"));
+  assert.ok(css.includes("body>.mew-page[data-mew-landscape]{page:mew-landscape;width:297mm;min-height:0;height:210mm;"));
 });
 
 check("⑯ 滚动同步比例映射（双向滚动回归）", () => {

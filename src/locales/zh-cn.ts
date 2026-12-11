@@ -31,6 +31,8 @@ export const zhCN = {
   "preview.tableBoundary": "列边界",
   "preview.imageWidth": "图片宽度（占版心）",
   "preview.imageWidthDefault": "恢复默认宽度（100%）",
+  "preview.pageLandscape": "将第 {page} 页设为横向",
+  "preview.pagePortrait": "将第 {page} 页恢复为竖向",
   "preview.working": "正在生成演练预览…",
   "preview.needMarkdown": "请先打开一个 Markdown 笔记再预览。",
   "preview.orderSafetyFallback": "预览分页完整性校验未通过，已自动回退到安全分页模式（内容完整，但本页不再做段落跨页切分）。",
