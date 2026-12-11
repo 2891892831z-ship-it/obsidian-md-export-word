@@ -6,8 +6,9 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createTranslator } from "./i18n";
+import { publishPreviewFile, uniqueOutputPath } from "./output-path";
 import { previewPdfElectron, previewPdfSnapshot, writePreviewPdf } from "./preview-pdf";
+import { previewWordSnapshot, writePreviewWord } from "./preview-docx";
 import { optimizePreviewTable, setTableColumns, splitPreviewTable } from "./preview-tables";
 import { PreviewTableEditor } from "./preview-table-editor";
 import {
@@ -103,7 +104,6 @@ export class ExportPreviewView extends ItemView {
   onOpen() {
     const t = this.plugin.t.bind(this.plugin);
     this.contentEl.empty();
-    // 工具条：刷新按钮（左键刷新，右键弹菜单）+ 导出 PDF 按钮
     const toolbar = this.contentEl.createDiv({ cls: "mew-preview-toolbar" });
     const refreshButton = toolbar.createEl("button", {
       cls: "clickable-icon mew-preview-refresh",
@@ -125,13 +125,16 @@ export class ExportPreviewView extends ItemView {
         initialCitationStyleId: this.previewCitationStyle?.id || ""
       });
     });
-    const pdfButton = toolbar.createEl("button", {
-      cls: "clickable-icon mew-preview-pdf",
-      attr: { "aria-label": t("preview.pdf") }
-    });
-    setIcon(pdfButton, "file-down");
-    pdfButton.addEventListener("click", () => this.exportPdf());
-    this.registerDomEvent(pdfButton, "contextmenu", (event) => this.showContextMenu(event));
+    for (const [format, label, icon] of [["pdf", "PDF", "file-down"], ["word", "Word", "file-text"]]) {
+      const button = toolbar.createEl("button", {
+        cls: "mew-preview-save",
+        text: label,
+        attr: { "aria-label": t("preview." + format) }
+      });
+      setIcon(button.createSpan(), icon);
+      this.registerDomEvent(button, "click", () => format === "pdf" ? this.exportPdf() : this.savePreview("word"));
+      this.registerDomEvent(button, "contextmenu", event => this.showContextMenu(event));
+    }
     this.frame = this.contentEl.createEl("iframe", {
       cls: "mew-export-preview-frame",
       attr: { sandbox: "allow-scripts allow-same-origin allow-modals" }
@@ -277,14 +280,23 @@ export class ExportPreviewView extends ItemView {
         .setIcon("file-down")
         .onClick(() => this.exportPdf())
     );
+    menu.addItem(item =>
+      item.setTitle(t("preview.word")).setIcon("file-text").onClick(() => this.savePreview("word"))
+    );
     menu.showAtMouseEvent(event);
   }
 
-  async exportPdf() {
-    if (this.pdfExporting) return;
-    this.pdfExporting = true;
+  exportPdf() {
+    return this.savePreview("pdf");
+  }
+
+  async savePreview(format) {
+    if (this.savingPreview) return;
+    this.savingPreview = true;
     const t = this.plugin.t.bind(this.plugin);
+    const word = format === "word";
     let progress;
+    let workDir;
     try {
       const frame = this.frame;
       const ready = this.previewReady;
@@ -292,32 +304,65 @@ export class ExportPreviewView extends ItemView {
       if (!frame || this.frame !== frame || this.previewReady !== ready) return;
       this.paginateFrame();
       const doc = frame.contentDocument;
-      const pdfName = this.previewPdfName || this.sourceName || "preview";
-      const snapshot = doc && previewPdfSnapshot(doc, this.previewImageFiles, pdfName);
-      if (!snapshot) throw new Error(t("preview.pdfNotReady"));
+      const file = this.sourceFile;
+      const sourcePath = file?.path;
+      const name = this.previewPdfName || this.sourceName || "preview";
+      const articleTitle = doc?.querySelector(".mew-page h1.title")?.textContent.trim() || name;
+      const imageFiles = this.previewImageFiles;
+      const wordSnapshot = doc && word ? previewWordSnapshot(doc, imageFiles, this.previewConfig || {}) : null;
+      const pdfSnapshot = doc && !word ? previewPdfSnapshot(doc, imageFiles, articleTitle) : null;
+      if (!wordSnapshot && !pdfSnapshot) throw new Error(t("preview.pdfNotReady"));
       const electron = previewPdfElectron();
-      if (!electron?.dialog || !electron?.BrowserWindow) throw new Error(t("preview.pdfUnavailable"));
-      const sourceFolder = this.sourceFile && this.previewVaultRoot
-        ? path.dirname(path.join(this.previewVaultRoot, this.sourceFile.path))
+      if (!electron?.dialog || (!word && !electron?.BrowserWindow)) {
+        throw new Error(t(word ? "preview.wordUnavailable" : "preview.pdfUnavailable"));
+      }
+      const sourceFolder = sourcePath && this.previewVaultRoot
+        ? path.dirname(path.join(this.previewVaultRoot, sourcePath))
         : os.homedir();
+      const extension = word ? "docx" : "pdf";
       const { canceled, filePath } = await electron.dialog.showSaveDialog(electron.getCurrentWindow(), {
-        title: t("preview.pdf"),
-        defaultPath: path.join(sourceFolder, pdfName + ".pdf"),
-        filters: [{ name: "PDF", extensions: ["pdf"] }]
+        title: t("preview." + format),
+        defaultPath: uniqueOutputPath(path.join(sourceFolder, name + "." + extension)),
+        filters: [{ name: word ? "Word" : "PDF", extensions: [extension] }]
       });
       if (canceled || !filePath) return;
-      progress = new Notice(t("preview.pdfWorking"), 0);
-      await writePreviewPdf(snapshot, filePath, electron, {
-        timeout: t("preview.pdfTimeout"),
-        missingImages: t("preview.pdfImagesFailed")
-      });
-      new Notice(t("preview.pdfSaved", { file: path.basename(filePath) }));
+      const destination = filePath.toLowerCase().endsWith("." + extension) ? filePath : filePath + "." + extension;
+      workDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "mew-save-"));
+      const staged = path.join(workDir, "preview." + extension);
+      if (wordSnapshot) {
+        const runtime = this.plugin.runtimePaths();
+        if (!runtime || !fs.existsSync(runtime.pandoc) || !fs.existsSync(runtime.python)) {
+          throw new Error(t("preview.wordUnavailable"));
+        }
+        progress = new Notice(t("preview.wordWorking"), 0);
+        await writePreviewWord(wordSnapshot, staged, runtime, t("preview.wordImagesFailed"));
+      } else {
+        progress = new Notice(t("preview.pdfWorking"), 0);
+        await writePreviewPdf(pdfSnapshot, staged, electron, {
+          timeout: t("preview.pdfTimeout"),
+          missingImages: t("preview.pdfImagesFailed")
+        });
+      }
+      const saved = await publishPreviewFile(staged, destination);
+      const filename = path.basename(saved);
+      new Notice(t(word ? "preview.wordSaved" : "preview.pdfSaved", { file: filename }));
+      try {
+        const message = await require("electron").shell.openPath(saved);
+        if (message) throw new Error(message);
+      } catch (error) {
+        new Notice(t("preview.openFailed", { file: filename, message: String(error?.message || error) }), 10000);
+      }
     } catch (error) {
-      console.error("[md-export-word] PDF export failed", error);
-      new Notice(t("preview.pdfFailed", { message: String(error?.message || error) }), 10000);
+      console.error("[md-export-word] Preview export failed", error);
+      const diagnostic = error?.stderr?.trim().split(/\r?\n/).pop();
+      const message = String(diagnostic || error?.message || error).slice(0, 450);
+      new Notice(t(word ? "preview.wordFailed" : "preview.pdfFailed", { message }), 10000);
     } finally {
       progress?.hide();
-      this.pdfExporting = false;
+      if (workDir) await fs.promises.rm(workDir, { recursive: true, force: true, maxRetries: 3 }).catch(error => {
+        console.warn("[md-export-word] Could not clean up preview temporary files", error);
+      });
+      this.savingPreview = false;
     }
   }
 
@@ -718,13 +763,10 @@ export class ExportPreviewView extends ItemView {
         pages.push(page);
       };
 
-      const tableLabels = createTranslator(this.previewConfig?.document_language === "en-US" ? "en" : "zh-CN");
       for (let index = 0; index < nodes.length; index++) {
         let next = nodes[index];
         const caption = followingBlocks.get(next);
         const isTable = next.tagName === "TABLE";
-        const number = isTable ? next.caption?.textContent.match(/(?:表|Table)\s*(\d+(?:[-.]\d+)*)/i)?.[1] : "";
-        const continued = isTable ? tableLabels(number ? "preview.tableContinuedNumber" : "preview.tableContinued", { number }) : "";
         if (caption) index++;
         for (;;) {
           content.appendChild(next);
@@ -732,7 +774,7 @@ export class ExportPreviewView extends ItemView {
           const pageBottom = content.getBoundingClientRect().top + available;
           if ((caption || next).getBoundingClientRect().bottom <= pageBottom) break;
 
-          const parts = isTable ? splitPreviewTable(next, pageBottom, continued)
+          const parts = isTable ? splitPreviewTable(next, pageBottom)
             : splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
           if (parts) {
             caption?.remove();

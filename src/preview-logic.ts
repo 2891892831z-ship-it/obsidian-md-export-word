@@ -728,17 +728,22 @@ export function ensureBundledPandocStyle(workDir) {
 // 正文已存在同名标题时跳过（避免英文稿正文 H1 与元数据标题重复）。
 export function buildDocTitleHtml(frontmatter, bodyHtml) {
   const title = String((frontmatter || {}).title || "").trim();
-  if (!title) return bodyHtml;
   const plain = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/\s+/g, "");
   const first = /^\s*<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(String(bodyHtml || ""));
-  if (first && plain(first[1]) === plain(title)) {
+  if (first && (title ? plain(first[1]) === plain(title) : !isArticleSectionHeading(first[1].replace(/<[^>]*>/g, "").trim()))) {
     const doc = new DOMParser().parseFromString("<html><body>" + first[0] + "</body></html>", "text/html");
     const heading = doc.body.firstElementChild;
     heading.classList.add("title");
     return heading.outerHTML + bodyHtml.slice(first[0].length);
   }
+  if (!title) return bodyHtml;
   const escaped = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return '<h1 class="title">' + escaped + "</h1>\n" + String(bodyHtml || "");
+}
+
+export function isArticleSectionHeading(title: string): boolean {
+  return /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*\d+|chapter\s+[ivxlcdm]+\b)/i.test(title)
+    || /^(?:摘要|abstract|引言|introduction|绪论|目录|contents)$/i.test(title);
 }
 
 // 文档语言判定（与正式导出口径一致：frontmatter lang → en-doc 类 →

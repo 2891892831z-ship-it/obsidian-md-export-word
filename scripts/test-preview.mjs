@@ -14,6 +14,7 @@ const esbuild = (await import("esbuild")).default;
 await esbuild.build({
   entryPoints: [path.join(root, "src", "preview-test-exports.ts")],
   bundle: true,
+  loader: { ".py": "text" },
   format: "cjs",
   platform: "node",
   outfile: path.join(root, "test-artifacts", "preview-exports.cjs"),

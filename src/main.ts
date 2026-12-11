@@ -11,6 +11,7 @@ import {
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { uniqueOutputPath } from "./output-path";
 import {
   RuntimeInstallBusyError,
   acquireRuntimeInstallLock,
@@ -35,7 +36,7 @@ import {
 import { obsidianBufferedRequest } from "./obsidian-buffered-request";
 import { discoverZoteroStyles } from "./zotero-styles";
 import { ExportPreviewView, PREVIEW_VIEW_TYPE, runExportPreview } from "./preview";
-import { detectDocumentLanguage, extractBibEntries, extractCitedKeys, resolveBibliographyConfig } from "./preview-logic";
+import { detectDocumentLanguage, extractBibEntries, extractCitedKeys, isArticleSectionHeading, resolveBibliographyConfig } from "./preview-logic";
 
 declare const __GITHUB_REPOSITORY__: string;
 
@@ -338,7 +339,7 @@ function visibleMarkdownHeading(text) {
     .trim();
 }
 
-function markdownArticleTitle(source, fallback) {
+function markdownArticleTitle(source, fallback, forPreview = false) {
   const lines = String(source || "").split(/\r?\n/);
   let bodyStart = 0;
   let metadataTitle = "";
@@ -387,6 +388,7 @@ function markdownArticleTitle(source, fallback) {
     if (match) {
       const title = visibleMarkdownHeading(match[1]);
       if (title) {
+        if (forPreview && isArticleSectionHeading(title)) return metadataTitle || fallback;
         if (metadataTitle && ( /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s+(?:\d+|[ivxlcdm]+)\b)/i.test(title)
           || /^(?:摘要|abstract)$/i.test(title))) return metadataTitle;
         return title;
@@ -448,34 +450,6 @@ function safeDefaultOutputBaseName(
   }
   const fallbackResult = normalizeOutputBaseName(fallback, t);
   return fallbackResult.value || t("format.defaultOutputName");
-}
-
-function fileTimestamp(date = new Date()) {
-  const pad = (value) => String(value).padStart(2, "0");
-  return (
-    `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-` +
-    `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
-  );
-}
-
-function uniqueOutputPath(requestedPath) {
-  if (!fs.existsSync(requestedPath)) {
-    return requestedPath;
-  }
-  const directory = path.dirname(requestedPath);
-  const extension = path.extname(requestedPath) || ".docx";
-  const stem = path.basename(requestedPath, extension);
-  const stampedStem = `${stem}-${fileTimestamp()}`;
-  let candidate = path.join(directory, `${stampedStem}${extension}`);
-  let sequence = 2;
-  while (fs.existsSync(candidate)) {
-    candidate = path.join(
-      directory,
-      `${stampedStem}-${sequence}${extension}`
-    );
-    sequence += 1;
-  }
-  return candidate;
 }
 
 class ExportModeModal extends Modal {
@@ -3040,7 +3014,7 @@ export default class MdExportWordPlugin extends Plugin {
       const metadataTitle = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
       const title = typeof metadataTitle === "string" && metadataTitle.trim()
         ? visibleMarkdownHeading(metadataTitle)
-        : markdownArticleTitle(source, file.basename);
+        : markdownArticleTitle(source, file.basename, true);
       const pdfName = options.initialPdfName ?? safeDefaultOutputBaseName(title, file.basename, t);
       const selection = await this.selectFormatSettings([], pdfName, {
         ...await this.getFormatContext(file, source),

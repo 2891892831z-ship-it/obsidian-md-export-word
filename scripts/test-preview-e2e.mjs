@@ -24,6 +24,7 @@ const esbuild = (await import("esbuild")).default;
 await esbuild.build({
   entryPoints: [path.join(root, "src", "preview-test-exports.ts")],
   bundle: true, format: "cjs", platform: "node",
+  loader: { ".py": "text" },
   outfile: path.join(root, "test-artifacts", "preview-exports.cjs"),
   external: ["obsidian", "electron", "@electron/remote"], logLevel: "silent"
 });

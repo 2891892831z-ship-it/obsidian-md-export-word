@@ -119,31 +119,17 @@ export function tableRowCuts(table: HTMLTableElement): number[] {
   return cuts.slice(0, -1);
 }
 
-function tableFragment(table: HTMLTableElement, first: number, last: number, continued: string, widths: number[]): HTMLTableElement {
+function tableFragment(table: HTMLTableElement, first: number, last: number, widths: number[]): HTMLTableElement {
   const fragment = table.cloneNode(false) as HTMLTableElement;
   if (first > 0) fragment.removeAttribute("id");
   fragment.dataset.mewTableRow = String(Number(table.dataset.mewTableRow || 0) + first);
   let cursor = 0;
   for (const child of Array.from(table.children)) {
     switch (child.tagName) {
-      case "CAPTION": {
-        const caption = child.cloneNode(true) as HTMLElement;
-        if (first > 0) {
-          caption.removeAttribute("id");
-          caption.textContent = continued;
-        }
-        fragment.appendChild(caption);
+      case "CAPTION":
+      case "THEAD":
+        if (first === 0) fragment.appendChild(child.cloneNode(true));
         break;
-      }
-      case "THEAD": {
-        const header = child.cloneNode(true) as HTMLElement;
-        if (first > 0) {
-          header.removeAttribute("id");
-          for (const anchor of Array.from(header.querySelectorAll("[id]"))) anchor.removeAttribute("id");
-        }
-        fragment.appendChild(header);
-        break;
-      }
       case "TBODY": {
         const group = child.cloneNode(false) as HTMLTableSectionElement;
         const rows = Array.from((child as HTMLTableSectionElement).rows);
@@ -165,12 +151,11 @@ function tableFragment(table: HTMLTableElement, first: number, last: number, con
         break;
     }
   }
-  if (first > 0 && !fragment.caption) fragment.createCaption().textContent = continued;
   setTableColumns(fragment, widths);
   return fragment;
 }
 
-export function splitPreviewTable(table: HTMLTableElement, pageBottom: number, continued: string) {
+export function splitPreviewTable(table: HTMLTableElement, pageBottom: number) {
   const cuts = tableRowCuts(table);
   if (!cuts.length || !table.parentElement) return null;
   const parent = table.parentElement;
@@ -181,7 +166,7 @@ export function splitPreviewTable(table: HTMLTableElement, pageBottom: number, c
   let high = cuts.length - 1;
   while (low <= high) {
     const middle = Math.floor((low + high) / 2);
-    const candidate = tableFragment(table, 0, cuts[middle], continued, widths);
+    const candidate = tableFragment(table, 0, cuts[middle], widths);
     parent.replaceChild(candidate, table);
     let fits: boolean;
     try {
@@ -197,5 +182,5 @@ export function splitPreviewTable(table: HTMLTableElement, pageBottom: number, c
       high = middle - 1;
     }
   }
-  return head ? { head, tail: tableFragment(table, split, Infinity, continued, widths) } : null;
+  return head ? { head, tail: tableFragment(table, split, Infinity, widths) } : null;
 }

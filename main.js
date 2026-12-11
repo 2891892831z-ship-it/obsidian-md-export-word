@@ -33,13 +33,51 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 var import_obsidian3 = require("obsidian");
-var import_node_child_process2 = require("node:child_process");
-var fs6 = __toESM(require("node:fs"), 1);
-var path6 = __toESM(require("node:path"), 1);
+var import_node_child_process3 = require("node:child_process");
+var fs8 = __toESM(require("node:fs"), 1);
+var path8 = __toESM(require("node:path"), 1);
+
+// src/output-path.ts
+var import_node_fs = require("node:fs");
+var path = __toESM(require("node:path"), 1);
+function fileTimestamp(date = /* @__PURE__ */ new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+function uniqueOutputPath(requestedPath) {
+  if (!(0, import_node_fs.existsSync)(requestedPath)) {
+    return requestedPath;
+  }
+  const directory = path.dirname(requestedPath);
+  const extension = path.extname(requestedPath) || ".docx";
+  const stem = path.basename(requestedPath, extension);
+  const stampedStem = `${stem}-${fileTimestamp()}`;
+  let candidate = path.join(directory, `${stampedStem}${extension}`);
+  let sequence = 2;
+  while ((0, import_node_fs.existsSync)(candidate)) {
+    candidate = path.join(
+      directory,
+      `${stampedStem}-${sequence}${extension}`
+    );
+    sequence += 1;
+  }
+  return candidate;
+}
+async function publishPreviewFile(source, requestedPath) {
+  for (; ; ) {
+    const destination = uniqueOutputPath(requestedPath);
+    try {
+      await import_node_fs.promises.copyFile(source, destination, import_node_fs.constants.COPYFILE_EXCL);
+      return destination;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
+}
 
 // src/runtime-install.ts
-var fs = __toESM(require("node:fs"), 1);
-var path = __toESM(require("node:path"), 1);
+var fs2 = __toESM(require("node:fs"), 1);
+var path2 = __toESM(require("node:path"), 1);
 var RUNTIME_DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1e3;
 var RUNTIME_INSTALL_LOCK_INITIALIZATION_GRACE_MS = 10 * 1e3;
 function runSingleFlight(owner, key, task, onDuplicate) {
@@ -88,14 +126,14 @@ function processIsAlive(pid) {
   }
 }
 function acquireRuntimeInstallLock(pluginRoot, now = Date.now(), isProcessAlive = processIsAlive) {
-  const lockPath = path.join(pluginRoot, ".runtime-install.lock");
+  const lockPath = path2.join(pluginRoot, ".runtime-install.lock");
   const token = `${process.pid}-${now}-` + Math.random().toString(36).slice(2);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const descriptor = fs.openSync(lockPath, "wx");
+      const descriptor = fs2.openSync(lockPath, "wx");
       let writeError = null;
       try {
-        fs.writeFileSync(
+        fs2.writeFileSync(
           descriptor,
           JSON.stringify({
             token,
@@ -107,11 +145,11 @@ function acquireRuntimeInstallLock(pluginRoot, now = Date.now(), isProcessAlive 
       } catch (error) {
         writeError = error;
       } finally {
-        fs.closeSync(descriptor);
+        fs2.closeSync(descriptor);
       }
       if (writeError) {
         try {
-          fs.rmSync(lockPath, { force: true });
+          fs2.rmSync(lockPath, { force: true });
         } catch {
         }
         throw writeError;
@@ -123,11 +161,11 @@ function acquireRuntimeInstallLock(pluginRoot, now = Date.now(), isProcessAlive 
       }
       let stale = false;
       try {
-        const existing = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+        const existing = JSON.parse(fs2.readFileSync(lockPath, "utf8"));
         stale = !isProcessAlive(Number(existing.pid));
       } catch {
         try {
-          const age = Math.max(0, now - fs.statSync(lockPath).mtimeMs);
+          const age = Math.max(0, now - fs2.statSync(lockPath).mtimeMs);
           stale = age > RUNTIME_INSTALL_LOCK_INITIALIZATION_GRACE_MS;
         } catch (statError) {
           if (statError instanceof Error && "code" in statError && statError.code === "ENOENT") {
@@ -141,8 +179,8 @@ function acquireRuntimeInstallLock(pluginRoot, now = Date.now(), isProcessAlive 
       }
       const stalePath = `${lockPath}.stale-${token}`;
       try {
-        fs.renameSync(lockPath, stalePath);
-        fs.rmSync(stalePath, { force: true });
+        fs2.renameSync(lockPath, stalePath);
+        fs2.rmSync(stalePath, { force: true });
       } catch (cleanupError) {
         if (cleanupError instanceof Error && "code" in cleanupError && cleanupError.code === "ENOENT") {
           continue;
@@ -158,9 +196,9 @@ function releaseRuntimeInstallLock(lock) {
     return null;
   }
   try {
-    const existing = JSON.parse(fs.readFileSync(lock.path, "utf8"));
+    const existing = JSON.parse(fs2.readFileSync(lock.path, "utf8"));
     if (existing.token === lock.token) {
-      fs.rmSync(lock.path, { force: true });
+      fs2.rmSync(lock.path, { force: true });
     }
     return null;
   } catch (error) {
@@ -172,16 +210,16 @@ function releaseRuntimeInstallLock(lock) {
 }
 function createRuntimeInstallWorkspace(pluginRoot, targetId, assetName) {
   const safeTarget = targetId.replace(/[^A-Za-z0-9_.-]/g, "-");
-  const root = fs.mkdtempSync(
-    path.join(pluginRoot, `.runtime-install-${safeTarget}-`)
+  const root = fs2.mkdtempSync(
+    path2.join(pluginRoot, `.runtime-install-${safeTarget}-`)
   );
-  const zipPath = path.join(root, path.basename(assetName));
+  const zipPath = path2.join(root, path2.basename(assetName));
   return {
     root,
     zipPath,
     partialZipPath: `${zipPath}.part`,
-    stagePath: path.join(root, "stage"),
-    backupPath: path.join(root, "backup")
+    stagePath: path2.join(root, "stage"),
+    backupPath: path2.join(root, "backup")
   };
 }
 function removeTreeBestEffort(target) {
@@ -189,7 +227,7 @@ function removeTreeBestEffort(target) {
     return null;
   }
   try {
-    fs.rmSync(target, { recursive: true, force: true });
+    fs2.rmSync(target, { recursive: true, force: true });
     return null;
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error));
@@ -1335,8 +1373,6 @@ var en = {
   "preview.view.title": "Export preview",
   "preview.banner": "<b>Export preview</b> \xB7 Page numbers are approximate. <b>Ctrl+click</b> a citation or cross-reference to jump to its target. Click an image to adjust its width. Press Ctrl+Z (Cmd+Z on Mac) to undo. Click a table to drag its column boundaries.",
   "preview.tableBoundary": "Column boundary",
-  "preview.tableContinued": "Table continued",
-  "preview.tableContinuedNumber": "Table {number} (continued)",
   "preview.imageWidth": "Image width (% of text area)",
   "preview.imageWidthDefault": "Restore default width (100%)",
   "preview.working": "Building the dry-run preview\u2026",
@@ -1350,7 +1386,14 @@ var en = {
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
   "preview.pdf": "Save PDF",
-  "preview.pdfName": "PDF filename",
+  "preview.word": "Save Word",
+  "preview.wordWorking": "Saving the current preview as a Word document\u2026",
+  "preview.wordSaved": "Saved Word document: {file}",
+  "preview.wordUnavailable": "Could not save a Word preview. Check the plugin runtime and Obsidian desktop installation.",
+  "preview.wordImagesFailed": "Some original images did not load in the preview. Refresh the preview and try again.",
+  "preview.wordFailed": "Could not save Word document: {message}",
+  "preview.openFailed": "{file} was saved, but the system could not open it: {message}",
+  "preview.pdfName": "Export filename",
   "preview.pdfNameDescription": "Defaults to the article title. You can also change it when saving.",
   "preview.pdfNotReady": "Generate a paginated preview first.",
   "preview.pdfUnavailable": "This Obsidian installer does not support saving PDFs directly. Install a newer desktop build.",
@@ -1716,8 +1759,6 @@ var zhCN = {
   "preview.view.title": "\u5BFC\u51FA\u9884\u89C8",
   "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b> \xB7 \u9875\u7801\u4E3A\u4F30\u7B97\u503C\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u6587\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u3002 \u70B9\u51FB\u56FE\u7247\u53EF\u8C03\u6574\u5BBD\u5EA6\uFF0CCtrl+Z \u64A4\u56DE\u3002 \u70B9\u51FB\u8868\u683C\u53EF\u62D6\u52A8\u5217\u8FB9\u754C\u3002",
   "preview.tableBoundary": "\u5217\u8FB9\u754C",
-  "preview.tableContinued": "\u7EED\u8868",
-  "preview.tableContinuedNumber": "\u7EED\u8868 {number}",
   "preview.imageWidth": "\u56FE\u7247\u5BBD\u5EA6\uFF08\u5360\u7248\u5FC3\uFF09",
   "preview.imageWidthDefault": "\u6062\u590D\u9ED8\u8BA4\u5BBD\u5EA6\uFF08100%\uFF09",
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
@@ -1731,7 +1772,14 @@ var zhCN = {
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
   "preview.viewMissing": "\u9884\u89C8\u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "preview.pdf": "\u4FDD\u5B58 PDF",
-  "preview.pdfName": "PDF \u6587\u4EF6\u540D",
+  "preview.word": "\u4FDD\u5B58 Word",
+  "preview.wordWorking": "\u6B63\u5728\u5C06\u5F53\u524D\u9884\u89C8\u4FDD\u5B58\u4E3A Word\u2026",
+  "preview.wordSaved": "\u5DF2\u4FDD\u5B58 Word\uFF1A{file}",
+  "preview.wordUnavailable": "\u5F53\u524D\u65E0\u6CD5\u76F4\u63A5\u4FDD\u5B58\u9884\u89C8 Word\uFF0C\u8BF7\u68C0\u67E5\u63D2\u4EF6\u8FD0\u884C\u73AF\u5883\u548C Obsidian \u684C\u9762\u5BA2\u6237\u7AEF\u3002",
+  "preview.wordImagesFailed": "\u9884\u89C8\u4E2D\u6709\u539F\u56FE\u672A\u52A0\u8F7D\u3002\u8BF7\u5237\u65B0\u9884\u89C8\u540E\u91CD\u8BD5\u3002",
+  "preview.wordFailed": "\u4FDD\u5B58 Word \u5931\u8D25\uFF1A{message}",
+  "preview.openFailed": "{file} \u5DF2\u4FDD\u5B58\uFF0C\u4F46\u7CFB\u7EDF\u6CA1\u6709\u6253\u5F00\u5B83\uFF1A{message}",
+  "preview.pdfName": "\u5BFC\u51FA\u6587\u4EF6\u540D",
   "preview.pdfNameDescription": "\u9ED8\u8BA4\u4F7F\u7528\u6587\u7AE0\u6B63\u6807\u9898\uFF0C\u4FDD\u5B58\u65F6\u4E5F\u53EF\u6539\u540D\u3002",
   "preview.pdfNotReady": "\u8BF7\u5148\u751F\u6210\u5206\u9875\u9884\u89C8\u3002",
   "preview.pdfUnavailable": "\u5F53\u524D Obsidian \u5B89\u88C5\u7A0B\u5E8F\u4E0D\u652F\u6301\u76F4\u63A5\u4FDD\u5B58 PDF\u3002\u8BF7\u5B89\u88C5\u65B0\u7248\u684C\u9762\u5BA2\u6237\u7AEF\u3002",
@@ -2168,8 +2216,8 @@ var obsidianBufferedRequest = async ({
 };
 
 // src/zotero-styles.ts
-var fs2 = __toESM(require("node:fs/promises"), 1);
-var path2 = __toESM(require("node:path"), 1);
+var fs3 = __toESM(require("node:fs/promises"), 1);
+var path3 = __toESM(require("node:path"), 1);
 var os = __toESM(require("node:os"), 1);
 function xmlText(value) {
   return value.replace(/&#(x[\da-f]+|\d+);|&(amp|lt|gt|quot|apos);/gi, (_, number, name) => {
@@ -2189,19 +2237,19 @@ function styleMetadata(xml, file) {
   return { id, title, path: file, parent, locale };
 }
 async function discoverZoteroStyles(home = os.homedir(), environment = process.env) {
-  const profiles = [path2.join(home, ".zotero", "zotero"), path2.join(home, "Library", "Application Support", "Zotero")];
-  if (environment.APPDATA) profiles.unshift(path2.join(environment.APPDATA, "Zotero", "Zotero"));
-  const directories = /* @__PURE__ */ new Set([path2.join(home, "Zotero", "styles")]);
+  const profiles = [path3.join(home, ".zotero", "zotero"), path3.join(home, "Library", "Application Support", "Zotero")];
+  if (environment.APPDATA) profiles.unshift(path3.join(environment.APPDATA, "Zotero", "Zotero"));
+  const directories = /* @__PURE__ */ new Set([path3.join(home, "Zotero", "styles")]);
   for (const base of profiles) {
     try {
-      const ini = await fs2.readFile(path2.join(base, "profiles.ini"), "utf8");
+      const ini = await fs3.readFile(path3.join(base, "profiles.ini"), "utf8");
       for (const section of ini.split(/\r?\n\s*\[/)) {
         const profile = section.match(/^Path=(.+)$/m)?.[1]?.trim();
         if (!profile) continue;
-        const absolute = /^IsRelative=0\s*$/m.test(section) ? profile : path2.resolve(base, profile);
-        const prefs = await fs2.readFile(path2.join(absolute, "prefs.js"), "utf8");
+        const absolute = /^IsRelative=0\s*$/m.test(section) ? profile : path3.resolve(base, profile);
+        const prefs = await fs3.readFile(path3.join(absolute, "prefs.js"), "utf8");
         const raw = prefs.match(/user_pref\("extensions\.zotero\.dataDir",\s*("(?:\\.|[^"\\])*")\s*\)/)?.[1];
-        if (raw && !/user_pref\("extensions\.zotero\.useDataDir",\s*false\s*\)/.test(prefs)) directories.add(path2.join(JSON.parse(raw), "styles"));
+        if (raw && !/user_pref\("extensions\.zotero\.useDataDir",\s*false\s*\)/.test(prefs)) directories.add(path3.join(JSON.parse(raw), "styles"));
       }
     } catch {
     }
@@ -2209,14 +2257,14 @@ async function discoverZoteroStyles(home = os.homedir(), environment = process.e
   const records = [];
   const scanned = [];
   for (const directory of directories) {
-    for (const folder of [directory, path2.join(directory, "hidden")]) {
+    for (const folder of [directory, path3.join(directory, "hidden")]) {
       try {
-        const files = (await fs2.readdir(folder)).filter((file) => file.toLowerCase().endsWith(".csl"));
+        const files = (await fs3.readdir(folder)).filter((file) => file.toLowerCase().endsWith(".csl"));
         scanned.push(folder);
         const results = await Promise.all(files.map(async (file) => {
           try {
-            const full = path2.join(folder, file);
-            return styleMetadata(await fs2.readFile(full, "utf8"), full);
+            const full = path3.join(folder, file);
+            return styleMetadata(await fs3.readFile(full, "utf8"), full);
           } catch {
             return null;
           }
@@ -2241,15 +2289,15 @@ async function discoverZoteroStyles(home = os.homedir(), environment = process.e
 
 // src/preview.ts
 var import_obsidian2 = require("obsidian");
-var import_node_child_process = require("node:child_process");
-var fs5 = __toESM(require("node:fs"), 1);
+var import_node_child_process2 = require("node:child_process");
+var fs7 = __toESM(require("node:fs"), 1);
 var os4 = __toESM(require("node:os"), 1);
-var path5 = __toESM(require("node:path"), 1);
+var path7 = __toESM(require("node:path"), 1);
 
 // src/preview-pdf.ts
-var import_node_fs = require("node:fs");
+var import_node_fs2 = require("node:fs");
 var os2 = __toESM(require("node:os"), 1);
-var path3 = __toESM(require("node:path"), 1);
+var path4 = __toESM(require("node:path"), 1);
 var import_node_url = require("node:url");
 var PDF_STYLES = [
   "@page{size:A4;margin:0}",
@@ -2317,12 +2365,12 @@ function previewPdfElectron() {
   }
 }
 async function writePreviewPdf(snapshot, destination, electron, messages) {
-  const workDir = await import_node_fs.promises.mkdtemp(path3.join(os2.tmpdir(), "mew-pdf-"));
+  const workDir = await import_node_fs2.promises.mkdtemp(path4.join(os2.tmpdir(), "mew-pdf-"));
   let printWindow;
-  const run = (promise) => withTimeout(promise, 12e4, () => new Error(messages.timeout));
+  const run2 = (promise) => withTimeout(promise, 12e4, () => new Error(messages.timeout));
   try {
-    const input = path3.join(workDir, "preview.html");
-    await import_node_fs.promises.writeFile(input, snapshot.html, "utf8");
+    const input = path4.join(workDir, "preview.html");
+    await import_node_fs2.promises.writeFile(input, snapshot.html, "utf8");
     printWindow = new electron.BrowserWindow({
       show: false,
       webPreferences: {
@@ -2332,29 +2380,36 @@ async function writePreviewPdf(snapshot, destination, electron, messages) {
         backgroundThrottling: false
       }
     });
-    await run(printWindow.loadFile(input));
-    const loaded = await run(printWindow.webContents.executeJavaScript(
+    await run2(printWindow.loadFile(input));
+    const loaded = await run2(printWindow.webContents.executeJavaScript(
       "(async () => { await document.fonts.ready; const images = Array.from(document.images); await Promise.allSettled(images.map(image => image.decode())); return images.map(image => image.naturalWidth > 0);})()"
     ));
     if (snapshot.requiredImages.some((index) => !loaded[index])) {
       throw new Error(messages.missingImages);
     }
-    const pdf = await run(printWindow.webContents.printToPDF({
+    const pdf = await run2(printWindow.webContents.printToPDF({
       preferCSSPageSize: true,
       printBackground: true,
       margins: { top: 0, right: 0, bottom: 0, left: 0 }
     }));
-    await import_node_fs.promises.writeFile(destination, pdf);
+    await import_node_fs2.promises.writeFile(destination, pdf);
   } finally {
     try {
       if (printWindow && !printWindow.isDestroyed()) printWindow.destroy();
     } finally {
-      await import_node_fs.promises.rm(workDir, { recursive: true, force: true, maxRetries: 3 }).catch((error) => {
+      await import_node_fs2.promises.rm(workDir, { recursive: true, force: true, maxRetries: 3 }).catch((error) => {
         console.warn("[md-export-word] Could not clean up PDF temporary files", error);
       });
     }
   }
 }
+
+// src/preview-docx.ts
+var import_node_child_process = require("node:child_process");
+var import_node_crypto2 = require("node:crypto");
+var import_node_fs3 = require("node:fs");
+var path5 = __toESM(require("node:path"), 1);
+var import_node_util = require("node:util");
 
 // src/preview-tables.ts
 function tableColumns(table) {
@@ -2468,31 +2523,17 @@ function tableRowCuts(table) {
   }
   return cuts.slice(0, -1);
 }
-function tableFragment(table, first, last, continued, widths) {
+function tableFragment(table, first, last, widths) {
   const fragment = table.cloneNode(false);
   if (first > 0) fragment.removeAttribute("id");
   fragment.dataset.mewTableRow = String(Number(table.dataset.mewTableRow || 0) + first);
   let cursor = 0;
   for (const child of Array.from(table.children)) {
     switch (child.tagName) {
-      case "CAPTION": {
-        const caption = child.cloneNode(true);
-        if (first > 0) {
-          caption.removeAttribute("id");
-          caption.textContent = continued;
-        }
-        fragment.appendChild(caption);
+      case "CAPTION":
+      case "THEAD":
+        if (first === 0) fragment.appendChild(child.cloneNode(true));
         break;
-      }
-      case "THEAD": {
-        const header = child.cloneNode(true);
-        if (first > 0) {
-          header.removeAttribute("id");
-          for (const anchor of Array.from(header.querySelectorAll("[id]"))) anchor.removeAttribute("id");
-        }
-        fragment.appendChild(header);
-        break;
-      }
       case "TBODY": {
         const group = child.cloneNode(false);
         const rows = Array.from(child.rows);
@@ -2514,11 +2555,10 @@ function tableFragment(table, first, last, continued, widths) {
         break;
     }
   }
-  if (first > 0 && !fragment.caption) fragment.createCaption().textContent = continued;
   setTableColumns(fragment, widths);
   return fragment;
 }
-function splitPreviewTable(table, pageBottom, continued) {
+function splitPreviewTable(table, pageBottom) {
   const cuts = tableRowCuts(table);
   if (!cuts.length || !table.parentElement) return null;
   const parent = table.parentElement;
@@ -2529,7 +2569,7 @@ function splitPreviewTable(table, pageBottom, continued) {
   let high = cuts.length - 1;
   while (low <= high) {
     const middle = Math.floor((low + high) / 2);
-    const candidate = tableFragment(table, 0, cuts[middle], continued, widths);
+    const candidate = tableFragment(table, 0, cuts[middle], widths);
     parent.replaceChild(candidate, table);
     let fits;
     try {
@@ -2545,7 +2585,513 @@ function splitPreviewTable(table, pageBottom, continued) {
       high = middle - 1;
     }
   }
-  return head ? { head, tail: tableFragment(table, split, Infinity, continued, widths) } : null;
+  return head ? { head, tail: tableFragment(table, split, Infinity, widths) } : null;
+}
+
+// src/preview-docx-layout.py
+var preview_docx_layout_default = `"""Apply the measurements of the paginated preview to its Pandoc DOCX."""
+
+import json
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+from lxml import etree
+
+
+NS = {
+    "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+}
+PAGE_WIDTH = 11906
+PAGE_HEIGHT = 16838
+
+
+def w(name):
+    return f"{{{NS['w']}}}{name}"
+
+
+def ensure(parent, name, *, first=False):
+    element = parent.find(w(name))
+    if element is None:
+        element = etree.Element(w(name))
+        parent.insert(0 if first else len(parent), element)
+    return element
+
+
+def set_properties(parent, properties):
+    for name, attributes in properties.items():
+        element = ensure(parent, name)
+        element.attrib.clear()
+        for key, value in attributes.items():
+            element.set(w(key), str(value))
+
+
+def remove(parent, *names):
+    for name in names:
+        for element in parent.findall(w(name)):
+            parent.remove(element)
+
+
+def apply_paragraph(ppr, style):
+    remove(ppr, "spacing", "ind", "jc", "keepNext", "keepLines", "widowControl", "contextualSpacing")
+    align = {"justify": "both", "start": "left", "end": "right"}.get(style["align"], style["align"])
+    settings = {
+        "spacing": {"before": round(15 * (style["before"] or 0)), "after": round(15 * (style["after"] or 0))},
+        "jc": {"val": align if align in ("left", "center", "right", "both") else "left"},
+        "keepNext": {"val": 0}, "keepLines": {"val": 0}, "widowControl": {"val": 0},
+    }
+    if style["lineHeight"]:
+        # Allow an inline image or formula taller than one text line to expand the line.
+        settings["spacing"].update(line=round(15 * style["lineHeight"]), lineRule="atLeast")
+    indent = round(15 * (style["indent"] or 0))
+    settings["ind"] = {"left": 0, "right": 0, "firstLine": max(0, indent)}
+    if indent < 0:
+        settings["ind"] = {"left": -indent, "right": 0, "hanging": -indent}
+    set_properties(ppr, settings)
+
+
+def apply_font(rpr, layout, font_size):
+    remove(rpr, "rFonts", "sz", "szCs")
+    fonts = {key: layout["westernFont"] for key in ("ascii", "hAnsi", "cs")}
+    fonts["eastAsia"] = layout["eastAsiaFont"]
+    size = round(font_size * 1.5)
+    set_properties(rpr, {"rFonts": fonts, "sz": {"val": size}, "szCs": {"val": size}})
+
+
+def apply_styles(styles, layout):
+    specs = layout["paragraphStyles"]
+    names = {}
+    for style in styles.findall(w("style")):
+        name_node = style.find(w("name"))
+        if name_node is None:
+            continue
+        name = name_node.get(w("val"), "")
+        names[name] = style.get(w("styleId"))
+        if name in specs:
+            apply_paragraph(ensure(style, "pPr"), specs[name])
+            apply_font(ensure(style, "rPr"), layout, specs[name]["fontSize"])
+        if name in layout["characterStyles"]:
+            colors = layout["characterStyles"][name]
+            props = ensure(style, "rPr")
+            if colors["foreground"]:
+                set_properties(props, {"color": {"val": colors["foreground"]}})
+            if colors["background"]:
+                set_properties(props, {"shd": {"val": "clear", "fill": colors["background"]}})
+    return names
+
+
+def set_table_widths(table, spec, content_width, styles, layout):
+    rows = table.findall(w("tr"))
+    if len(rows) != spec["rows"]:
+        raise ValueError("The Word table is missing rows from the preview")
+    props = ensure(table, "tblPr", first=True)
+    width = min(content_width, round(spec["width"] * 15))
+    set_properties(props, {
+        "tblW": {"type": "dxa", "w": width},
+        "tblInd": {"type": "dxa", "w": 0},
+        "tblLayout": {"type": "fixed"},
+        "jc": {"val": "center"},
+    })
+    margins = ensure(props, "tblCellMar")
+    set_properties(margins, {side: {"type": "dxa", "w": round(value * 15)}
+                             for side, value in zip(("top", "right", "bottom", "left"), spec["padding"])})
+    borders = ensure(props, "tblBorders")
+    set_properties(borders, {side: {"val": "single", "sz": 12, "color": "000000"} for side in ("top", "bottom")})
+    set_properties(borders, {side: {"val": "nil"} for side in ("left", "right", "insideH", "insideV")})
+    grid = table.findall(f"{w('tblGrid')}/{w('gridCol')}")
+    columns = spec["columns"]
+    if columns and len(columns) != len(grid):
+        raise ValueError("The Word table columns differ from the preview")
+    widths = columns or [int(col.get(w("w"), "1")) or 1 for col in grid]
+    total = sum(widths)
+    boundaries = [0]
+    cumulative = 0
+    for grid_column, proportion in zip(grid, widths):
+        cumulative += proportion
+        boundaries.append(round(width * cumulative / total))
+        grid_column.set(w("w"), str(boundaries[-1] - boundaries[-2]))
+    for index, row in enumerate(rows):
+        row_props = ensure(row, "trPr", first=True)
+        remove(row_props, "tblHeader")
+        set_properties(row_props, {"cantSplit": {"val": 1}})
+        before = row_props.find(w("gridBefore"))
+        start = int(before.get(w("val"), "0")) if before is not None else 0
+        for cell in row.findall(w("tc")):
+            cell_props = ensure(cell, "tcPr", first=True)
+            span = cell_props.find(w("gridSpan"))
+            stop = start + (int(span.get(w("val"), "1")) if span is not None else 1)
+            set_properties(cell_props, {"tcW": {"type": "dxa", "w": boundaries[stop] - boundaries[start]}, "vAlign": {"val": "center"}})
+            if index + 1 == spec["headers"]:
+                set_properties(ensure(cell_props, "tcBorders"), {"bottom": {"val": "single", "sz": 6, "color": "000000"}})
+            for paragraph in cell.findall(w("p")):
+                ppr = ensure(paragraph, "pPr", first=True)
+                if "Preview Cell" in styles:
+                    set_properties(ppr, {"pStyle": {"val": styles["Preview Cell"]}})
+                apply_paragraph(ppr, layout["paragraphStyles"]["Preview Cell"])
+                for run in paragraph.findall(".//" + w("r")):
+                    rpr = ensure(run, "rPr", first=True)
+                    if index < spec["headers"]:
+                        set_properties(rpr, {"b": {"val": 0}})
+                    apply_font(rpr, layout, layout["paragraphStyles"]["Preview Cell"]["fontSize"])
+            start = stop
+
+
+def apply_document(document, styles, layout):
+    body = document.find(w("body"))
+    section = body.find(w("sectPr"))
+    margins = {side: round(value * 15) for side, value in layout["margins"].items()}
+    content_width = PAGE_WIDTH - margins["left"] - margins["right"]
+    remove(section, "headerReference", "titlePg", "pgNumType")
+    for footer in section.findall(w("footerReference")):
+        if footer.get(w("type")) != "default":
+            section.remove(footer)
+    set_properties(section, {
+        "pgSz": {"w": PAGE_WIDTH, "h": PAGE_HEIGHT},
+        "pgMar": {**margins, "header": 0, "footer": round(margins["bottom"] / 2.5), "gutter": 0},
+    })
+    prefix = layout["prefix"]
+    page_breaks = 0
+    pending_break = False
+    pending_table = None
+    table_count = 0
+    for block in list(body):
+        if block.tag == w("p"):
+            text = "".join(block.xpath(".//w:t/text()", namespaces=NS))
+            if text == prefix + "PAGE":
+                pending_break = True
+                body.remove(block)
+                continue
+            if text.startswith(prefix + "TABLE"):
+                pending_table = int(text[len(prefix + "TABLE"):])
+                body.remove(block)
+                continue
+            if pending_break:
+                set_properties(ensure(block, "pPr", first=True), {"pageBreakBefore": {"val": 1}})
+                pending_break = False
+                page_breaks += 1
+        elif block.tag == w("tbl"):
+            if pending_table is None:
+                raise ValueError("Could not locate a table in the paginated preview")
+            set_table_widths(block, layout["tables"][pending_table], content_width, styles, layout)
+            pending_table = None
+            table_count += 1
+            if pending_break:
+                paragraph = etree.Element(w("p"))
+                ppr = ensure(paragraph, "pPr")
+                set_properties(ppr, {"pageBreakBefore": {"val": 1}, "spacing": {"before": 0, "after": 0, "line": 1, "lineRule": "exact"}})
+                block.addprevious(paragraph)
+                pending_break = False
+                page_breaks += 1
+
+    image_count = 0
+    for details in document.xpath(".//wp:docPr", namespaces=NS):
+        title = details.get("title", "")
+        if not title.startswith(prefix + "IMAGE"):
+            continue
+        image = layout["images"][int(title[len(prefix + "IMAGE"):])]
+        drawing = details.getparent()
+        for extent in drawing.xpath("./wp:extent | .//a:xfrm/a:ext", namespaces=NS):
+            extent.set("cx", str(max(1, round(image["width"] * 9525))))
+            extent.set("cy", str(max(1, round(image["height"] * 9525))))
+        details.set("title", image["title"])
+        image_count += 1
+
+    equations = 0
+    for text in document.xpath(".//w:t", namespaces=NS):
+        if not (text.text or "").startswith(prefix + "EQ"):
+            continue
+        number = text.text[len(prefix + "EQ"):]
+        run = text.getparent()
+        paragraph = run.getparent()
+        ppr = ensure(paragraph, "pPr", first=True)
+        tabs = ensure(ppr, "tabs")
+        for align, position in (("center", content_width // 2), ("right", content_width)):
+            tab = etree.SubElement(tabs, w("tab"))
+            tab.set(w("val"), align)
+            tab.set(w("pos"), str(position))
+        leading = etree.Element(w("r"))
+        etree.SubElement(leading, w("tab"))
+        ppr.addnext(leading)
+        text.addprevious(etree.Element(w("tab")))
+        text.text = number
+        equations += 1
+
+    if (page_breaks != layout["pageCount"] - 1 or table_count != len(layout["tables"])
+            or image_count != len(layout["images"]) or equations != layout["numberedEquations"]):
+        raise ValueError(f"The converted Word file differs from the preview (page breaks: {page_breaks}, "
+                         f"tables: {table_count}, images: {image_count}, equations: {equations})")
+
+
+def preview_footer(archive, document, layout):
+    footer = document.find(f"{w('body')}/{w('sectPr')}/{w('footerReference')}")
+    if footer is None:
+        return {}
+    relationship_id = footer.get(f"{{{NS['r']}}}id")
+    relationships = etree.fromstring(archive.read("word/_rels/document.xml.rels"))
+    target = next(rel.get("Target") for rel in relationships if rel.get("Id") == relationship_id)
+    root = etree.Element(w("ftr"), nsmap={"w": NS["w"]})
+    paragraph = etree.SubElement(root, w("p"))
+    set_properties(ensure(paragraph, "pPr"), {"jc": {"val": "center"}, "spacing": {"before": 0, "after": 0}})
+    for field, text in (("PAGE", "1"), (None, " / "), ("NUMPAGES", str(layout["pageCount"]))):
+        parent = paragraph
+        if field:
+            parent = etree.SubElement(paragraph, w("fldSimple"))
+            parent.set(w("instr"), field)
+        run = etree.SubElement(parent, w("r"))
+        apply_font(ensure(run, "rPr"), layout, 12)
+        set_properties(ensure(run, "rPr"), {"color": {"val": "4A4A4A"}})
+        content = etree.SubElement(run, w("t"))
+        content.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        content.text = text
+    return {"word/" + target: xml(root)}
+
+
+def xml(root):
+    return etree.tostring(root, encoding="UTF-8", xml_declaration=True, standalone=True)
+
+
+def main(source, destination, layout_path):
+    layout = json.loads(layout_path.read_text(encoding="utf-8"))
+    parser = etree.XMLParser(resolve_entities=False)
+    with ZipFile(source) as archive:
+        document = etree.fromstring(archive.read("word/document.xml"), parser)
+        styles = etree.fromstring(archive.read("word/styles.xml"), parser)
+        settings = etree.fromstring(archive.read("word/settings.xml"), parser)
+        remove(settings, "evenAndOddHeaders")
+        core = etree.fromstring(archive.read("docProps/core.xml"), parser)
+        if layout["title"]:
+            title_name = "{http://purl.org/dc/elements/1.1/}title"
+            title = core.find(title_name)
+            if title is None:
+                title = etree.SubElement(core, title_name)
+            title.text = layout["title"]
+        set_properties(settings, {"doNotAutoCompressPictures": {"val": 1}})
+        names = apply_styles(styles, layout)
+        apply_document(document, names, layout)
+        replacements = {
+            "word/document.xml": xml(document),
+            "word/styles.xml": xml(styles),
+            "word/settings.xml": xml(settings),
+            "docProps/core.xml": xml(core),
+            **preview_footer(archive, document, layout),
+        }
+        with ZipFile(destination, "w") as output:
+            for part in archive.infolist():
+                data = replacements.get(part.filename)
+                output.writestr(part, data if data is not None else archive.read(part))
+
+
+if __name__ == "__main__":
+    main(*(Path(arg) for arg in sys.argv[1:]))
+`;
+
+// src/preview-docx.ts
+var run = (0, import_node_util.promisify)(import_node_child_process.execFile);
+var processOptions = { windowsHide: true, timeout: 12e4, maxBuffer: 1024 * 1024 };
+function previewWordSnapshot(source, imageFiles, config = {}) {
+  const pages = Array.from(source.querySelectorAll("body > .mew-page > .mew-page-content"));
+  const win = source.defaultView;
+  if (!pages.length || !win) return null;
+  const snapshot = source.implementation.createHTMLDocument("");
+  const meta = snapshot.createElement("meta");
+  meta.setAttribute("charset", "utf-8");
+  snapshot.head.prepend(meta);
+  const prefix = "MEW" + (0, import_node_crypto2.randomUUID)().replaceAll("-", "") + "_";
+  const pageStyle = win.getComputedStyle(pages[0].parentElement);
+  const margins = Object.fromEntries(["top", "right", "bottom", "left"].map((side) => [
+    side,
+    parseFloat(pageStyle.getPropertyValue("padding-" + side))
+  ]));
+  const layout = {
+    prefix,
+    margins,
+    pageCount: pages.length,
+    title: source.querySelector(".mew-page h1.title")?.textContent?.trim() || "",
+    westernFont: config.western_font || "Times New Roman",
+    eastAsiaFont: config.east_asia_font || (config.document_language === "en-US" ? "Times New Roman" : "\u5B8B\u4F53"),
+    paragraphStyles: {},
+    characterStyles: {},
+    images: [],
+    tables: [],
+    numberedEquations: 0
+  };
+  const paragraphStyle = (name, style, overrides = {}) => {
+    layout.paragraphStyles[name] = {
+      fontSize: parseFloat(style.fontSize),
+      lineHeight: parseFloat(style.lineHeight),
+      indent: parseFloat(style.textIndent),
+      before: parseFloat(style.marginTop),
+      after: parseFloat(style.marginBottom),
+      align: style.textAlign,
+      ...overrides
+    };
+  };
+  paragraphStyle("Normal", win.getComputedStyle(source.body), { align: "justify", before: 0, after: 0 });
+  const styleBlock = (block, name) => {
+    const wrapper = snapshot.createElement("div");
+    wrapper.setAttribute("custom-style", name);
+    block.replaceWith(wrapper);
+    wrapper.append(block);
+  };
+  const marker = (key) => {
+    const element = snapshot.createElement("p");
+    element.textContent = prefix + key;
+    return element;
+  };
+  const color = (value) => {
+    const rgb = value.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+    return rgb?.slice(1).map((component) => Number(component).toString(16).padStart(2, "0")).join("").toUpperCase() || "";
+  };
+  for (const [pageIndex, page] of pages.entries()) {
+    if (pageIndex) snapshot.body.append(marker("PAGE"));
+    const contentWidth = page.getBoundingClientRect().width;
+    if (!(contentWidth > 0)) return null;
+    const copy = snapshot.importNode(page, true);
+    const formats = "p, h1, h2, h3, h4, h5, h6, figure, figcaption, caption, th, td, .csl-entry, .mew-eq-row";
+    const before = Array.from(page.querySelectorAll(formats));
+    const after = Array.from(copy.querySelectorAll(formats));
+    for (const [index, original] of before.entries()) {
+      const node = after[index];
+      const style = win.getComputedStyle(original);
+      const tag = original.tagName;
+      if (original.classList.contains("mew-eq-row")) {
+        const body = node.querySelector("math");
+        const number = node.querySelector(".mew-eq-no");
+        if (body && number) {
+          const paragraph = snapshot.createElement("p");
+          body.setAttribute("display", "inline");
+          paragraph.append(body, prefix + "EQ", number.textContent || "");
+          node.replaceChildren(paragraph);
+          node.setAttribute("custom-style", "Preview Equation");
+          layout.numberedEquations++;
+          paragraphStyle("Preview Equation", win.getComputedStyle(original.querySelector(".mew-eq-body")), { align: "left" });
+        }
+      } else if (original.classList.contains("csl-entry")) {
+        paragraphStyle("Preview References", style);
+        const paragraph = snapshot.createElement("p");
+        paragraph.append(...Array.from(node.childNodes));
+        node.append(paragraph);
+        node.setAttribute("custom-style", "Preview References");
+      } else if (tag === "FIGURE") {
+        const container = snapshot.createElement("div");
+        if (node.id) container.id = node.id;
+        const caption = node.querySelector(":scope > figcaption");
+        caption?.remove();
+        const paragraph = snapshot.createElement("p");
+        paragraph.append(...Array.from(node.childNodes));
+        container.append(paragraph);
+        styleBlock(paragraph, "Preview Figure");
+        if (caption) container.append(caption);
+        node.replaceWith(container);
+        paragraphStyle("Preview Figure", style, { indent: 0 });
+      } else if (tag === "FIGCAPTION") {
+        const paragraph = snapshot.createElement("p");
+        paragraph.append(...Array.from(node.childNodes));
+        node.replaceWith(paragraph);
+        styleBlock(paragraph, "Preview Figure Caption");
+        paragraphStyle("Preview Figure Caption", style);
+      } else if (tag === "CAPTION") {
+        paragraphStyle("Table Caption", style);
+      } else if (tag === "TD" || tag === "TH") {
+        paragraphStyle("Preview Cell", style, { align: "center" });
+      } else if (/^H[1-6]$/.test(tag)) {
+        if (original.classList.contains("title")) {
+          const title = snapshot.createElement("p");
+          title.append(...Array.from(node.childNodes));
+          node.replaceWith(title);
+          styleBlock(title, "Preview Title");
+          paragraphStyle("Preview Title", style);
+        } else {
+          paragraphStyle("heading " + tag[1], style);
+        }
+      } else if (tag === "P" && !original.closest("table, figcaption, caption, .csl-entry")) {
+        const role = original.classList.contains("mew-p-cont") ? "Preview Continuation" : original.classList.contains("mew-table-note") ? "Preview Note" : original.closest("[data-custom-style], [custom-style]") ? "Preview Caption" : original.querySelector("img") ? "Preview Image" : original.parentElement === page ? "Preview Body" : "";
+        if (role) {
+          paragraphStyle(role, style);
+          styleBlock(node, role);
+        }
+      }
+    }
+    const styled = "mark, [style*='background-color'], span[style*='color']";
+    const originals = Array.from(page.querySelectorAll(styled));
+    const styledCopies = Array.from(copy.querySelectorAll(styled));
+    originals.forEach((original, index) => {
+      const computed = win.getComputedStyle(original);
+      const background = color(computed.backgroundColor);
+      const foreground = original.style.color ? color(computed.color) : "";
+      const node = styledCopies[index];
+      if (!node || !background && !foreground) return;
+      const name = "Preview Color " + (foreground || "None") + " " + (background || "None");
+      layout.characterStyles[name] = { foreground, background };
+      const span = snapshot.createElement("span");
+      span.setAttribute("custom-style", name);
+      span.append(...Array.from(node.childNodes));
+      node.replaceWith(span);
+    });
+    const originalImages = Array.from(page.querySelectorAll("img"));
+    Array.from(copy.querySelectorAll("img")).forEach((image, index) => {
+      const original = originalImages[index];
+      const src = original.currentSrc || original.src;
+      const file = imageFiles.get(src) || imageFiles.get(original.getAttribute("src") || "");
+      const localName = file ? "image-" + layout.images.length + path5.extname(file).toLowerCase() : "";
+      image.setAttribute("src", localName || src);
+      for (const attribute of ["style", "width", "height", "srcset", "sizes", "loading"]) image.removeAttribute(attribute);
+      const { width, height } = original.getBoundingClientRect();
+      const title = original.title;
+      image.title = prefix + "IMAGE" + layout.images.length;
+      layout.images.push({ width, height, title, file, localName, loaded: original.naturalWidth > 0 });
+    });
+    const originalTables = Array.from(page.querySelectorAll("table"));
+    Array.from(copy.querySelectorAll("table")).forEach((table, index) => {
+      const original = originalTables[index];
+      const columns = measureTableColumns(original);
+      const width = original.getBoundingClientRect().width;
+      const cell = original.rows[0]?.cells[0];
+      const style = cell && win.getComputedStyle(cell);
+      const padding = style ? ["top", "right", "bottom", "left"].map((side) => parseFloat(style.getPropertyValue("padding-" + side))) : [0, 0, 0, 0];
+      table.before(marker("TABLE" + layout.tables.length));
+      layout.tables.push({ columns, width, padding, rows: original.rows.length, headers: original.tHead?.rows.length || 0 });
+      if (table.caption?.id === table.id) table.caption.removeAttribute("id");
+    });
+    for (const element of Array.from(copy.querySelectorAll(
+      ".mew-table-guides, script, style, iframe, object, embed, link, meta, base, picture source"
+    ))) element.remove();
+    snapshot.body.append(...Array.from(copy.childNodes));
+  }
+  return { html: "<!doctype html>\n" + snapshot.documentElement.outerHTML, layout };
+}
+async function writePreviewWord(snapshot, destination, runtime, missingImages) {
+  if (snapshot.layout.images.some((image) => !image.loaded)) throw new Error(missingImages);
+  const workDir = await import_node_fs3.promises.mkdtemp(path5.join(path5.dirname(destination), ".mew-word-"));
+  try {
+    const input = path5.join(workDir, "preview.html");
+    const metadata = path5.join(workDir, "layout.json");
+    const script = path5.join(workDir, "layout.py");
+    const converted = path5.join(workDir, "converted.docx");
+    const output = path5.join(workDir, "preview.docx");
+    for (const image of snapshot.layout.images) {
+      if (image.file) await import_node_fs3.promises.copyFile(image.file, path5.join(workDir, image.localName));
+    }
+    await import_node_fs3.promises.writeFile(input, snapshot.html, "utf8");
+    await import_node_fs3.promises.writeFile(metadata, JSON.stringify(snapshot.layout), "utf8");
+    await import_node_fs3.promises.writeFile(script, preview_docx_layout_default, "utf8");
+    await run(runtime.pandoc, [
+      input,
+      "--from=html",
+      "--to=docx",
+      "--reference-doc=" + runtime.template,
+      "--output=" + converted
+    ], { ...processOptions, cwd: workDir });
+    await run(runtime.python, ["-X", "utf8", "-B", script, converted, output, metadata], processOptions);
+    await import_node_fs3.promises.rename(output, destination);
+  } finally {
+    await import_node_fs3.promises.rm(workDir, { recursive: true, force: true, maxRetries: 3 }).catch((error) => {
+      console.warn("[md-export-word] Could not clean up Word temporary files", error);
+    });
+  }
 }
 
 // src/preview-table-editor.ts
@@ -2678,10 +3224,10 @@ var PreviewTableEditor = class {
 };
 
 // src/preview-logic.ts
-var import_node_crypto2 = require("node:crypto");
-var fs4 = __toESM(require("node:fs"), 1);
+var import_node_crypto3 = require("node:crypto");
+var fs6 = __toESM(require("node:fs"), 1);
 var os3 = __toESM(require("node:os"), 1);
-var path4 = __toESM(require("node:path"), 1);
+var path6 = __toESM(require("node:path"), 1);
 
 // src/bundled-style.ts
 var BUNDLED_GBT_PANDOC_CSL = '<?xml version="1.0" encoding="utf-8"?>\n<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text" delimiter-precedes-last="always" demote-non-dropping-particle="never" name-delimiter=", " initialize-with=" " names-delimiter=". " name-as-sort-order="all" sort-separator=" " default-locale="zh-CN">\n  <!-- comment -->\n  <info>\n    <title>JM-Chinese-GB7714-2015-author-date-QN-both</title>\n    <id>http://www.zotero.org/styles/JM-Chinese-GB7714-2015-author-date-QN-both</id>\n    <link href="http://www.zotero.org/styles/JM-Chinese-GB7714-2015-author-date-QN-both" rel="self"/>\n    <link href="http://www.zotero.org/styles/china-national-standard-gb-t-7714-2015-author-date" rel="template"/>\n    <link href="http://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D8055ED3A7E05397BE0A0AB82A" rel="documentation"/>\n    <author>\n      <name>\u725B\u8015\u7530</name>\n      <email>buffalo_d@163.com</email>\n    </author>\n    <contributor>\n      <name>qnscholar</name>\n      <email>iseexuhs@icloud.com</email>\n    </contributor>\n    <contributor>\n      <name>Raymond</name>\n    </contributor>\n    <category citation-format="author-date"/>\n    <category field="generic-base"/>\n    <summary>\u4E3D\u6C34\u2014\u6912\u6C5F\u6C26\u6C14\u8BBA\u6587\u4E13\u7528\uFF1A\u4FDD\u7559 QN \u6837\u5F0F\u7684\u4E2D\u82F1\u6587\u53CC\u8BED\u8457\u8005\u683C\u5F0F\uFF1B\u540C\u4E00\u7B2C\u4E00\u4F5C\u8005\u540C\u5E74\u6587\u732E\u4EE5\u5E74\u4EFD\u540E\u7F00 a\u3001b \u6D88\u6B67\uFF0C\u4E0D\u6269\u5C55\u7B2C\u4E8C\u4F5C\u8005\u59D3\u540D\u3002</summary>\n    <updated>2026-07-27T01:05:26+08:00</updated>\n    <rights license="http://creativecommons.org/licenses/by-sa/3.0/">This work is licensed under a Creative Commons Attribution-ShareAlike 3.0 License</rights>\n  </info>\n  <locale xml:lang="zh">\n    <terms>\n      <term name="anonymous">\u4F5A\u540D</term>\n      <term name="edition">\u7248</term>\n      <term name="page" form="short">\n        <single>p.</single>\n        <multiple>pp.</multiple>\n      </term>\n    </terms>\n  </locale>\n  <locale>\n    <terms>\n      <term name="page-range-delimiter">-</term>\n    </terms>\n  </locale>\n  <macro name="accessed-date">\n    <date variable="accessed" delimiter="-" prefix="[" suffix="]">\n      <date-part name="year"/>\n      <date-part name="month" form="numeric-leading-zeros"/>\n      <date-part name="day" form="numeric-leading-zeros"/>\n    </date>\n  </macro>\n  <macro name="author">\n    <choose>\n      <if variable="author">\n        <names variable="author">\n          <name>\n            <name-part name="family" text-case="capitalize-first"/>\n            <name-part name="given"/>\n          </name>\n        </names>\n      </if>\n      <else>\n        <text term="anonymous"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="author-intext">\n    <choose>\n      <if variable="author">\n        <names variable="author">\n          <name form="short" delimiter=" " and="symbol" et-al-min="3">\n            <name-part name="family" text-case="capitalize-first"/>\n          </name>\n        </names>\n      </if>\n      <else>\n        <text term="anonymous"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="author-intext-long">\n    <choose>\n      <if variable="author">\n        <names variable="author">\n          <name delimiter="" and="text" et-al-min="3">\n            <name-part name="family" text-case="capitalize-first"/>\n          </name>\n        </names>\n      </if>\n      <else>\n        <text term="anonymous"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="container-author">\n    <names variable="container-author">\n      <name>\n        <name-part name="family" text-case="capitalize-first"/>\n        <name-part name="given"/>\n      </name>\n    </names>\n  </macro>\n  <macro name="edition">\n    <choose>\n      <if variable="edition">\n        <group delimiter=" ">\n          <text variable="edition"/>\n          <text term="edition"/>\n        </group>\n      </if>\n    </choose>\n  </macro>\n  <macro name="editor">\n    <names variable="editor translator">\n      <name>\n        <name-part name="family" text-case="capitalize-first"/>\n        <name-part name="given"/>\n      </name>\n      <label form="short" prefix=", "/>\n    </names>\n  </macro>\n  <macro name="issued-date">\n    <choose>\n      <if variable="issued">\n        <date variable="issued" delimiter="-">\n          <date-part name="year"/>\n          <date-part name="month" form="numeric-leading-zeros"/>\n          <date-part name="day" form="numeric-leading-zeros"/>\n        </date>\n      </if>\n      <else>\n        <text term="no date" prefix="[" suffix="]"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="issue-date-year">\n    <choose>\n      <if variable="issued">\n        <date variable="issued" date-parts="year" form="numeric"/>\n      </if>\n      <else>\n        <text term="no date" prefix="[" suffix="]"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="publishing">\n    <choose>\n      <if variable="publisher">\n        <group delimiter=": ">\n          <text variable="publisher-place"/>\n          <group delimiter=", ">\n            <text variable="publisher"/>\n          </group>\n        </group>\n        <text variable="page" prefix=": "/>\n      </if>\n    </choose>\n  </macro>\n  <macro name="serial-information">\n    <group delimiter=", ">\n      <text variable="volume" prefix=", "/>\n    </group>\n    <text variable="issue" prefix="(" suffix=")"/>\n    <text variable="page" prefix=": "/>\n  </macro>\n  <macro name="type-code">\n    <choose>\n      <if type="article-journal article-magazine" match="any">\n        <text value="J"/>\n      </if>\n      <else-if type="article-newspaper">\n        <text value="N"/>\n      </else-if>\n      <else-if type="bill legislation" match="any">\n        <text value="S"/>\n      </else-if>\n      <else-if type="book">\n        <text value="M"/>\n      </else-if>\n      <else-if type="chapter">\n        <text value="M"/>\n      </else-if>\n      <else-if type="dataset">\n        <text value="DS"/>\n      </else-if>\n      <else-if type="paper-conference">\n        <text value="C"/>\n      </else-if>\n      <else-if type="patent">\n        <text value="P"/>\n      </else-if>\n      <else-if type="post-weblog webpage" match="any">\n        <text value="EB"/>\n      </else-if>\n      <else-if type="report">\n        <text value="R"/>\n      </else-if>\n      <else-if type="thesis">\n        <text value="D"/>\n      </else-if>\n      <else>\n        <text value="Z"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="title">\n    <text variable="title"/>\n      <choose>\n         <if type="bill broadcast legal_case legislation patent report song" match="any">\n              <text variable="number" prefix=": "/>\n        </if>\n      </choose>\n    <group delimiter="/" prefix="[" suffix="]">\n      <text macro="type-code"/>\n      <choose>\n        <if variable="URL">\n          <text value="OL"/>\n        </if>\n      </choose>\n    </group>\n  </macro>\n  <macro name="bib-full" suffix=".">\n    <text macro="author" suffix=", "/>\n    <text macro="issue-date-year" suffix=". "/>\n    <text macro="title"/>\n    <choose>\n      <if type="book bill chapter legislation paper-conference report thesis" match="any">\n        <text macro="editor" prefix=". "/>\n        <choose>\n          <if variable="container-title">\n            <text value="//"/>\n            <text macro="container-author" suffix=". "/>\n            <text variable="container-title" suffix=". " text-case="title"/>\n          </if>\n          <else>\n            <text value=". "/>\n          </else>\n        </choose>\n        <text macro="edition" suffix=". "/>\n        <text macro="publishing"/>\n      </if>\n      <else-if type="article-journal article-magazine article-newspaper" match="any">\n        <group prefix=". ">\n          <choose>\n            <if variable="container-title">\n              <text variable="container-title" text-case="title"/>\n              <text macro="serial-information" prefix=""/>\n            </if>\n            <else>\n              <text macro="serial-information" suffix=". "/>\n              <text macro="publishing"/>\n            </else>\n          </choose>\n        </group>\n      </else-if>\n      <else-if type="patent">\n        <text macro="issued-date" prefix=". "/>\n      </else-if>\n      <else>\n        <text macro="publishing" prefix=". "/>\n        <text macro="issued-date" prefix="(" suffix=")"/>\n      </else>\n    </choose>\n    <text macro="accessed-date"/>\n</macro>\n  <citation et-al-min="2" et-al-use-first="1" disambiguate-add-year-suffix="true" collapse="year">\n    <sort>\n      <key macro="author-intext"/>\n      <key macro="issue-date-year" sort="ascending"/>\n    </sort>\n    \n    <layout prefix="\uFF08" suffix="\uFF09" delimiter="; ">\n      <group delimiter=", ">\n        <text macro="author-intext-long"/>\n        <text macro="issue-date-year"/>\n        <group>\n          <label variable="locator" form="short"/>\n          <text variable="locator"/>\n        </group>\n      </group>\n    </layout>\n  </citation>\n  <bibliography entry-spacing="0" et-al-min="4" et-al-use-first="3" line-spacing="1" hanging-indent="true">\n    <sort>\n      <key macro="author-intext"/>\n      <key macro="issue-date-year" sort="ascending"/>\n    </sort>\n    \n    <layout suffix=".">\n      <text macro="bib-full"/>\n    </layout>\n  </bibliography>\n</style>\n';
@@ -2857,14 +3403,14 @@ function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   }
   if (!value) return null;
   if (/^(https?:|data:|app:)/i.test(value)) return null;
-  const candidates = path4.isAbsolute(value) ? [value] : [
-    path4.join(vaultRoot, value),
-    path4.join(sourceDir, value)
+  const candidates = path6.isAbsolute(value) ? [value] : [
+    path6.join(vaultRoot, value),
+    path6.join(sourceDir, value)
   ];
   for (const candidate of candidates) {
     try {
-      const normalized = path4.normalize(candidate);
-      if (fs4.existsSync(normalized) && fs4.statSync(normalized).isFile()) return normalized;
+      const normalized = path6.normalize(candidate);
+      if (fs6.existsSync(normalized) && fs6.statSync(normalized).isFile()) return normalized;
     } catch {
     }
   }
@@ -2878,7 +3424,7 @@ function applyPreviewImageWidths(doc, widths, naturalSizes) {
     const standalone = paragraph && !paragraph.textContent.trim() && paragraph.querySelectorAll("img").length === 1;
     if (!figure && !standalone && image.parentElement !== doc.body || image.closest("table")) continue;
     const src = image.getAttribute("src") || "";
-    const fingerprint = (0, import_node_crypto2.createHash)("sha256").update(JSON.stringify([figure?.id || "", src])).digest("hex");
+    const fingerprint = (0, import_node_crypto3.createHash)("sha256").update(JSON.stringify([figure?.id || "", src])).digest("hex");
     const index = (occurrences.get(fingerprint) || 0) + 1;
     occurrences.set(fingerprint, index);
     const key = fingerprint + "-" + index;
@@ -2894,7 +3440,7 @@ function applyPreviewImageWidths(doc, widths, naturalSizes) {
   }
 }
 function resolvePreviewImages(doc, sourcePath, vaultRoot, makeResourceUrl) {
-  const sourceDir = path4.join(vaultRoot, path4.dirname(sourcePath));
+  const sourceDir = path6.join(vaultRoot, path6.dirname(sourcePath));
   const urls = /* @__PURE__ */ new Map();
   for (const image of Array.from(doc.images || doc.querySelectorAll("img"))) {
     const resolved = resolveVaultPath(vaultRoot, image.getAttribute("src"), sourceDir);
@@ -3196,15 +3742,15 @@ function resolveBibliographyConfig(frontmatter, vaultRoot) {
   let csl = typeof frontmatter.csl === "string" ? frontmatter.csl.trim() : "";
   if (!bibliography || !csl) {
     try {
-      const refListSettingsPath = path4.join(
+      const refListSettingsPath = path6.join(
         vaultRoot,
         ".obsidian",
         "plugins",
         "obsidian-pandoc-reference-list",
         "data.json"
       );
-      if (fs4.existsSync(refListSettingsPath)) {
-        const refSettings = JSON.parse(fs4.readFileSync(refListSettingsPath, "utf8"));
+      if (fs6.existsSync(refListSettingsPath)) {
+        const refSettings = JSON.parse(fs6.readFileSync(refListSettingsPath, "utf8"));
         if (!bibliography && typeof refSettings.pathToBibliography === "string" && refSettings.pathToBibliography.trim()) {
           bibliography = refSettings.pathToBibliography.trim();
         }
@@ -3217,8 +3763,8 @@ function resolveBibliographyConfig(frontmatter, vaultRoot) {
   }
   const absolute = (raw) => {
     if (!raw) return "";
-    const abs = path4.isAbsolute(raw) ? raw : path4.join(vaultRoot, raw);
-    return fs4.existsSync(abs) ? abs : "";
+    const abs = path6.isAbsolute(raw) ? raw : path6.join(vaultRoot, raw);
+    return fs6.existsSync(abs) ? abs : "";
   };
   return { bibliography: absolute(bibliography), csl: absolute(csl) };
 }
@@ -3228,12 +3774,12 @@ function resolveStylePath(rawPath, vaultRoot, homedir4) {
   const base = value.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
   const home = homedir4 || (typeof os3.homedir === "function" ? os3.homedir() : "");
   const candidates = [];
-  if (path4.isAbsolute(value)) candidates.push(value);
-  else candidates.push(path4.join(String(vaultRoot || ""), value));
-  if (home) candidates.push(path4.join(home, "Zotero", "styles", base));
+  if (path6.isAbsolute(value)) candidates.push(value);
+  else candidates.push(path6.join(String(vaultRoot || ""), value));
+  if (home) candidates.push(path6.join(home, "Zotero", "styles", base));
   for (const candidate of candidates) {
     try {
-      if (candidate && fs4.existsSync(candidate)) return candidate;
+      if (candidate && fs6.existsSync(candidate)) return candidate;
     } catch {
     }
   }
@@ -3242,20 +3788,20 @@ function resolveStylePath(rawPath, vaultRoot, homedir4) {
 function pandocStyleFallback(stylePath) {
   const value = String(stylePath || "").trim();
   if (!value || /-pandoc\.csl$/i.test(value)) return "";
-  const dir = path4.dirname(value);
-  const base = path4.basename(value, path4.extname(value));
-  const candidate = path4.join(dir, base + "-pandoc.csl");
+  const dir = path6.dirname(value);
+  const base = path6.basename(value, path6.extname(value));
+  const candidate = path6.join(dir, base + "-pandoc.csl");
   try {
-    return fs4.existsSync(candidate) ? candidate : "";
+    return fs6.existsSync(candidate) ? candidate : "";
   } catch {
     return "";
   }
 }
 function ensureBundledPandocStyle(workDir) {
   try {
-    fs4.mkdirSync(workDir, { recursive: true });
-    const file = path4.join(workDir, "JM-Chinese-GB7714-2015-author-date-QN-both-pandoc.csl");
-    fs4.writeFileSync(file, BUNDLED_GBT_PANDOC_CSL, "utf8");
+    fs6.mkdirSync(workDir, { recursive: true });
+    const file = path6.join(workDir, "JM-Chinese-GB7714-2015-author-date-QN-both-pandoc.csl");
+    fs6.writeFileSync(file, BUNDLED_GBT_PANDOC_CSL, "utf8");
     return file;
   } catch {
     return "";
@@ -3263,17 +3809,20 @@ function ensureBundledPandocStyle(workDir) {
 }
 function buildDocTitleHtml(frontmatter, bodyHtml) {
   const title = String((frontmatter || {}).title || "").trim();
-  if (!title) return bodyHtml;
   const plain = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/\s+/g, "");
   const first = /^\s*<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(String(bodyHtml || ""));
-  if (first && plain(first[1]) === plain(title)) {
+  if (first && (title ? plain(first[1]) === plain(title) : !isArticleSectionHeading(first[1].replace(/<[^>]*>/g, "").trim()))) {
     const doc = new DOMParser().parseFromString("<html><body>" + first[0] + "</body></html>", "text/html");
     const heading = doc.body.firstElementChild;
     heading.classList.add("title");
     return heading.outerHTML + bodyHtml.slice(first[0].length);
   }
+  if (!title) return bodyHtml;
   const escaped = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return '<h1 class="title">' + escaped + "</h1>\n" + String(bodyHtml || "");
+}
+function isArticleSectionHeading(title) {
+  return /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*\d+|chapter\s+[ivxlcdm]+\b)/i.test(title) || /^(?:摘要|abstract|引言|introduction|绪论|目录|contents)$/i.test(title);
 }
 function detectDocumentLanguage(source, frontmatter) {
   const fm = frontmatter || {};
@@ -3481,13 +4030,16 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         initialCitationStyleId: this.previewCitationStyle?.id || ""
       });
     });
-    const pdfButton = toolbar.createEl("button", {
-      cls: "clickable-icon mew-preview-pdf",
-      attr: { "aria-label": t("preview.pdf") }
-    });
-    (0, import_obsidian2.setIcon)(pdfButton, "file-down");
-    pdfButton.addEventListener("click", () => this.exportPdf());
-    this.registerDomEvent(pdfButton, "contextmenu", (event) => this.showContextMenu(event));
+    for (const [format, label, icon] of [["pdf", "PDF", "file-down"], ["word", "Word", "file-text"]]) {
+      const button = toolbar.createEl("button", {
+        cls: "mew-preview-save",
+        text: label,
+        attr: { "aria-label": t("preview." + format) }
+      });
+      (0, import_obsidian2.setIcon)(button.createSpan(), icon);
+      this.registerDomEvent(button, "click", () => format === "pdf" ? this.exportPdf() : this.savePreview("word"));
+      this.registerDomEvent(button, "contextmenu", (event) => this.showContextMenu(event));
+    }
     this.frame = this.contentEl.createEl("iframe", {
       cls: "mew-export-preview-frame",
       attr: { sandbox: "allow-scripts allow-same-origin allow-modals" }
@@ -3617,13 +4169,21 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     menu.addItem(
       (item) => item.setTitle(t("preview.pdf")).setIcon("file-down").onClick(() => this.exportPdf())
     );
+    menu.addItem(
+      (item) => item.setTitle(t("preview.word")).setIcon("file-text").onClick(() => this.savePreview("word"))
+    );
     menu.showAtMouseEvent(event);
   }
-  async exportPdf() {
-    if (this.pdfExporting) return;
-    this.pdfExporting = true;
+  exportPdf() {
+    return this.savePreview("pdf");
+  }
+  async savePreview(format) {
+    if (this.savingPreview) return;
+    this.savingPreview = true;
     const t = this.plugin.t.bind(this.plugin);
+    const word = format === "word";
     let progress;
+    let workDir;
     try {
       const frame = this.frame;
       const ready = this.previewReady;
@@ -3631,30 +4191,63 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       if (!frame || this.frame !== frame || this.previewReady !== ready) return;
       this.paginateFrame();
       const doc = frame.contentDocument;
-      const pdfName = this.previewPdfName || this.sourceName || "preview";
-      const snapshot = doc && previewPdfSnapshot(doc, this.previewImageFiles, pdfName);
-      if (!snapshot) throw new Error(t("preview.pdfNotReady"));
+      const file = this.sourceFile;
+      const sourcePath = file?.path;
+      const name = this.previewPdfName || this.sourceName || "preview";
+      const articleTitle = doc?.querySelector(".mew-page h1.title")?.textContent.trim() || name;
+      const imageFiles = this.previewImageFiles;
+      const wordSnapshot = doc && word ? previewWordSnapshot(doc, imageFiles, this.previewConfig || {}) : null;
+      const pdfSnapshot = doc && !word ? previewPdfSnapshot(doc, imageFiles, articleTitle) : null;
+      if (!wordSnapshot && !pdfSnapshot) throw new Error(t("preview.pdfNotReady"));
       const electron = previewPdfElectron();
-      if (!electron?.dialog || !electron?.BrowserWindow) throw new Error(t("preview.pdfUnavailable"));
-      const sourceFolder = this.sourceFile && this.previewVaultRoot ? path5.dirname(path5.join(this.previewVaultRoot, this.sourceFile.path)) : os4.homedir();
+      if (!electron?.dialog || !word && !electron?.BrowserWindow) {
+        throw new Error(t(word ? "preview.wordUnavailable" : "preview.pdfUnavailable"));
+      }
+      const sourceFolder = sourcePath && this.previewVaultRoot ? path7.dirname(path7.join(this.previewVaultRoot, sourcePath)) : os4.homedir();
+      const extension = word ? "docx" : "pdf";
       const { canceled, filePath } = await electron.dialog.showSaveDialog(electron.getCurrentWindow(), {
-        title: t("preview.pdf"),
-        defaultPath: path5.join(sourceFolder, pdfName + ".pdf"),
-        filters: [{ name: "PDF", extensions: ["pdf"] }]
+        title: t("preview." + format),
+        defaultPath: uniqueOutputPath(path7.join(sourceFolder, name + "." + extension)),
+        filters: [{ name: word ? "Word" : "PDF", extensions: [extension] }]
       });
       if (canceled || !filePath) return;
-      progress = new import_obsidian2.Notice(t("preview.pdfWorking"), 0);
-      await writePreviewPdf(snapshot, filePath, electron, {
-        timeout: t("preview.pdfTimeout"),
-        missingImages: t("preview.pdfImagesFailed")
-      });
-      new import_obsidian2.Notice(t("preview.pdfSaved", { file: path5.basename(filePath) }));
+      const destination = filePath.toLowerCase().endsWith("." + extension) ? filePath : filePath + "." + extension;
+      workDir = await fs7.promises.mkdtemp(path7.join(os4.tmpdir(), "mew-save-"));
+      const staged = path7.join(workDir, "preview." + extension);
+      if (wordSnapshot) {
+        const runtime = this.plugin.runtimePaths();
+        if (!runtime || !fs7.existsSync(runtime.pandoc) || !fs7.existsSync(runtime.python)) {
+          throw new Error(t("preview.wordUnavailable"));
+        }
+        progress = new import_obsidian2.Notice(t("preview.wordWorking"), 0);
+        await writePreviewWord(wordSnapshot, staged, runtime, t("preview.wordImagesFailed"));
+      } else {
+        progress = new import_obsidian2.Notice(t("preview.pdfWorking"), 0);
+        await writePreviewPdf(pdfSnapshot, staged, electron, {
+          timeout: t("preview.pdfTimeout"),
+          missingImages: t("preview.pdfImagesFailed")
+        });
+      }
+      const saved = await publishPreviewFile(staged, destination);
+      const filename = path7.basename(saved);
+      new import_obsidian2.Notice(t(word ? "preview.wordSaved" : "preview.pdfSaved", { file: filename }));
+      try {
+        const message = await require("electron").shell.openPath(saved);
+        if (message) throw new Error(message);
+      } catch (error) {
+        new import_obsidian2.Notice(t("preview.openFailed", { file: filename, message: String(error?.message || error) }), 1e4);
+      }
     } catch (error) {
-      console.error("[md-export-word] PDF export failed", error);
-      new import_obsidian2.Notice(t("preview.pdfFailed", { message: String(error?.message || error) }), 1e4);
+      console.error("[md-export-word] Preview export failed", error);
+      const diagnostic = error?.stderr?.trim().split(/\r?\n/).pop();
+      const message = String(diagnostic || error?.message || error).slice(0, 450);
+      new import_obsidian2.Notice(t(word ? "preview.wordFailed" : "preview.pdfFailed", { message }), 1e4);
     } finally {
       progress?.hide();
-      this.pdfExporting = false;
+      if (workDir) await fs7.promises.rm(workDir, { recursive: true, force: true, maxRetries: 3 }).catch((error) => {
+        console.warn("[md-export-word] Could not clean up preview temporary files", error);
+      });
+      this.savingPreview = false;
     }
   }
   onClose() {
@@ -3719,15 +4312,15 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           for (const url of urls) URL.revokeObjectURL(url);
         }, { once: true });
         resolvePreviewImages(parsed, this.sourceFile.path, this.previewVaultRoot, (absolutePath) => {
-          const relative2 = path5.relative(this.previewVaultRoot, absolutePath);
-          if (relative2 !== ".." && !relative2.startsWith(".." + path5.sep) && !path5.isAbsolute(relative2) && typeof adapter.getResourcePath === "function") {
-            const url = adapter.getResourcePath(relative2.split(path5.sep).join("/"));
+          const relative2 = path7.relative(this.previewVaultRoot, absolutePath);
+          if (relative2 !== ".." && !relative2.startsWith(".." + path7.sep) && !path7.isAbsolute(relative2) && typeof adapter.getResourcePath === "function") {
+            const url = adapter.getResourcePath(relative2.split(path7.sep).join("/"));
             imageFiles.set(url, absolutePath);
             return url;
           }
-          const mime = IMAGE_MIME[path5.extname(absolutePath).toLowerCase()];
+          const mime = IMAGE_MIME[path7.extname(absolutePath).toLowerCase()];
           try {
-            const bytes = fs5.readFileSync(absolutePath);
+            const bytes = fs7.readFileSync(absolutePath);
             const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
             urls.push(url);
             imageFiles.set(url, absolutePath);
@@ -4036,20 +4629,17 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         page.content.append(...content.children);
         pages.push(page);
       };
-      const tableLabels = createTranslator(this.previewConfig?.document_language === "en-US" ? "en" : "zh-CN");
       for (let index = 0; index < nodes.length; index++) {
         let next = nodes[index];
         const caption = followingBlocks.get(next);
         const isTable = next.tagName === "TABLE";
-        const number = isTable ? next.caption?.textContent.match(/(?:表|Table)\s*(\d+(?:[-.]\d+)*)/i)?.[1] : "";
-        const continued = isTable ? tableLabels(number ? "preview.tableContinuedNumber" : "preview.tableContinued", { number }) : "";
         if (caption) index++;
         for (; ; ) {
           content.appendChild(next);
           if (caption) content.appendChild(caption);
           const pageBottom = content.getBoundingClientRect().top + available;
           if ((caption || next).getBoundingClientRect().bottom <= pageBottom) break;
-          const parts = isTable ? splitPreviewTable(next, pageBottom, continued) : splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
+          const parts = isTable ? splitPreviewTable(next, pageBottom) : splitEnabled ? splitPreviewParagraph(next, pageBottom) : null;
           if (parts) {
             caption?.remove();
             next.replaceWith(parts.head);
@@ -4192,7 +4782,7 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
   const runtimeRoot = plugin.getRuntimeRoot();
   const runtimePaths = runtimeRoot ? plugin.runtimePaths(runtimeRoot) : null;
   const pandocPath = runtimePaths && runtimePaths.pandoc;
-  if (!pandocPath || !fs5.existsSync(pandocPath)) {
+  if (!pandocPath || !fs7.existsSync(pandocPath)) {
     return Promise.reject(new Error(t("preview.pandocMissing")));
   }
   const adapter = plugin.app.vault.adapter;
@@ -4211,21 +4801,21 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
     }
     const targets = [];
     const text = replaceCrossReferences(source, targets);
-    const workDir = path5.join(os4.tmpdir(), "md-export-word-preview");
-    fs5.mkdirSync(workDir, { recursive: true });
+    const workDir = path7.join(os4.tmpdir(), "md-export-word-preview");
+    fs7.mkdirSync(workDir, { recursive: true });
     const stamp = process.pid + "-" + Date.now() + "-" + request3;
-    const sourcePath = path5.join(workDir, "preview-source-" + stamp + ".md");
-    const htmlPath = path5.join(workDir, "preview-output-" + stamp + ".html");
-    fs5.writeFileSync(sourcePath, text, "utf8");
+    const sourcePath = path7.join(workDir, "preview-source-" + stamp + ".md");
+    const htmlPath = path7.join(workDir, "preview-output-" + stamp + ".html");
+    fs7.writeFileSync(sourcePath, text, "utf8");
     const cache = plugin.app.metadataCache.getFileCache(file);
     const frontmatter = cache && cache.frontmatter || {};
     const { bibliography: bibliographyFromConfig, csl: cslConfigured } = resolveBibliographyConfig(frontmatter, vaultRoot);
     let bibliography = bibliographyFromConfig;
     if (!bibliography) {
       try {
-        const companion = path5.join(vaultRoot, file.path, "..", file.basename + ".bib");
-        const companionPath = path5.normalize(companion);
-        if (fs5.existsSync(companionPath)) bibliography = companionPath;
+        const companion = path7.join(vaultRoot, file.path, "..", file.basename + ".bib");
+        const companionPath = path7.normalize(companion);
+        if (fs7.existsSync(companionPath)) bibliography = companionPath;
       } catch {
       }
     }
@@ -4239,8 +4829,8 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
     let langMap = /* @__PURE__ */ new Map();
     if (bibliography) {
       try {
-        const bibPath = path5.isAbsolute(bibliography) ? bibliography : path5.join(vaultRoot, bibliography);
-        langMap = parseBibLanguages(fs5.readFileSync(bibPath, "utf8"));
+        const bibPath = path7.isAbsolute(bibliography) ? bibliography : path7.join(vaultRoot, bibliography);
+        langMap = parseBibLanguages(fs7.readFileSync(bibPath, "utf8"));
       } catch {
         langMap = /* @__PURE__ */ new Map();
       }
@@ -4264,9 +4854,9 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
         "--resource-path",
         vaultRoot
       ];
-      const scriptsDir = runtimeRoot ? path5.join(path5.dirname(runtimeRoot), "scripts") : "";
-      if (scriptsDir && fs5.existsSync(path5.join(scriptsDir, "true_scripts.lua"))) {
-        args.push("--lua-filter=" + path5.join(scriptsDir, "true_scripts.lua"));
+      const scriptsDir = runtimeRoot ? path7.join(path7.dirname(runtimeRoot), "scripts") : "";
+      if (scriptsDir && fs7.existsSync(path7.join(scriptsDir, "true_scripts.lua"))) {
+        args.push("--lua-filter=" + path7.join(scriptsDir, "true_scripts.lua"));
       }
       if (bibliography) args.push("--bibliography=" + bibliography);
       if (stylePath) args.push("--csl=" + stylePath);
@@ -4274,7 +4864,7 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
     };
     const cleanup = () => {
       try {
-        fs5.unlinkSync(sourcePath);
+        fs7.unlinkSync(sourcePath);
       } catch {
       }
     };
@@ -4297,9 +4887,9 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
       if (citationStyle) throw new Error(t("preview.citationStyleFailed", { style: citationStyle.title, message: primaryError.message }));
       throw primaryError;
     }).then(async () => {
-      let bodyHtml = fs5.readFileSync(htmlPath, "utf8");
+      let bodyHtml = fs7.readFileSync(htmlPath, "utf8");
       try {
-        fs5.unlinkSync(htmlPath);
+        fs7.unlinkSync(htmlPath);
       } catch {
       }
       const titles = {
@@ -4404,7 +4994,7 @@ function annotateCitationAnchors(html) {
 }
 function runPandoc(pandocPath, args, cwd, t) {
   return new Promise((resolve2, reject) => {
-    const child = (0, import_node_child_process.spawn)(pandocPath, args, {
+    const child = (0, import_node_child_process2.spawn)(pandocPath, args, {
       cwd,
       windowsHide: true,
       stdio: ["ignore", "ignore", "pipe"]
@@ -4629,13 +5219,13 @@ function localizedRuntimeDownloadError(plugin, error, version, asset) {
 function finalizeDownloadedArchive(workspace, expectedSize, t) {
   let descriptor = null;
   try {
-    const partialSize = fs6.statSync(workspace.partialZipPath).size;
+    const partialSize = fs8.statSync(workspace.partialZipPath).size;
     if (partialSize !== expectedSize) {
       throw new Error(t("runtime.install.archiveMissing"));
     }
-    descriptor = fs6.openSync(workspace.partialZipPath, "r");
+    descriptor = fs8.openSync(workspace.partialZipPath, "r");
     const header = Buffer.alloc(4);
-    const bytesRead = fs6.readSync(descriptor, header, 0, header.length, 0);
+    const bytesRead = fs8.readSync(descriptor, header, 0, header.length, 0);
     if (bytesRead < 4) {
       throw new Error(t("runtime.install.archiveEmpty"));
     }
@@ -4645,11 +5235,11 @@ function finalizeDownloadedArchive(workspace, expectedSize, t) {
     }
   } finally {
     if (descriptor !== null) {
-      fs6.closeSync(descriptor);
+      fs8.closeSync(descriptor);
     }
   }
-  fs6.renameSync(workspace.partialZipPath, workspace.zipPath);
-  if (fs6.statSync(workspace.zipPath).size !== expectedSize) {
+  fs8.renameSync(workspace.partialZipPath, workspace.zipPath);
+  if (fs8.statSync(workspace.zipPath).size !== expectedSize) {
     throw new Error(t("runtime.install.archiveMissing"));
   }
   return expectedSize;
@@ -4688,7 +5278,7 @@ function formatSummary(config, t = DEFAULT_TRANSLATOR) {
 function visibleMarkdownHeading(text) {
   return String(text || "").trim().replace(/\s+#+\s*$/, "").replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>/g, "").replace(/[*_`~]/g, "").trim();
 }
-function markdownArticleTitle(source, fallback) {
+function markdownArticleTitle(source, fallback, forPreview = false) {
   const lines = String(source || "").split(/\r?\n/);
   let bodyStart = 0;
   let metadataTitle = "";
@@ -4736,6 +5326,7 @@ function markdownArticleTitle(source, fallback) {
     if (match) {
       const title = visibleMarkdownHeading(match[1]);
       if (title) {
+        if (forPreview && isArticleSectionHeading(title)) return metadataTitle || fallback;
         if (metadataTitle && (/^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s+(?:\d+|[ivxlcdm]+)\b)/i.test(title) || /^(?:摘要|abstract)$/i.test(title))) return metadataTitle;
         return title;
       }
@@ -4776,29 +5367,6 @@ function safeDefaultOutputBaseName(value, fallback, t = DEFAULT_TRANSLATOR) {
   }
   const fallbackResult = normalizeOutputBaseName(fallback, t);
   return fallbackResult.value || t("format.defaultOutputName");
-}
-function fileTimestamp(date = /* @__PURE__ */ new Date()) {
-  const pad = (value) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
-}
-function uniqueOutputPath(requestedPath) {
-  if (!fs6.existsSync(requestedPath)) {
-    return requestedPath;
-  }
-  const directory = path6.dirname(requestedPath);
-  const extension = path6.extname(requestedPath) || ".docx";
-  const stem = path6.basename(requestedPath, extension);
-  const stampedStem = `${stem}-${fileTimestamp()}`;
-  let candidate = path6.join(directory, `${stampedStem}${extension}`);
-  let sequence = 2;
-  while (fs6.existsSync(candidate)) {
-    candidate = path6.join(
-      directory,
-      `${stampedStem}-${sequence}${extension}`
-    );
-    sequence += 1;
-  }
-  return candidate;
 }
 var ExportModeModal = class extends import_obsidian3.Modal {
   constructor(plugin, resolve2) {
@@ -5853,9 +6421,9 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
   }
   async copyLogText(logPath = "") {
     let text = this.logLines.join("\n");
-    if (logPath && fs6.existsSync(logPath)) {
+    if (logPath && fs8.existsSync(logPath)) {
       try {
-        text = fs6.readFileSync(logPath, "utf8");
+        text = fs8.readFileSync(logPath, "utf8");
       } catch {
       }
     }
@@ -5865,7 +6433,7 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
     );
   }
   openLogFile(logPath) {
-    if (!logPath || !fs6.existsSync(logPath)) {
+    if (!logPath || !fs8.existsSync(logPath)) {
       new import_obsidian3.Notice(this.plugin.t("progressModal.logNotFound"), 1e4);
       return;
     }
@@ -5876,7 +6444,7 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
       `Start-Process -FilePath ${powershellSingleQuoted(logPath)}`
     ];
     try {
-      const child = (0, import_node_child_process2.spawn)(executable, args, {
+      const child = (0, import_node_child_process3.spawn)(executable, args, {
         detached: true,
         stdio: "ignore",
         windowsHide: true
@@ -5992,7 +6560,7 @@ function powershellSingleQuoted(value) {
 function runProcess(executable, args, options = {}) {
   return new Promise((resolve2, reject) => {
     let output = "";
-    const child = (0, import_node_child_process2.spawn)(executable, args, {
+    const child = (0, import_node_child_process3.spawn)(executable, args, {
       windowsHide: true,
       ...options,
       stdio: ["ignore", "pipe", "pipe"]
@@ -6036,10 +6604,10 @@ function appendFailureProcessOutput(logPath, output, language = "zh-CN") {
     return;
   }
   const section = "\nObsidian captured process output\n--------------------------------\n" + humanOutput + "\n";
-  if (fs6.existsSync(logPath)) {
-    fs6.appendFileSync(logPath, section, "utf8");
+  if (fs8.existsSync(logPath)) {
+    fs8.appendFileSync(logPath, section, "utf8");
   } else {
-    fs6.writeFileSync(
+    fs8.writeFileSync(
       logPath,
       "MD Export Word failure report\n" + section,
       "utf8"
@@ -6294,7 +6862,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     if (typeof adapter.getBasePath !== "function") {
       return null;
     }
-    return path6.join(
+    return path8.join(
       adapter.getBasePath(),
       this.app.vault.configDir,
       "plugins",
@@ -6303,11 +6871,11 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
   }
   getRuntimeRoot() {
     const pluginRoot = this.getPluginRoot();
-    return pluginRoot ? path6.join(pluginRoot, "runtime") : null;
+    return pluginRoot ? path8.join(pluginRoot, "runtime") : null;
   }
   getTemplateRoot() {
     const pluginRoot = this.getPluginRoot();
-    return pluginRoot ? path6.join(pluginRoot, "templates") : null;
+    return pluginRoot ? path8.join(pluginRoot, "templates") : null;
   }
   getRuntimeTarget() {
     const selected = String(
@@ -6346,18 +6914,18 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     if (!root || !target) {
       return null;
     }
-    const binaryRoot = path6.join(root, "Pandoc&pandoc-crossref");
+    const binaryRoot = path8.join(root, "Pandoc&pandoc-crossref");
     return {
       root,
       target,
-      manifest: path6.join(root, RUNTIME_MANIFEST),
-      exporter: path6.join(root, "scripts", "md_export_word_template.py"),
-      recolor: path6.join(root, "scripts", "recolor_zotero_citations.py"),
-      doctor: path6.join(root, "scripts", "doctor.py"),
-      pandoc: path6.join(binaryRoot, target.pandocFile),
-      crossref: path6.join(binaryRoot, target.crossrefFile),
-      python: path6.join(root, ...target.pythonParts),
-      template: path6.join(root, "Word-Template", DEFAULT_TEMPLATE_FILE)
+      manifest: path8.join(root, RUNTIME_MANIFEST),
+      exporter: path8.join(root, "scripts", "md_export_word_template.py"),
+      recolor: path8.join(root, "scripts", "recolor_zotero_citations.py"),
+      doctor: path8.join(root, "scripts", "doctor.py"),
+      pandoc: path8.join(binaryRoot, target.pandocFile),
+      crossref: path8.join(binaryRoot, target.crossrefFile),
+      python: path8.join(root, ...target.pythonParts),
+      template: path8.join(root, "Word-Template", DEFAULT_TEMPLATE_FILE)
     };
   }
   ensureTemplateLibrary() {
@@ -6366,16 +6934,16 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     if (!runtimeRoot || !templateRoot) {
       return null;
     }
-    const bundled = path6.join(runtimeRoot, "Word-Template");
-    fs6.mkdirSync(templateRoot, { recursive: true });
-    for (const name of fs6.readdirSync(bundled)) {
+    const bundled = path8.join(runtimeRoot, "Word-Template");
+    fs8.mkdirSync(templateRoot, { recursive: true });
+    for (const name of fs8.readdirSync(bundled)) {
       if (name.startsWith("~$") || !name.toLowerCase().endsWith(".docx")) {
         continue;
       }
-      const source = path6.join(bundled, name);
-      const destination = path6.join(templateRoot, name);
-      if (!fs6.existsSync(destination)) {
-        fs6.copyFileSync(source, destination);
+      const source = path8.join(bundled, name);
+      const destination = path8.join(templateRoot, name);
+      if (!fs8.existsSync(destination)) {
+        fs8.copyFileSync(source, destination);
       }
     }
     return templateRoot;
@@ -6418,7 +6986,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       runtimePaths.python,
       runtimePaths.template
     ];
-    const missing = required.filter((file) => !fs6.existsSync(file));
+    const missing = required.filter((file) => !fs8.existsSync(file));
     if (missing.length) {
       return {
         ready: false,
@@ -6431,7 +6999,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     }
     try {
       const manifest = JSON.parse(
-        fs6.readFileSync(runtimePaths.manifest, "utf8")
+        fs8.readFileSync(runtimePaths.manifest, "utf8")
       );
       if (manifest.version !== expectedVersion) {
         return {
@@ -6539,7 +7107,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     const version = this.manifest.version || PLUGIN_VERSION;
     const assetUrl = `https://github.com/${repository}/releases/download/${version}/${target.asset}`;
     const checksumUrl = `https://github.com/${repository}/releases/download/${version}/SHA256SUMS-${target.id}.txt`;
-    const runtimePath = path6.join(pluginRoot, "runtime");
+    const runtimePath = path8.join(pluginRoot, "runtime");
     let workspace = null;
     let installLock = null;
     let progressStageCode = "prepare";
@@ -6628,7 +7196,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         downloadResult.receivedBytes,
         t
       );
-      fs6.mkdirSync(workspace.stagePath, { recursive: true });
+      fs8.mkdirSync(workspace.stagePath, { recursive: true });
       setProgress(
         "extract",
         "runtime.install.stage.extract",
@@ -6660,16 +7228,16 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         "runtime.install.stage.validatePackage",
         "runtime.install.detail.validatePackage"
       );
-      const payloadPath = path6.join(workspace.stagePath, "runtime");
-      const payloadManifestPath = path6.join(
+      const payloadPath = path8.join(workspace.stagePath, "runtime");
+      const payloadManifestPath = path8.join(
         payloadPath,
         RUNTIME_MANIFEST
       );
-      if (!fs6.existsSync(payloadManifestPath)) {
+      if (!fs8.existsSync(payloadManifestPath)) {
         throw new Error(t("runtime.install.manifestMissing"));
       }
       const payloadManifest = JSON.parse(
-        fs6.readFileSync(payloadManifestPath, "utf8")
+        fs8.readFileSync(payloadManifestPath, "utf8")
       );
       if (payloadManifest.version !== version || payloadManifest.platform !== target.id) {
         throw new Error(
@@ -6684,11 +7252,11 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         "runtime.install.stage.replace",
         "runtime.install.detail.replace"
       );
-      if (fs6.existsSync(runtimePath)) {
-        fs6.renameSync(runtimePath, workspace.backupPath);
+      if (fs8.existsSync(runtimePath)) {
+        fs8.renameSync(runtimePath, workspace.backupPath);
         oldRuntimeBackedUp = true;
       }
-      fs6.renameSync(payloadPath, runtimePath);
+      fs8.renameSync(payloadPath, runtimePath);
       newRuntimeActivated = true;
       setProgress(
         "setup",
@@ -6697,7 +7265,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       );
       let setupResult;
       if (process.platform === "win32") {
-        const setupPath = path6.join(
+        const setupPath = path8.join(
           runtimePath,
           "scripts",
           "setup-runtime.ps1"
@@ -6715,28 +7283,28 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         );
       } else {
         const executablePaths = [
-          path6.join(runtimePath, "scripts", "setup-runtime.sh"),
-          path6.join(runtimePath, "scripts", "doctor.sh"),
-          path6.join(runtimePath, "scripts", "MD\u5BFC\u51FAWord\u6A21\u677F.command"),
-          path6.join(
+          path8.join(runtimePath, "scripts", "setup-runtime.sh"),
+          path8.join(runtimePath, "scripts", "doctor.sh"),
+          path8.join(runtimePath, "scripts", "MD\u5BFC\u51FAWord\u6A21\u677F.command"),
+          path8.join(
             runtimePath,
             "Pandoc&pandoc-crossref",
             target.pandocFile
           ),
-          path6.join(
+          path8.join(
             runtimePath,
             "Pandoc&pandoc-crossref",
             target.crossrefFile
           )
         ];
         for (const executablePath of executablePaths) {
-          if (fs6.existsSync(executablePath)) {
-            fs6.chmodSync(executablePath, 493);
+          if (fs8.existsSync(executablePath)) {
+            fs8.chmodSync(executablePath, 493);
           }
         }
         setupResult = await runProcess(
           "/bin/bash",
-          [path6.join(runtimePath, "scripts", "setup-runtime.sh")],
+          [path8.join(runtimePath, "scripts", "setup-runtime.sh")],
           { cwd: runtimePath }
         );
       }
@@ -6771,17 +7339,17 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       const failureMessage = error instanceof RuntimeDownloadError ? localizedRuntimeDownloadError(this, error, version, target.asset) : errorMessage2(error);
       let recoveryMessage = "";
       try {
-        if (newRuntimeActivated && fs6.existsSync(runtimePath)) {
-          fs6.rmSync(runtimePath, { recursive: true, force: true });
+        if (newRuntimeActivated && fs8.existsSync(runtimePath)) {
+          fs8.rmSync(runtimePath, { recursive: true, force: true });
         }
         if (oldRuntimeBackedUp) {
-          if (!workspace || !fs6.existsSync(workspace.backupPath)) {
+          if (!workspace || !fs8.existsSync(workspace.backupPath)) {
             throw new Error(t("runtime.install.backupMissing"));
           }
-          if (fs6.existsSync(runtimePath)) {
-            fs6.rmSync(runtimePath, { recursive: true, force: true });
+          if (fs8.existsSync(runtimePath)) {
+            fs8.rmSync(runtimePath, { recursive: true, force: true });
           }
-          fs6.renameSync(workspace.backupPath, runtimePath);
+          fs8.renameSync(workspace.backupPath, runtimePath);
         }
         rollbackSucceeded = true;
       } catch (rollbackError) {
@@ -6798,7 +7366,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       }
       const downloadFailure = ["checksum", "download", "validate-download"].includes(progressStageCode);
       const retryHint = downloadFailure ? t("runtime.install.networkHint") : t("runtime.install.retryHint");
-      const backupAvailable = !rollbackSucceeded && oldRuntimeBackedUp && workspace && fs6.existsSync(workspace.backupPath);
+      const backupAvailable = !rollbackSucceeded && oldRuntimeBackedUp && workspace && fs8.existsSync(workspace.backupPath);
       const backupHint = backupAvailable ? t("runtime.install.backupRetained", { path: workspace.backupPath }) : !rollbackSucceeded ? t("runtime.install.cleanupIncomplete") : "";
       if (!(error instanceof RuntimeDownloadError && error.code === "ABORTED")) {
         downloadModal?.fail(
@@ -6846,7 +7414,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       return false;
     }
     const runtimePaths = this.runtimePaths(root);
-    if (!runtimePaths || !fs6.existsSync(runtimePaths.doctor) || !fs6.existsSync(runtimePaths.python)) {
+    if (!runtimePaths || !fs8.existsSync(runtimePaths.doctor) || !fs8.existsSync(runtimePaths.python)) {
       new import_obsidian3.Notice(t("runtime.doctor.missing"));
       return false;
     }
@@ -6888,7 +7456,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     try {
       const source = await this.app.vault.cachedRead(file);
       const metadataTitle = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
-      const title = typeof metadataTitle === "string" && metadataTitle.trim() ? visibleMarkdownHeading(metadataTitle) : markdownArticleTitle(source, file.basename);
+      const title = typeof metadataTitle === "string" && metadataTitle.trim() ? visibleMarkdownHeading(metadataTitle) : markdownArticleTitle(source, file.basename, true);
       const pdfName = options.initialPdfName ?? safeDefaultOutputBaseName(title, file.basename, t);
       const selection = await this.selectFormatSettings([], pdfName, {
         ...await this.getFormatContext(file, source),
@@ -6904,7 +7472,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
   async renderPreviewSelection(file, selection) {
     const root = this.getRuntimeRoot();
     const pandoc = root && this.runtimePaths(root)?.pandoc;
-    if ((!pandoc || !fs6.existsSync(pandoc)) && !await this.installRuntime()) return;
+    if ((!pandoc || !fs8.existsSync(pandoc)) && !await this.installRuntime()) return;
     await runExportPreview(this, file, selection.config, false, selection.citationStyle, selection.preset, selection.pdfName);
   }
   async selectFormatSettings(templateFiles, outputName, options = {}) {
@@ -6957,19 +7525,19 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       }
     }
     const runtimePaths = this.runtimePaths(this.getRuntimeRoot());
-    if (!runtimePaths || !fs6.existsSync(runtimePaths.python) || !fs6.existsSync(runtimePaths.recolor)) {
+    if (!runtimePaths || !fs8.existsSync(runtimePaths.python) || !fs8.existsSync(runtimePaths.recolor)) {
       new import_obsidian3.Notice(t("recolor.toolMissing"));
       return;
     }
-    const markdownPath = path6.join(adapter.getBasePath(), file.path);
-    const directory = path6.dirname(markdownPath);
+    const markdownPath = path8.join(adapter.getBasePath(), file.path);
+    const directory = path8.dirname(markdownPath);
     let wordFiles = [];
     try {
-      wordFiles = fs6.readdirSync(directory, { withFileTypes: true }).filter(
+      wordFiles = fs8.readdirSync(directory, { withFileTypes: true }).filter(
         (entry) => entry.isFile() && !entry.name.startsWith("~$") && entry.name.toLowerCase().endsWith(".docx")
       ).map((entry) => {
-        const wordPath = path6.join(directory, entry.name);
-        const modified = fs6.statSync(wordPath).mtime;
+        const wordPath = path8.join(directory, entry.name);
+        const modified = fs8.statSync(wordPath).mtime;
         return {
           path: wordPath,
           modified,
@@ -6995,28 +7563,28 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       new import_obsidian3.Notice(t("recolor.cancelled"));
       return;
     }
-    if (!fs6.existsSync(selectedPath)) {
+    if (!fs8.existsSync(selectedPath)) {
       new import_obsidian3.Notice(t("recolor.fileMissing", { path: selectedPath }), 1e4);
       return;
     }
-    const requestedOutput = path6.join(
-      path6.dirname(selectedPath),
-      `${path6.basename(selectedPath, path6.extname(selectedPath))}-\u5F15\u6587\u84DD\u8272.docx`
+    const requestedOutput = path8.join(
+      path8.dirname(selectedPath),
+      `${path8.basename(selectedPath, path8.extname(selectedPath))}-\u5F15\u6587\u84DD\u8272.docx`
     );
     const outputPath = uniqueOutputPath(requestedOutput);
-    const failureLogPath = path6.join(
-      path6.dirname(selectedPath),
-      `${path6.basename(selectedPath, path6.extname(selectedPath))}-\u5F15\u6587\u7740\u8272\u5931\u8D25.log.txt`
+    const failureLogPath = path8.join(
+      path8.dirname(selectedPath),
+      `${path8.basename(selectedPath, path8.extname(selectedPath))}-\u5F15\u6587\u7740\u8272\u5931\u8D25.log.txt`
     );
-    if (fs6.existsSync(failureLogPath)) {
+    if (fs8.existsSync(failureLogPath)) {
       try {
-        fs6.unlinkSync(failureLogPath);
+        fs8.unlinkSync(failureLogPath);
       } catch {
       }
     }
     const progressModal = new ExportProgressModal(
       this,
-      path6.basename(selectedPath),
+      path8.basename(selectedPath),
       {
         titleKey: "progressModal.recolor.title",
         successKey: "progressModal.recolor.success",
@@ -7046,8 +7614,8 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     }
     let output = "";
     let failedToStart = false;
-    const child = (0, import_node_child_process2.spawn)(runtimePaths.python, recolorArgs, {
-      cwd: path6.dirname(runtimePaths.recolor),
+    const child = (0, import_node_child_process3.spawn)(runtimePaths.python, recolorArgs, {
+      cwd: path8.dirname(runtimePaths.recolor),
       env: {
         ...process.env,
         PYTHONUTF8: "1",
@@ -7111,10 +7679,10 @@ ${launchError}
       }
       if (code === 0) {
         const wordMatch = output.match(/Word：([^\r\n]+)/);
-        const wordName = wordMatch ? path6.basename(wordMatch[1].trim()) : path6.basename(outputPath);
-        if (fs6.existsSync(failureLogPath)) {
+        const wordName = wordMatch ? path8.basename(wordMatch[1].trim()) : path8.basename(outputPath);
+        if (fs8.existsSync(failureLogPath)) {
           try {
-            fs6.unlinkSync(failureLogPath);
+            fs8.unlinkSync(failureLogPath);
           } catch {
           }
         }
@@ -7138,7 +7706,7 @@ ${launchError}
       );
       new import_obsidian3.Notice(failure, 12e3);
     });
-    new import_obsidian3.Notice(t("recolor.running", { file: path6.basename(outputPath) }), 8e3);
+    new import_obsidian3.Notice(t("recolor.running", { file: path8.basename(outputPath) }), 8e3);
   }
   // 随稿文献库：把当前笔记引用到的条目从源文献库抽成 <笔记名>.bib，放在
   // 笔记旁边。库同步到哪台机器，预览就能在那台机器渲染引用——不要求
@@ -7151,7 +7719,7 @@ ${launchError}
       return;
     }
     const vaultRoot = adapter.getBasePath();
-    const markdownPath = path6.join(vaultRoot, file.path);
+    const markdownPath = path8.join(vaultRoot, file.path);
     let source = "";
     try {
       source = await this.app.vault.cachedRead(file);
@@ -7170,8 +7738,8 @@ ${launchError}
     let sourceBib = bibliography;
     if (!sourceBib) {
       try {
-        const companion = path6.normalize(path6.join(vaultRoot, file.path, "..", file.basename + ".bib"));
-        if (fs6.existsSync(companion)) sourceBib = companion;
+        const companion = path8.normalize(path8.join(vaultRoot, file.path, "..", file.basename + ".bib"));
+        if (fs8.existsSync(companion)) sourceBib = companion;
       } catch {
       }
     }
@@ -7181,7 +7749,7 @@ ${launchError}
     }
     let bibText = "";
     try {
-      bibText = fs6.readFileSync(sourceBib, "utf8");
+      bibText = fs8.readFileSync(sourceBib, "utf8");
     } catch (error) {
       new import_obsidian3.Notice(t("preview.companionBib.readFailed", { message: errorMessage2(error) }), 12e3);
       return;
@@ -7191,8 +7759,8 @@ ${launchError}
       new import_obsidian3.Notice(t("preview.companionBib.noMatch", { source: sourceBib }), 12e3);
       return;
     }
-    const outPath = path6.join(path6.dirname(markdownPath), file.basename + ".bib");
-    fs6.writeFileSync(outPath, text + "\n", "utf8");
+    const outPath = path8.join(path8.dirname(markdownPath), file.basename + ".bib");
+    fs8.writeFileSync(outPath, text + "\n", "utf8");
     const missingPart = missing.length ? t("preview.companionBib.missingPart", { missing: missing.slice(0, 5).join(", "), count: missing.length }) : "";
     const hint = !frontmatter.bibliography ? t("preview.companionBib.frontmatterHint", { relative: file.basename + ".bib" }) : "";
     new import_obsidian3.Notice(
@@ -7217,7 +7785,7 @@ ${launchError}
       return;
     }
     const vaultPath = adapter.getBasePath();
-    const markdownPath = path6.join(vaultPath, file.path);
+    const markdownPath = path8.join(vaultPath, file.path);
     let markdownSource = "";
     try {
       markdownSource = await this.app.vault.cachedRead(file);
@@ -7254,13 +7822,13 @@ ${launchError}
       new import_obsidian3.Notice(t("export.templateDirectoryFailed"));
       return;
     }
-    if (!runtimePaths || !fs6.existsSync(runtimePaths.python) || !fs6.existsSync(runtimePaths.exporter)) {
+    if (!runtimePaths || !fs8.existsSync(runtimePaths.python) || !fs8.existsSync(runtimePaths.exporter)) {
       new import_obsidian3.Notice(t("export.pythonMissing"));
       return;
     }
     let templateFiles = [];
     try {
-      templateFiles = fs6.readdirSync(templateDir).filter(
+      templateFiles = fs8.readdirSync(templateDir).filter(
         (name) => !name.startsWith("~$") && name.toLowerCase().endsWith(".docx")
       ).sort((a, b) => a.localeCompare(b, "zh-CN"));
     } catch (error) {
@@ -7289,11 +7857,11 @@ ${launchError}
       }
       return;
     }
-    const templatePath = path6.join(
+    const templatePath = path8.join(
       templateDir,
       formatSelection.templateFile
     );
-    if (!fs6.existsSync(templatePath)) {
+    if (!fs8.existsSync(templatePath)) {
       new import_obsidian3.Notice(t("export.templateMissing", { path: templatePath }));
       return;
     }
@@ -7308,26 +7876,26 @@ ${launchError}
         t("export.presetSaved", { name: formatSelection.presetName })
       );
     }
-    const requestedOutputPath = path6.join(
-      path6.dirname(markdownPath),
+    const requestedOutputPath = path8.join(
+      path8.dirname(markdownPath),
       `${formatSelection.outputName}.docx`
     );
     const outputPath = uniqueOutputPath(requestedOutputPath);
     if (outputPath !== requestedOutputPath) {
       new import_obsidian3.Notice(
-        t("export.outputRenamed", { file: path6.basename(outputPath) }),
+        t("export.outputRenamed", { file: path8.basename(outputPath) }),
         1e4
       );
     }
     let output = "";
     let failedToStart = false;
-    const failureLogPath = path6.join(
-      path6.dirname(markdownPath),
+    const failureLogPath = path8.join(
+      path8.dirname(markdownPath),
       `${file.basename}-\u5BFC\u51FA\u5931\u8D25.log.txt`
     );
-    if (fs6.existsSync(failureLogPath)) {
+    if (fs8.existsSync(failureLogPath)) {
       try {
-        fs6.unlinkSync(failureLogPath);
+        fs8.unlinkSync(failureLogPath);
       } catch {
       }
     }
@@ -7362,11 +7930,11 @@ ${launchError}
     if (this.exportSettings.autoOpen === false) {
       exporterArgs.push("--no-open");
     }
-    const child = (0, import_node_child_process2.spawn)(
+    const child = (0, import_node_child_process3.spawn)(
       runtimePaths.python,
       exporterArgs,
       {
-        cwd: path6.dirname(runtimePaths.exporter),
+        cwd: path8.dirname(runtimePaths.exporter),
         env: {
           ...process.env,
           PYTHONUTF8: "1",
@@ -7442,10 +8010,10 @@ ${launchError}
       }
       if (code === 0) {
         const wordMatch = output.match(/Word：([^\r\n]+)/);
-        const wordName = wordMatch ? path6.basename(wordMatch[1].trim()) : path6.basename(outputPath);
-        if (fs6.existsSync(failureLogPath)) {
+        const wordName = wordMatch ? path8.basename(wordMatch[1].trim()) : path8.basename(outputPath);
+        if (fs8.existsSync(failureLogPath)) {
           try {
-            fs6.unlinkSync(failureLogPath);
+            fs8.unlinkSync(failureLogPath);
           } catch {
           }
         }
@@ -7474,7 +8042,7 @@ ${launchError}
       t("export.running", {
         mode: modeLabel,
         format: formatSelection.displayName,
-        file: path6.basename(outputPath)
+        file: path8.basename(outputPath)
       })
     );
   }

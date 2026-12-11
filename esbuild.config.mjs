@@ -4,6 +4,7 @@ const production = process.argv[2] === "production";
 const context = await esbuild.context({
   entryPoints: ["src/main.ts"],
   bundle: true,
+  loader: { ".py": "text" },
   external: [
     "obsidian",
     "electron",
