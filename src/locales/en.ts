@@ -35,6 +35,7 @@ export const en: Record<TranslationKey, string> = {
     "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library; no pagination, page numbers approximate). <b>Ctrl+click</b> a citation or cross-reference number to jump to its target. Run the export when the result looks right.",
   "preview.working": "Building the dry-run preview…",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
+  "preview.orderSafetyFallback": "Preview pagination integrity check failed; fell back to safe pagination (content intact, paragraph page-splitting disabled for this run).",
   "preview.orphanTableLabels": "{count} table label(s) ({labels}) are inside table cells instead of a caption line, so those tables get no number (same as the Word export). To number them, add a caption line starting with a colon: Caption text {#tbl:label}",
   "preview.bibMissing": "No bibliography in this note's frontmatter; citations stay as written. Add the library path to render them.",
   "preview.cslMissing": "The citation style file is missing on this machine ({path}); rendering with the default style. Put the style in the vault with a relative frontmatter path, or install a style with the same name in local Zotero.",

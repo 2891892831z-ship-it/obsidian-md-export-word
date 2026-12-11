@@ -1325,6 +1325,7 @@ var en = {
   "preview.banner": "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library; no pagination, page numbers approximate). <b>Ctrl+click</b> a citation or cross-reference number to jump to its target. Run the export when the result looks right.",
   "preview.working": "Building the dry-run preview\u2026",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
+  "preview.orderSafetyFallback": "Preview pagination integrity check failed; fell back to safe pagination (content intact, paragraph page-splitting disabled for this run).",
   "preview.orphanTableLabels": "{count} table label(s) ({labels}) are inside table cells instead of a caption line, so those tables get no number (same as the Word export). To number them, add a caption line starting with a colon: Caption text {#tbl:label}",
   "preview.bibMissing": "No bibliography in this note's frontmatter; citations stay as written. Add the library path to render them.",
   "preview.cslMissing": "The citation style file is missing on this machine ({path}); rendering with the default style. Put the style in the vault with a relative frontmatter path, or install a style with the same name in local Zotero.",
@@ -1684,6 +1685,7 @@ var zhCN = {
   "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b>\uFF1A\u6309\u5BFC\u51FA\u7BA1\u7EBF\u8FD1\u4F3C\u6E32\u67D3\uFF08\u5F15\u7528\u7531\u672C\u5730\u6587\u732E\u5E93\u6E32\u67D3\uFF0C\u65E0\u5206\u9875\uFF0C\u9875\u7801\u4E3A\u8FD1\u4F3C\u9875\u5E8F\uFF09\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u7528\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u5230\u5BF9\u5E94\u4F4D\u7F6E\uFF1B\u786E\u8BA4\u6548\u679C\u540E\u518D\u6267\u884C\u5BFC\u51FA\u3002",
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
   "preview.needMarkdown": "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A Markdown \u7B14\u8BB0\u518D\u9884\u89C8\u3002",
+  "preview.orderSafetyFallback": "\u9884\u89C8\u5206\u9875\u5B8C\u6574\u6027\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u5DF2\u81EA\u52A8\u56DE\u9000\u5230\u5B89\u5168\u5206\u9875\u6A21\u5F0F\uFF08\u5185\u5BB9\u5B8C\u6574\uFF0C\u4F46\u672C\u9875\u4E0D\u518D\u505A\u6BB5\u843D\u8DE8\u9875\u5207\u5206\uFF09\u3002",
   "preview.orphanTableLabels": "\u6709 {count} \u4E2A\u8868\u6807\u7B7E\uFF08{labels}\uFF09\u5199\u5728\u4E86\u8868\u5934/\u8868\u4F53\u91CC\u800C\u4E0D\u662F\u9898\u6CE8\u884C\uFF0C\u8FD9\u4E9B\u8868\u5C06\u6CA1\u6709\u7F16\u53F7\uFF08\u4E0E\u5BFC\u51FA Word \u4E00\u81F4\uFF09\u3002\u5982\u9700\u7F16\u53F7\uFF0C\u8BF7\u53E6\u8D77\u4E00\u884C\u5199\u9898\u6CE8\uFF08\u4EE5\u5192\u53F7\u5F00\u5934\uFF09\uFF1A\u8868\u9898\u6587\u672C {#tbl:\u6807\u7B7E}",
   "preview.bibMissing": "\u5F53\u524D\u7B14\u8BB0\u672A\u914D\u7F6E bibliography\uFF0C\u5F15\u7528\u6309\u539F\u6837\u663E\u793A\uFF1B\u8BF7\u5728 frontmatter \u8865\u5145\u6587\u732E\u5E93\u8DEF\u5F84\u3002",
   "preview.cslMissing": "\u5F15\u7528\u6837\u5F0F\u6587\u4EF6\u5728\u672C\u673A\u4E0D\u5B58\u5728\uFF08{path}\uFF09\uFF0C\u9884\u89C8\u6539\u7528\u9ED8\u8BA4\u6837\u5F0F\u6E32\u67D3\uFF1B\u53EF\u628A\u6837\u5F0F\u6587\u4EF6\u653E\u8FDB\u5E93\u5185\u5E76\u5728 frontmatter \u7528\u76F8\u5BF9\u8DEF\u5F84\u5F15\u7528\uFF0C\u6216\u5728\u672C\u673A Zotero \u5B89\u88C5\u540C\u540D\u6837\u5F0F\u3002",
@@ -2978,24 +2980,24 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     return PREVIEW_VIEW_TYPE;
   }
   getDisplayText() {
-    const t = this.plugin.t.bind(this.plugin);
-    const title = t("preview.view.title");
+    const t2 = this.plugin.t.bind(this.plugin);
+    const title = t2("preview.view.title");
     return this.sourceName ? title + " \xB7 " + this.sourceName : title;
   }
   onOpen() {
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     this.contentEl.empty();
     const toolbar = this.contentEl.createDiv({ cls: "mew-preview-toolbar" });
     const refreshButton = toolbar.createEl("button", {
       cls: "clickable-icon mew-preview-refresh",
-      attr: { "aria-label": t("preview.refresh") }
+      attr: { "aria-label": t2("preview.refresh") }
     });
     (0, import_obsidian2.setIcon)(refreshButton, "refresh-cw");
     refreshButton.addEventListener("click", () => this.refresh());
     this.registerDomEvent(refreshButton, "contextmenu", (event) => this.showContextMenu(event));
     const pdfButton = toolbar.createEl("button", {
       cls: "clickable-icon mew-preview-pdf",
-      attr: { "aria-label": t("preview.pdf") }
+      attr: { "aria-label": t2("preview.pdf") }
     });
     (0, import_obsidian2.setIcon)(pdfButton, "file-down");
     pdfButton.addEventListener("click", () => this.exportPdf());
@@ -3048,28 +3050,28 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     );
   }
   showContextMenu(event) {
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     event.preventDefault();
     const menu = new import_obsidian2.Menu();
     menu.addItem(
-      (item) => item.setTitle(t("preview.refresh")).setIcon("refresh-cw").onClick(() => this.refresh())
+      (item) => item.setTitle(t2("preview.refresh")).setIcon("refresh-cw").onClick(() => this.refresh())
     );
     menu.addItem(
-      (item) => item.setTitle(t("preview.pdf")).setIcon("file-down").onClick(() => this.exportPdf())
+      (item) => item.setTitle(t2("preview.pdf")).setIcon("file-down").onClick(() => this.exportPdf())
     );
     menu.showAtMouseEvent(event);
   }
   // 导出 PDF：调起浏览器打印对话框。Obsidian 沙箱内没有直接生成 PDF
   // 文件的接口，用户在打印对话框选择 Microsoft Print to PDF 即可保存。
   exportPdf() {
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     const frame = this.frame;
     if (!frame || !frame.contentWindow) return;
     if (frame.contentDocument && frame.contentDocument.body.dataset.paginated !== "1") {
       this.paginateFrame();
     }
     const guideKey = process.platform === "darwin" ? "preview.pdfGuideMac" : "preview.pdfGuide";
-    const guideNotice = new import_obsidian2.Notice(t(guideKey), 0);
+    const guideNotice = new import_obsidian2.Notice(t2(guideKey), 0);
     setTimeout(() => guideNotice.hide(), 6e4);
     const prevTitle = window.document.title;
     const name = this.sourceName || prevTitle;
@@ -3083,7 +3085,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       frame.contentWindow.print();
     } catch (error) {
       guideNotice.hide();
-      new import_obsidian2.Notice(t("preview.pdfFailed", { message: String(error?.message || error) }));
+      new import_obsidian2.Notice(t2("preview.pdfFailed", { message: String(error?.message || error) }));
     } finally {
       setTimeout(() => {
         try {
@@ -3384,6 +3386,30 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       }
       prevLeftover = avail - used;
     }
+    const posIndex = new Map(nodes.map((n, i) => [n, i]));
+    const seen = /* @__PURE__ */ new Set();
+    const seq = [];
+    let ordered = true;
+    let prevIdx = -1;
+    for (const c of containers) {
+      for (const child of Array.from(c.children)) {
+        const i = posIndex.get(child);
+        if (i === void 0 || seen.has(i)) {
+          ordered = false;
+          continue;
+        }
+        seen.add(i);
+        if (i <= prevIdx) ordered = false;
+        prevIdx = i;
+        seq.push(i);
+      }
+    }
+    if (!ordered || seen.size !== nodes.length) {
+      new import_obsidian2.Notice(t("preview.orderSafetyFallback"), 12e3);
+      for (let p = 0; p < pageGroups.length; p++) {
+        for (const index of pageGroups[p]) containers[p].appendChild(nodes[index]);
+      }
+    }
     for (let p = 0; p < containers.length; p++) {
       const pageEl = containers[p].parentNode;
       const pageNo = doc.createElement("div");
@@ -3506,36 +3532,36 @@ function downscaleImage(buffer, mime, maxWidth) {
   });
 }
 async function runExportPreview(plugin, file, config, silent = false) {
-  const t = plugin.t.bind(plugin);
+  const t2 = plugin.t.bind(plugin);
   if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
-    new import_obsidian2.Notice(t("preview.needMarkdown"));
+    new import_obsidian2.Notice(t2("preview.needMarkdown"));
     return Promise.resolve();
   }
   if (!config) {
     config = plugin.exportSettings?.lastUsedFormat || null;
   }
   if (!silent) {
-    new import_obsidian2.Notice(t("preview.working"));
+    new import_obsidian2.Notice(t2("preview.working"));
   }
   const runtimeRoot = plugin.getRuntimeRoot();
   const runtimePaths = runtimeRoot ? plugin.runtimePaths(runtimeRoot) : null;
   const pandocPath = runtimePaths && runtimePaths.pandoc;
   if (!pandocPath || !fs4.existsSync(pandocPath)) {
-    return Promise.reject(new Error(t("preview.pandocMissing")));
+    return Promise.reject(new Error(t2("preview.pandocMissing")));
   }
   const adapter = plugin.app.vault.adapter;
   const vaultRoot = String(
     typeof adapter.getPath === "function" && adapter.getPath() || adapter.basePath || ""
   ).trim();
   if (!vaultRoot) {
-    return Promise.reject(new Error(t("preview.vaultPathMissing")));
+    return Promise.reject(new Error(t2("preview.vaultPathMissing")));
   }
   return plugin.app.vault.read(file).then((source) => {
     const numbers = countLabelNumbers(source);
     const tableCaptions = collectTableCaptions(source);
     const orphanLabels = findOrphanTableLabels(source);
     if (orphanLabels.length) {
-      new import_obsidian2.Notice(t("preview.orphanTableLabels", { labels: orphanLabels.join("\u3001"), count: String(orphanLabels.length) }), 15e3);
+      new import_obsidian2.Notice(t2("preview.orphanTableLabels", { labels: orphanLabels.join("\u3001"), count: String(orphanLabels.length) }), 15e3);
     }
     const targets = [];
     const text = replaceCrossReferences(source, targets);
@@ -3558,11 +3584,11 @@ async function runExportPreview(plugin, file, config, silent = false) {
       }
     }
     if (!bibliography) {
-      new import_obsidian2.Notice(t("preview.bibMissing"));
+      new import_obsidian2.Notice(t2("preview.bibMissing"));
     }
     const csl = resolveStylePath(cslConfigured, vaultRoot);
     if (cslConfigured && !csl) {
-      new import_obsidian2.Notice(t("preview.cslMissing", { path: cslConfigured }), 12e3);
+      new import_obsidian2.Notice(t2("preview.cslMissing", { path: cslConfigured }), 12e3);
     }
     let langMap = /* @__PURE__ */ new Map();
     if (bibliography) {
@@ -3606,19 +3632,19 @@ async function runExportPreview(plugin, file, config, silent = false) {
       } catch {
       }
     };
-    return runPandoc(pandocPath, buildArgs(csl), vaultRoot, t).catch((primaryError) => {
+    return runPandoc(pandocPath, buildArgs(csl), vaultRoot, t2).catch((primaryError) => {
       const sibling = pandocStyleFallback(csl);
       const bundled = ensureBundledPandocStyle(workDir);
       if (sibling) {
-        return runPandoc(pandocPath, buildArgs(sibling), vaultRoot, t).catch((siblingError) => {
+        return runPandoc(pandocPath, buildArgs(sibling), vaultRoot, t2).catch((siblingError) => {
           if (!bundled) throw siblingError;
-          return runPandoc(pandocPath, buildArgs(bundled), vaultRoot, t).catch(() => {
+          return runPandoc(pandocPath, buildArgs(bundled), vaultRoot, t2).catch(() => {
             throw primaryError;
           });
         });
       }
       if (bundled) {
-        return runPandoc(pandocPath, buildArgs(bundled), vaultRoot, t).catch(() => {
+        return runPandoc(pandocPath, buildArgs(bundled), vaultRoot, t2).catch(() => {
           throw primaryError;
         });
       }
@@ -3659,7 +3685,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
         const renderedAt = /* @__PURE__ */ new Date();
         const hh = String(renderedAt.getHours()).padStart(2, "0");
         const mm = String(renderedAt.getMinutes()).padStart(2, "0");
-        const banner = t("preview.banner") + " \xB7 " + hh + ":" + mm;
+        const banner = t2("preview.banner") + " \xB7 " + hh + ":" + mm;
         const docLang = detectDocumentLanguage(source, frontmatter);
         const withTitle = buildDocTitleHtml(frontmatter, withImages);
         const page = buildPreviewDocument(
@@ -3680,7 +3706,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
           view.setPreviewContext(file, config);
           view.setPreview(page, file.basename, numbers, titles, langMap);
         } else if (!silent) {
-          new import_obsidian2.Notice(t("preview.viewMissing"));
+          new import_obsidian2.Notice(t2("preview.viewMissing"));
         }
       });
     }).then(
@@ -3727,7 +3753,7 @@ function annotateCitationAnchors(html) {
   );
   return anchored;
 }
-function runPandoc(pandocPath, args, cwd, t) {
+function runPandoc(pandocPath, args, cwd, t2) {
   return new Promise((resolve2, reject) => {
     const child = (0, import_node_child_process.spawn)(pandocPath, args, {
       cwd,
@@ -3744,7 +3770,7 @@ function runPandoc(pandocPath, args, cwd, t) {
       if (code === 0) resolve2();
       else {
         const tail = err.trim().split(/\r?\n/).filter(Boolean).slice(-3).join("\uFF1B");
-        reject(new Error(t("preview.pandocFailed", { message: tail || "exit " + code })));
+        reject(new Error(t2("preview.pandocFailed", { message: tail || "exit " + code })));
       }
     });
   });
@@ -3830,43 +3856,43 @@ var DEFAULT_FORMAT = Object.freeze({
   figure_reflow: false
 });
 var DEFAULT_TRANSLATOR = createTranslator("zh-CN");
-function localizedFormatOptions(t) {
+function localizedFormatOptions(t2) {
   return {
     sizes: {
-      "7.5": t("format.option.size.7_5"),
-      "9": t("format.option.size.9"),
-      "10.5": t("format.option.size.10_5"),
-      "12": t("format.option.size.12"),
-      "14": t("format.option.size.14"),
-      "15": t("format.option.size.15"),
-      "16": t("format.option.size.16"),
-      "18": t("format.option.size.18"),
-      "22": t("format.option.size.22")
+      "7.5": t2("format.option.size.7_5"),
+      "9": t2("format.option.size.9"),
+      "10.5": t2("format.option.size.10_5"),
+      "12": t2("format.option.size.12"),
+      "14": t2("format.option.size.14"),
+      "15": t2("format.option.size.15"),
+      "16": t2("format.option.size.16"),
+      "18": t2("format.option.size.18"),
+      "22": t2("format.option.size.22")
     },
     lines: {
-      "1": t("format.option.line.1"),
-      "1.25": t("format.option.line.1_25"),
-      "1.5": t("format.option.line.1_5"),
-      "1.75": t("format.option.line.1_75"),
-      "2": t("format.option.line.2")
+      "1": t2("format.option.line.1"),
+      "1.25": t2("format.option.line.1_25"),
+      "1.5": t2("format.option.line.1_5"),
+      "1.75": t2("format.option.line.1_75"),
+      "2": t2("format.option.line.2")
     },
     indents: {
-      "0": t("format.option.indent.0"),
-      "1": t("format.option.indent.1"),
-      "2": t("format.option.indent.2")
+      "0": t2("format.option.indent.0"),
+      "1": t2("format.option.indent.1"),
+      "2": t2("format.option.indent.2")
     },
     margins: {
-      "2": t("format.option.margin.2"),
-      "2.2": t("format.option.margin.2_2"),
-      "2.54": t("format.option.margin.2_54"),
-      "3": t("format.option.margin.3")
+      "2": t2("format.option.margin.2"),
+      "2.2": t2("format.option.margin.2_2"),
+      "2.54": t2("format.option.margin.2_54"),
+      "3": t2("format.option.margin.3")
     }
   };
 }
 function addLanguageSetting(container, plugin, onChanged = null) {
-  const t = plugin.t.bind(plugin);
-  new import_obsidian3.Setting(container).setName(t("settings.language.name")).setDesc(t("settings.language.desc")).addDropdown((dropdown) => {
-    dropdown.addOption("system", t("settings.language.system")).addOption("zh-CN", t("settings.language.zhCN")).addOption("en", t("settings.language.en")).setValue(plugin.getLocaleMode()).onChange(async (value) => {
+  const t2 = plugin.t.bind(plugin);
+  new import_obsidian3.Setting(container).setName(t2("settings.language.name")).setDesc(t2("settings.language.desc")).addDropdown((dropdown) => {
+    dropdown.addOption("system", t2("settings.language.system")).addOption("zh-CN", t2("settings.language.zhCN")).addOption("en", t2("settings.language.en")).setValue(plugin.getLocaleMode()).onChange(async (value) => {
       await plugin.setLocaleMode(value);
       onChanged?.();
     });
@@ -3875,17 +3901,17 @@ function addLanguageSetting(container, plugin, onChanged = null) {
 function errorMessage2(error) {
   return error instanceof Error ? error.message : String(error);
 }
-function formatDurationSeconds(seconds, t, roundUp = true) {
+function formatDurationSeconds(seconds, t2, roundUp = true) {
   const normalized = Math.max(
     0,
     roundUp ? Math.ceil(Number(seconds) || 0) : Math.floor(Number(seconds) || 0)
   );
   const minutes = Math.floor(normalized / 60);
   const remainingSeconds = normalized % 60;
-  return minutes > 0 ? t("duration.minutesSeconds", {
+  return minutes > 0 ? t2("duration.minutesSeconds", {
     minutes,
     seconds: remainingSeconds
-  }) : t("duration.seconds", { seconds: remainingSeconds });
+  }) : t2("duration.seconds", { seconds: remainingSeconds });
 }
 function formatBytes(bytes) {
   const value = Math.max(0, Number(bytes) || 0);
@@ -3908,65 +3934,65 @@ function localizedProgressParams(plugin, params = {}) {
   return localized;
 }
 function localizedRuntimeDownloadError(plugin, error, version, asset) {
-  const t = plugin.t.bind(plugin);
+  const t2 = plugin.t.bind(plugin);
   if (!(error instanceof RuntimeDownloadError)) {
-    return errorMessage2(error) || t("runtimeDownload.unknownError");
+    return errorMessage2(error) || t2("runtimeDownload.unknownError");
   }
   switch (error.code) {
     case "ABORTED":
-      return t("runtimeDownload.cancelled");
+      return t2("runtimeDownload.cancelled");
     case "IDLE_TIMEOUT":
-      return t("runtime.install.timeout", {
+      return t2("runtime.install.timeout", {
         seconds: Math.max(
           1,
           Math.round(Number(error.details?.idleTimeoutMs || 9e4) / 1e3)
         )
       });
     case "HTTP_STATUS":
-      return t("runtime.install.httpError", {
-        status: error.details?.statusCode || t("common.unknown"),
+      return t2("runtime.install.httpError", {
+        status: error.details?.statusCode || t2("common.unknown"),
         version,
         asset
       });
     case "CHECKSUM_MISMATCH":
-      return t("runtimeDownload.shaMismatch");
+      return t2("runtimeDownload.shaMismatch");
     case "CHECKSUM_FORMAT_INVALID":
     case "CHECKSUM_ENTRY_MISSING":
     case "CHECKSUM_ENTRY_CONFLICT":
     case "CHECKSUM_TOO_LARGE":
-      return t("runtimeDownload.checksumError");
+      return t2("runtimeDownload.checksumError");
     case "PART_FILE_EXISTS":
-      return t("runtimeDownload.partExists");
+      return t2("runtimeDownload.partExists");
     case "FILE_WRITE_ERROR":
     case "PART_CLEANUP_FAILED":
-      return t("runtimeDownload.fileError");
+      return t2("runtimeDownload.fileError");
     case "CONTENT_LENGTH_MISMATCH":
-      return t("runtimeDownload.responseIncomplete");
+      return t2("runtimeDownload.responseIncomplete");
     case "NETWORK_ERROR":
     case "TOO_MANY_REDIRECTS":
     case "REDIRECT_LOCATION_MISSING":
     case "UNSUPPORTED_PROTOCOL":
-      return t("runtimeDownload.networkError");
+      return t2("runtimeDownload.networkError");
     default:
-      return t("runtimeDownload.unknownError");
+      return t2("runtimeDownload.unknownError");
   }
 }
-function finalizeDownloadedArchive(workspace, expectedSize, t) {
+function finalizeDownloadedArchive(workspace, expectedSize, t2) {
   let descriptor = null;
   try {
     const partialSize = fs5.statSync(workspace.partialZipPath).size;
     if (partialSize !== expectedSize) {
-      throw new Error(t("runtime.install.archiveMissing"));
+      throw new Error(t2("runtime.install.archiveMissing"));
     }
     descriptor = fs5.openSync(workspace.partialZipPath, "r");
     const header = Buffer.alloc(4);
     const bytesRead = fs5.readSync(descriptor, header, 0, header.length, 0);
     if (bytesRead < 4) {
-      throw new Error(t("runtime.install.archiveEmpty"));
+      throw new Error(t2("runtime.install.archiveEmpty"));
     }
     const signature = header.readUInt32LE(0);
     if (![67324752, 101010256, 134695760].includes(signature)) {
-      throw new Error(t("runtime.install.archiveNotZip"));
+      throw new Error(t2("runtime.install.archiveNotZip"));
     }
   } finally {
     if (descriptor !== null) {
@@ -3975,7 +4001,7 @@ function finalizeDownloadedArchive(workspace, expectedSize, t) {
   }
   fs5.renameSync(workspace.partialZipPath, workspace.zipPath);
   if (fs5.statSync(workspace.zipPath).size !== expectedSize) {
-    throw new Error(t("runtime.install.archiveMissing"));
+    throw new Error(t2("runtime.install.archiveMissing"));
   }
   return expectedSize;
 }
@@ -3994,8 +4020,8 @@ function detectedRuntimeTargetId() {
 function cloneFormat(config = DEFAULT_FORMAT) {
   return { ...DEFAULT_FORMAT, ...config };
 }
-function formatSummary(config, t = DEFAULT_TRANSLATOR) {
-  return t("format.summary", {
+function formatSummary(config, t2 = DEFAULT_TRANSLATOR) {
+  return t2("format.summary", {
     documentLanguage: config.document_language === "en-US" ? "English" : "\u4E2D\u6587",
     eastAsiaFont: config.east_asia_font,
     westernFont: config.western_font,
@@ -4007,7 +4033,7 @@ function formatSummary(config, t = DEFAULT_TRANSLATOR) {
     captionSize: config.caption_size_pt,
     noteSize: config.note_size_pt,
     margin: config.margin_cm,
-    figureReflow: config.figure_reflow ? t("common.enabled") : t("common.disabled")
+    figureReflow: config.figure_reflow ? t2("common.enabled") : t2("common.disabled")
   });
 }
 function visibleMarkdownHeading(text) {
@@ -4071,36 +4097,36 @@ function markdownArticleTitle(source, fallback) {
 function isInvalidWindowsFileNameCharacter(character) {
   return character.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(character);
 }
-function normalizeOutputBaseName(value, t = DEFAULT_TRANSLATOR) {
+function normalizeOutputBaseName(value, t2 = DEFAULT_TRANSLATOR) {
   const outputName = String(value || "").trim().replace(/\.docx$/i, "").trim();
   if (!outputName) {
-    return { error: t("format.outputName.empty") };
+    return { error: t2("format.outputName.empty") };
   }
   if ([...outputName].some(isInvalidWindowsFileNameCharacter)) {
     return {
-      error: t("format.outputName.invalidCharacters")
+      error: t2("format.outputName.invalidCharacters")
     };
   }
   if (/[. ]$/.test(outputName)) {
-    return { error: t("format.outputName.trailingCharacter") };
+    return { error: t2("format.outputName.trailingCharacter") };
   }
   if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(outputName)) {
     return {
-      error: t("format.outputName.reserved", { name: outputName })
+      error: t2("format.outputName.reserved", { name: outputName })
     };
   }
   return { value: outputName };
 }
-function safeDefaultOutputBaseName(value, fallback, t = DEFAULT_TRANSLATOR) {
+function safeDefaultOutputBaseName(value, fallback, t2 = DEFAULT_TRANSLATOR) {
   const clean = String(value || "").trim().replace(/\.docx$/i, "").split("").map(
     (character) => isInvalidWindowsFileNameCharacter(character) ? "-" : character
   ).join("").replace(/[. ]+$/g, "").trim();
-  const result = normalizeOutputBaseName(clean, t);
+  const result = normalizeOutputBaseName(clean, t2);
   if (result.value) {
     return result.value;
   }
-  const fallbackResult = normalizeOutputBaseName(fallback, t);
-  return fallbackResult.value || t("format.defaultOutputName");
+  const fallbackResult = normalizeOutputBaseName(fallback, t2);
+  return fallbackResult.value || t2("format.defaultOutputName");
 }
 function fileTimestamp(date = /* @__PURE__ */ new Date()) {
   const pad = (value) => String(value).padStart(2, "0");
@@ -4139,27 +4165,27 @@ var ExportModeModal = class extends import_obsidian3.Modal {
   }
   render() {
     const { contentEl } = this;
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     contentEl.empty();
-    contentEl.createEl("h2", { text: t("exportMode.title") });
+    contentEl.createEl("h2", { text: t2("exportMode.title") });
     addLanguageSetting(contentEl, this.plugin);
     contentEl.createEl("p", {
-      text: t("exportMode.desc")
+      text: t2("exportMode.desc")
     });
-    new import_obsidian3.Setting(contentEl).setName(t("exportMode.strict.name")).setDesc(t("exportMode.strict.desc")).addButton(
-      (button) => button.setButtonText(t("exportMode.strict.action")).setCta().onClick(() => this.choose("strict"))
+    new import_obsidian3.Setting(contentEl).setName(t2("exportMode.strict.name")).setDesc(t2("exportMode.strict.desc")).addButton(
+      (button) => button.setButtonText(t2("exportMode.strict.action")).setCta().onClick(() => this.choose("strict"))
     );
-    new import_obsidian3.Setting(contentEl).setName(t("exportMode.compatible.name")).setDesc(t("exportMode.compatible.desc")).addButton(
-      (button) => button.setButtonText(t("exportMode.compatible.action")).onClick(() => this.choose("compatible"))
+    new import_obsidian3.Setting(contentEl).setName(t2("exportMode.compatible.name")).setDesc(t2("exportMode.compatible.desc")).addButton(
+      (button) => button.setButtonText(t2("exportMode.compatible.action")).onClick(() => this.choose("compatible"))
     );
-    new import_obsidian3.Setting(contentEl).setName(t("exportMode.preview.name")).setDesc(t("exportMode.preview.desc")).addButton(
-      (button) => button.setButtonText(t("exportMode.preview.action")).onClick(() => {
+    new import_obsidian3.Setting(contentEl).setName(t2("exportMode.preview.name")).setDesc(t2("exportMode.preview.desc")).addButton(
+      (button) => button.setButtonText(t2("exportMode.preview.action")).onClick(() => {
         const file = this.plugin.app.workspace.getActiveFile();
         this.resolved = true;
         this.close();
         this.resolve(null);
         if (!file || file.extension?.toLowerCase() !== "md") {
-          new import_obsidian3.Notice(t("preview.needMarkdown"));
+          new import_obsidian3.Notice(t2("preview.needMarkdown"));
           return;
         }
         void runExportPreview(this.plugin, file, null).catch((error) => {
@@ -4168,7 +4194,7 @@ var ExportModeModal = class extends import_obsidian3.Modal {
       })
     );
     new import_obsidian3.Setting(contentEl).addButton(
-      (button) => button.setButtonText(t("common.cancel")).onClick(() => this.close())
+      (button) => button.setButtonText(t2("common.cancel")).onClick(() => this.close())
     );
   }
   onOpen() {
@@ -4206,14 +4232,14 @@ var WordFileSelectModal = class extends import_obsidian3.Modal {
   }
   render() {
     const { contentEl } = this;
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     contentEl.empty();
-    contentEl.createEl("h2", { text: t("wordSelect.title") });
+    contentEl.createEl("h2", { text: t2("wordSelect.title") });
     addLanguageSetting(contentEl, this.plugin);
     contentEl.createEl("p", {
-      text: t("wordSelect.desc")
+      text: t2("wordSelect.desc")
     });
-    new import_obsidian3.Setting(contentEl).setName(t("wordSelect.file.name")).setDesc(t("wordSelect.file.desc")).addDropdown((dropdown) => {
+    new import_obsidian3.Setting(contentEl).setName(t2("wordSelect.file.name")).setDesc(t2("wordSelect.file.desc")).addDropdown((dropdown) => {
       for (const file of this.files) {
         dropdown.addOption(file.path, file.label);
       }
@@ -4222,9 +4248,9 @@ var WordFileSelectModal = class extends import_obsidian3.Modal {
       });
     });
     new import_obsidian3.Setting(contentEl).addButton(
-      (button) => button.setButtonText(t("wordSelect.action")).setCta().onClick(() => this.finish(this.selectedPath))
+      (button) => button.setButtonText(t2("wordSelect.action")).setCta().onClick(() => this.finish(this.selectedPath))
     ).addButton(
-      (button) => button.setButtonText(t("common.cancel")).onClick(() => this.finish(null))
+      (button) => button.setButtonText(t2("common.cancel")).onClick(() => this.finish(null))
     );
   }
   onOpen() {
@@ -4287,8 +4313,8 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     this.render();
   }
   finish({ useDefault = false, savePreset = false } = {}) {
-    const t = this.plugin.t.bind(this.plugin);
-    const normalizedOutput = normalizeOutputBaseName(this.outputName, t);
+    const t2 = this.plugin.t.bind(this.plugin);
+    const normalizedOutput = normalizeOutputBaseName(this.outputName, t2);
     if (!normalizedOutput.value) {
       new import_obsidian3.Notice(normalizedOutput.error);
       return;
@@ -4298,17 +4324,17 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     const requestedName = this.presetName.trim();
     const chosenStyle = this.zoteroStyles.styles.find((style) => style.id === this.citationStyleId);
     if (this.citationDisplay === "rendered" && chosenStyle && !chosenStyle.renderPath) {
-      new import_obsidian3.Notice(t("format.citationStyle.parentMissing"));
+      new import_obsidian3.Notice(t2("format.citationStyle.parentMissing"));
       return;
     }
     if (savePreset && !requestedName) {
-      new import_obsidian3.Notice(t("format.saveName.required"));
+      new import_obsidian3.Notice(t2("format.saveName.required"));
       return;
     }
     const differsFromDefault = Object.keys(DEFAULT_FORMAT).some(
       (key) => key !== "preset_name" && config[key] !== DEFAULT_FORMAT[key]
     ) || templateFile !== DEFAULT_TEMPLATE_FILE;
-    const displayName = savePreset ? requestedName : useDefault ? t("format.preset.defaultName") : this.selectedPreset !== "__default__" ? config.preset_name : differsFromDefault ? t("format.preset.customName") : t("format.preset.defaultName");
+    const displayName = savePreset ? requestedName : useDefault ? t2("format.preset.defaultName") : this.selectedPreset !== "__default__" ? config.preset_name : differsFromDefault ? t2("format.preset.customName") : t2("format.preset.defaultName");
     config.preset_name = displayName;
     this.plugin.exportSettings.lastUsedFormat = cloneFormat(config);
     void this.plugin.saveData(this.exportSettings);
@@ -4326,7 +4352,7 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     });
   }
   addDropdown(container, name, desc, key, options) {
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     const current = String(this.config[key]);
     new import_obsidian3.Setting(container).setName(name).setDesc(desc).addDropdown((dropdown) => {
       for (const [value, label] of Object.entries(options)) {
@@ -4335,7 +4361,7 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       if (!Object.prototype.hasOwnProperty.call(options, current)) {
         dropdown.addOption(
           current,
-          t("common.savedValue", { value: current })
+          t2("common.savedValue", { value: current })
         );
       }
       dropdown.setValue(current).onChange((value) => {
@@ -4345,15 +4371,15 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
   }
   render() {
     const { contentEl } = this;
-    const t = this.plugin.t.bind(this.plugin);
-    const formatOptions = localizedFormatOptions(t);
+    const t2 = this.plugin.t.bind(this.plugin);
+    const formatOptions = localizedFormatOptions(t2);
     contentEl.empty();
     this.modalEl.style.width = "min(760px, 92vw)";
     contentEl.style.maxHeight = "80vh";
     contentEl.style.overflowY = "auto";
-    contentEl.createEl("h2", { text: t("format.title") });
-    new import_obsidian3.Setting(contentEl).setClass("md-export-output-name").setName(t("format.outputName.name")).setDesc(t("format.outputName.desc")).addText((text) => {
-      text.setPlaceholder(t("format.outputName.placeholder")).setValue(this.outputName).onChange((value) => {
+    contentEl.createEl("h2", { text: t2("format.title") });
+    new import_obsidian3.Setting(contentEl).setClass("md-export-output-name").setName(t2("format.outputName.name")).setDesc(t2("format.outputName.desc")).addText((text) => {
+      text.setPlaceholder(t2("format.outputName.placeholder")).setValue(this.outputName).onChange((value) => {
         this.outputName = value;
       });
     });
@@ -4365,7 +4391,7 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       const english = this.config.document_language === "en-US", uiEnglish = this.plugin.getLanguage() === "en";
       const indent = Number(this.config.body_first_line_chars) * (english ? 0.5 : 1);
       const lines = uiEnglish ? ["Current export format", `Manuscript: ${english ? "English" : "Chinese"}`, `Font: ${english ? this.config.western_font : this.config.east_asia_font + " / " + this.config.western_font}`, `Body: ${this.config.body_size_pt} pt; line spacing ${this.config.body_line_spacing}`, `First-line indent: ${indent} em; alignment: justified`, `CSL: ${this.citationReport.style || "Global/default citation style"}`] : ["\u672C\u6B21\u5B9E\u9645\u5BFC\u51FA\u683C\u5F0F", `\u7A3F\u4EF6\uFF1A${english ? "\u82F1\u6587" : "\u4E2D\u6587"}`, `\u5B57\u4F53\uFF1A${english ? this.config.western_font : this.config.east_asia_font + " / " + this.config.western_font}`, `\u6B63\u6587\uFF1A${this.config.body_size_pt} pt\uFF1B\u884C\u8DDD ${this.config.body_line_spacing} \u500D`, `\u9996\u884C\u7F29\u8FDB\uFF1A${indent} em\uFF1B\u6B63\u6587\u4E24\u7AEF\u5BF9\u9F50`, `\u5F15\u7528\u6837\u5F0F\uFF1A${this.citationReport.style || "\u5168\u5C40\uFF0F\u9ED8\u8BA4 CSL"}`];
-      lines[lines.length - 1] = (uiEnglish ? "Citation style: " : "\u5F15\u7528\u6837\u5F0F\uFF1A") + (styleLabel || t("format.citationStyle.follow"));
+      lines[lines.length - 1] = (uiEnglish ? "Citation style: " : "\u5F15\u7528\u6837\u5F0F\uFF1A") + (styleLabel || t2("format.citationStyle.follow"));
       if (!selectedStyle && this.citationReport.issues?.length) lines.push((uiEnglish ? "Check: " : "\u9700\u6838\u5B9E\uFF1A") + this.citationReport.issues.join("\n"));
       summary.setText(lines.join("\n"));
     };
@@ -4373,15 +4399,15 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     contentEl.oninput = () => queueMicrotask(updateSummary);
     contentEl.onchange = () => queueMicrotask(updateSummary);
     addLanguageSetting(contentEl, this.plugin);
-    new import_obsidian3.Setting(contentEl).setName(t("format.citationStyle.name")).setDesc(t(this.zoteroStyles.styles.length ? "format.citationStyle.desc" : "format.citationStyle.empty")).addDropdown((dropdown) => {
-      dropdown.addOption("", t("format.citationStyle.follow"));
+    new import_obsidian3.Setting(contentEl).setName(t2("format.citationStyle.name")).setDesc(t2(this.zoteroStyles.styles.length ? "format.citationStyle.desc" : "format.citationStyle.empty")).addDropdown((dropdown) => {
+      dropdown.addOption("", t2("format.citationStyle.follow"));
       for (const style of this.zoteroStyles.styles) dropdown.addOption(style.id, style.title);
       dropdown.setValue(this.citationStyleId).onChange((value) => {
         this.citationStyleId = value;
         updateSummary();
       });
       dropdown.selectEl.style.maxWidth = "360px";
-    }).addButton((button) => button.setButtonText(t("format.citationStyle.refresh")).onClick(async () => {
+    }).addButton((button) => button.setButtonText(t2("format.citationStyle.refresh")).onClick(async () => {
       button.setDisabled(true);
       try {
         this.zoteroStyles = await discoverZoteroStyles();
@@ -4391,11 +4417,11 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         button.setDisabled(false);
       }
     }));
-    new import_obsidian3.Setting(contentEl).setName(t("format.citationDisplay.name")).setDesc(t("format.citationDisplay.desc")).addDropdown((dropdown) => dropdown.addOption("manual", t("format.citationDisplay.manual")).addOption("rendered", t("format.citationDisplay.rendered")).setValue(this.citationDisplay).onChange((value) => {
+    new import_obsidian3.Setting(contentEl).setName(t2("format.citationDisplay.name")).setDesc(t2("format.citationDisplay.desc")).addDropdown((dropdown) => dropdown.addOption("manual", t2("format.citationDisplay.manual")).addOption("rendered", t2("format.citationDisplay.rendered")).setValue(this.citationDisplay).onChange((value) => {
       this.citationDisplay = value;
     }));
-    new import_obsidian3.Setting(contentEl).setName(t("format.documentLanguage.name")).setDesc(t("format.documentLanguage.desc")).addButton((button) => {
-      button.setButtonText(t("format.documentLanguage.zhCN")).onClick(() => {
+    new import_obsidian3.Setting(contentEl).setName(t2("format.documentLanguage.name")).setDesc(t2("format.documentLanguage.desc")).addButton((button) => {
+      button.setButtonText(t2("format.documentLanguage.zhCN")).onClick(() => {
         this.config.document_language = "zh-CN";
         this.config.body_first_line_chars = 2;
         this.config.east_asia_font = "\u5B8B\u4F53";
@@ -4403,7 +4429,7 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       });
       if (this.config.document_language !== "en-US") button.setCta();
     }).addButton((button) => {
-      button.setButtonText(t("format.documentLanguage.en")).onClick(() => {
+      button.setButtonText(t2("format.documentLanguage.en")).onClick(() => {
         this.config.document_language = "en-US";
         this.config.body_first_line_chars = 2;
         this.config.east_asia_font = this.config.western_font;
@@ -4411,17 +4437,17 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       });
       if (this.config.document_language === "en-US") button.setCta();
     });
-    if (this.config.document_language !== "en-US") new import_obsidian3.Setting(contentEl).setName(t("format.englishCaptions.name")).setDesc(t("format.englishCaptions.desc")).addToggle((toggle) => toggle.setValue(this.config.include_english_captions !== false).onChange((value) => {
+    if (this.config.document_language !== "en-US") new import_obsidian3.Setting(contentEl).setName(t2("format.englishCaptions.name")).setDesc(t2("format.englishCaptions.desc")).addToggle((toggle) => toggle.setValue(this.config.include_english_captions !== false).onChange((value) => {
       this.config.include_english_captions = value;
     }));
     contentEl.createEl("p", {
-      text: t("format.intro", {
-        summary: formatSummary(this.defaultCommandFormat(), t)
+      text: t2("format.intro", {
+        summary: formatSummary(this.defaultCommandFormat(), t2)
       })
     });
     const reflowEnabled = this.config.figure_reflow === true;
-    new import_obsidian3.Setting(contentEl).setName(t("format.figureFlow.name")).setDesc(t("format.figureFlow.desc")).addButton((button) => {
-      button.setButtonText(t("format.figureFlow.keep")).onClick(() => {
+    new import_obsidian3.Setting(contentEl).setName(t2("format.figureFlow.name")).setDesc(t2("format.figureFlow.desc")).addButton((button) => {
+      button.setButtonText(t2("format.figureFlow.keep")).onClick(() => {
         this.config.figure_reflow = false;
         this.render();
       });
@@ -4429,7 +4455,7 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         button.setCta();
       }
     }).addButton((button) => {
-      button.setButtonText(t("format.figureFlow.reflow")).onClick(() => {
+      button.setButtonText(t2("format.figureFlow.reflow")).onClick(() => {
         this.config.figure_reflow = true;
         this.render();
       });
@@ -4437,8 +4463,8 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         button.setCta();
       }
     });
-    new import_obsidian3.Setting(contentEl).setName(t("format.preset.name")).setDesc(t("format.preset.desc")).addDropdown((dropdown) => {
-      dropdown.addOption("__default__", t("format.preset.default"));
+    new import_obsidian3.Setting(contentEl).setName(t2("format.preset.name")).setDesc(t2("format.preset.desc")).addDropdown((dropdown) => {
+      dropdown.addOption("__default__", t2("format.preset.default"));
       for (const [key, preset] of Object.entries(this.presets)) {
         dropdown.addOption(key, preset.name || key);
       }
@@ -4446,8 +4472,8 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         this.usePreset(value);
       });
     });
-    new import_obsidian3.Setting(contentEl).setName(t("format.template.name")).setDesc(
-      t("format.template.default", { file: DEFAULT_TEMPLATE_FILE })
+    new import_obsidian3.Setting(contentEl).setName(t2("format.template.name")).setDesc(
+      t2("format.template.default", { file: DEFAULT_TEMPLATE_FILE })
     ).addDropdown((dropdown) => {
       for (const file of this.templateFiles) {
         dropdown.addOption(file, file);
@@ -4456,9 +4482,9 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         this.templateFile = value;
       });
     });
-    contentEl.createEl("h3", { text: t("format.section.body") });
-    new import_obsidian3.Setting(contentEl).setName(t("format.eastAsiaFont.name")).setDesc(
-      t("format.eastAsiaFont.default", {
+    contentEl.createEl("h3", { text: t2("format.section.body") });
+    new import_obsidian3.Setting(contentEl).setName(t2("format.eastAsiaFont.name")).setDesc(
+      t2("format.eastAsiaFont.default", {
         font: DEFAULT_FORMAT.east_asia_font
       })
     ).addText(
@@ -4466,8 +4492,8 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         this.config.east_asia_font = value.trim() || DEFAULT_FORMAT.east_asia_font;
       })
     );
-    new import_obsidian3.Setting(contentEl).setName(t("format.westernFont.name")).setDesc(
-      t("format.westernFont.default", {
+    new import_obsidian3.Setting(contentEl).setName(t2("format.westernFont.name")).setDesc(
+      t2("format.westernFont.default", {
         font: DEFAULT_FORMAT.western_font
       })
     ).addText(
@@ -4477,147 +4503,147 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     );
     this.addDropdown(
       contentEl,
-      t("format.bodySize.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["12"] }),
+      t2("format.bodySize.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["12"] }),
       "body_size_pt",
       formatOptions.sizes
     );
     this.addDropdown(
       contentEl,
-      t("format.bodyLineSpacing.name"),
-      t("format.defaultValue", { value: formatOptions.lines["1.5"] }),
+      t2("format.bodyLineSpacing.name"),
+      t2("format.defaultValue", { value: formatOptions.lines["1.5"] }),
       "body_line_spacing",
       formatOptions.lines
     );
     this.addDropdown(
       contentEl,
-      t("format.bodyIndent.name"),
-      t("format.defaultValue", { value: formatOptions.indents["2"] }),
+      t2("format.bodyIndent.name"),
+      t2("format.defaultValue", { value: formatOptions.indents["2"] }),
       "body_first_line_chars",
       formatOptions.indents
     );
-    contentEl.createEl("h3", { text: t("format.section.headings") });
+    contentEl.createEl("h3", { text: t2("format.section.headings") });
     this.addDropdown(
       contentEl,
-      t("format.titleSize.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["16"] }),
+      t2("format.titleSize.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["16"] }),
       "title_size_pt",
       formatOptions.sizes
     );
     this.addDropdown(
       contentEl,
-      t("format.titleLineSpacing.name"),
-      t("format.defaultValue", { value: formatOptions.lines["1.5"] }),
+      t2("format.titleLineSpacing.name"),
+      t2("format.defaultValue", { value: formatOptions.lines["1.5"] }),
       "title_line_spacing",
       formatOptions.lines
     );
     this.addDropdown(
       contentEl,
-      t("format.heading1Size.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["16"] }),
+      t2("format.heading1Size.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["16"] }),
       "heading1_size_pt",
       formatOptions.sizes
     );
     this.addDropdown(
       contentEl,
-      t("format.heading2Size.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["14"] }),
+      t2("format.heading2Size.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["14"] }),
       "heading2_size_pt",
       formatOptions.sizes
     );
     this.addDropdown(
       contentEl,
-      t("format.heading3Size.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["12"] }),
+      t2("format.heading3Size.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["12"] }),
       "heading3_size_pt",
       formatOptions.sizes
     );
     this.addDropdown(
       contentEl,
-      t("format.heading4Size.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["12"] }),
+      t2("format.heading4Size.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["12"] }),
       "heading4_size_pt",
       formatOptions.sizes
     );
     this.addDropdown(
       contentEl,
-      t("format.headingLineSpacing.name"),
-      t("format.defaultValue", { value: formatOptions.lines["1.5"] }),
+      t2("format.headingLineSpacing.name"),
+      t2("format.defaultValue", { value: formatOptions.lines["1.5"] }),
       "heading_line_spacing",
       formatOptions.lines
     );
     contentEl.createEl("h3", {
-      text: t("format.section.tablesCaptionsNotes")
+      text: t2("format.section.tablesCaptionsNotes")
     });
     this.addDropdown(
       contentEl,
-      t("format.tableSize.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["7.5"] }),
+      t2("format.tableSize.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["7.5"] }),
       "table_size_pt",
       formatOptions.sizes
     );
     this.addDropdown(
       contentEl,
-      t("format.tableLineSpacing.name"),
-      t("format.defaultValue", { value: formatOptions.lines["1"] }),
+      t2("format.tableLineSpacing.name"),
+      t2("format.defaultValue", { value: formatOptions.lines["1"] }),
       "table_line_spacing",
       formatOptions.lines
     );
     this.addDropdown(
       contentEl,
-      t("format.captionSize.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["10.5"] }),
+      t2("format.captionSize.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["10.5"] }),
       "caption_size_pt",
       formatOptions.sizes
     );
     this.addDropdown(
       contentEl,
-      t("format.captionLineSpacing.name"),
-      t("format.defaultValue", { value: formatOptions.lines["1"] }),
+      t2("format.captionLineSpacing.name"),
+      t2("format.defaultValue", { value: formatOptions.lines["1"] }),
       "caption_line_spacing",
       formatOptions.lines
     );
     this.addDropdown(
       contentEl,
-      t("format.noteSize.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["7.5"] }),
+      t2("format.noteSize.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["7.5"] }),
       "note_size_pt",
       formatOptions.sizes
     );
     this.addDropdown(
       contentEl,
-      t("format.noteLineSpacing.name"),
-      t("format.defaultValue", { value: formatOptions.lines["1.0"] }),
+      t2("format.noteLineSpacing.name"),
+      t2("format.defaultValue", { value: formatOptions.lines["1.0"] }),
       "note_line_spacing",
       formatOptions.lines
     );
     this.addDropdown(
       contentEl,
-      t("format.formulaSize.name"),
-      t("format.defaultValue", { value: formatOptions.sizes["12"] }),
+      t2("format.formulaSize.name"),
+      t2("format.defaultValue", { value: formatOptions.sizes["12"] }),
       "formula_size_pt",
       formatOptions.sizes
     );
-    contentEl.createEl("h3", { text: t("format.section.page") });
+    contentEl.createEl("h3", { text: t2("format.section.page") });
     this.addDropdown(
       contentEl,
-      t("format.margin.name"),
-      t("format.defaultValue", { value: formatOptions.margins["2.54"] }),
+      t2("format.margin.name"),
+      t2("format.defaultValue", { value: formatOptions.margins["2.54"] }),
       "margin_cm",
       formatOptions.margins
     );
-    new import_obsidian3.Setting(contentEl).setName(t("format.saveName.name")).setDesc(t("format.saveName.desc")).addText(
-      (text) => text.setPlaceholder(t("format.saveName.placeholder")).setValue(this.presetName).onChange((value) => {
+    new import_obsidian3.Setting(contentEl).setName(t2("format.saveName.name")).setDesc(t2("format.saveName.desc")).addText(
+      (text) => text.setPlaceholder(t2("format.saveName.placeholder")).setValue(this.presetName).onChange((value) => {
         this.presetName = value;
       })
     );
     new import_obsidian3.Setting(contentEl).addButton(
-      (button) => button.setButtonText(t("format.action.useDefault")).onClick(() => this.finish({ useDefault: true }))
+      (button) => button.setButtonText(t2("format.action.useDefault")).onClick(() => this.finish({ useDefault: true }))
     ).addButton(
-      (button) => button.setButtonText(t("format.action.preview")).onClick(() => {
+      (button) => button.setButtonText(t2("format.action.preview")).onClick(() => {
         const file = this.plugin.app.workspace.getActiveFile();
         if (!file || file.extension?.toLowerCase() !== "md") {
-          new import_obsidian3.Notice(t("preview.needMarkdown"));
+          new import_obsidian3.Notice(t2("preview.needMarkdown"));
           return;
         }
         this.close();
@@ -4626,11 +4652,11 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         });
       })
     ).addButton(
-      (button) => button.setButtonText(t("format.action.saveAndExport")).onClick(() => this.finish({ savePreset: true }))
+      (button) => button.setButtonText(t2("format.action.saveAndExport")).onClick(() => this.finish({ savePreset: true }))
     ).addButton(
-      (button) => button.setButtonText(t("format.action.export")).setCta().onClick(() => this.finish())
+      (button) => button.setButtonText(t2("format.action.export")).setCta().onClick(() => this.finish())
     ).addButton(
-      (button) => button.setButtonText(t("common.cancel")).onClick(() => this.close())
+      (button) => button.setButtonText(t2("common.cancel")).onClick(() => this.close())
     );
   }
   onOpen() {
@@ -4682,8 +4708,8 @@ var RuntimeDownloadModal = class extends import_obsidian3.Modal {
     this.render();
   }
   render() {
-    const t = this.plugin.t.bind(this.plugin);
-    this.titleEl.setText(t("runtimeDownload.title"));
+    const t2 = this.plugin.t.bind(this.plugin);
+    this.titleEl.setText(t2("runtimeDownload.title"));
     this.contentEl.empty();
     addLanguageSetting(this.contentEl, this.plugin);
     this.contentEl.createDiv({
@@ -4710,9 +4736,9 @@ var RuntimeDownloadModal = class extends import_obsidian3.Modal {
     this.renderActions();
   }
   currentStageText() {
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     if (this.failureError) {
-      return t(this.failureKey, {
+      return t2(this.failureKey, {
         message: localizedRuntimeDownloadError(
           this.plugin,
           this.failureError,
@@ -4721,10 +4747,10 @@ var RuntimeDownloadModal = class extends import_obsidian3.Modal {
         )
       });
     }
-    return t(this.stageKey, this.stageParams);
+    return t2(this.stageKey, this.stageParams);
   }
   currentDetailText() {
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     if (this.progress) {
       const speed = `${formatBytes(this.progress.bytesPerSecond)}/s`;
       if (this.progress.totalBytes !== null) {
@@ -4735,25 +4761,25 @@ var RuntimeDownloadModal = class extends import_obsidian3.Modal {
           speed
         };
         if (this.progress.etaSeconds === null) {
-          return t("runtimeDownload.progressKnownCalculating", params);
+          return t2("runtimeDownload.progressKnownCalculating", params);
         }
-        return t("runtimeDownload.progressKnown", {
+        return t2("runtimeDownload.progressKnown", {
           ...params,
-          eta: formatDurationSeconds(this.progress.etaSeconds, t)
+          eta: formatDurationSeconds(this.progress.etaSeconds, t2)
         });
       }
-      return t("runtimeDownload.progressUnknown", {
+      return t2("runtimeDownload.progressUnknown", {
         downloaded: formatBytes(this.progress.receivedBytes),
         speed
       });
     }
-    return this.detailKey ? t(this.detailKey, this.detailParams) : "";
+    return this.detailKey ? t2(this.detailKey, this.detailParams) : "";
   }
   refreshText() {
     if (this.closed || !this.statusEl) {
       return;
     }
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     this.statusEl.setText(this.currentStageText());
     this.statusEl.toggleClass(
       "is-error",
@@ -4762,10 +4788,10 @@ var RuntimeDownloadModal = class extends import_obsidian3.Modal {
     this.statusEl.toggleClass("is-success", this.actionState === "complete");
     this.detailEl?.setText(this.currentDetailText());
     this.elapsedEl?.setText(
-      t("runtimeDownload.elapsed", {
+      t2("runtimeDownload.elapsed", {
         elapsed: formatDurationSeconds(
           (Date.now() - this.startedAt) / 1e3,
-          t,
+          t2,
           false
         )
       })
@@ -4786,14 +4812,14 @@ var RuntimeDownloadModal = class extends import_obsidian3.Modal {
     if (this.closed || !this.actionsEl) {
       return;
     }
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     this.actionsEl.empty();
     const actions = new import_obsidian3.Setting(this.actionsEl);
     if (this.actionState === "waiting-retry") {
       actions.addButton(
-        (button) => button.setButtonText(t("runtimeDownload.retry")).setCta().onClick(() => this.resolveRetry(true))
+        (button) => button.setButtonText(t2("runtimeDownload.retry")).setCta().onClick(() => this.resolveRetry(true))
       ).addButton(
-        (button) => button.setButtonText(t("common.close")).setWarning().onClick(() => {
+        (button) => button.setButtonText(t2("common.close")).setWarning().onClick(() => {
           this.resolveRetry(false);
           this.close();
         })
@@ -4802,12 +4828,12 @@ var RuntimeDownloadModal = class extends import_obsidian3.Modal {
     }
     if (this.actionState === "running" && this.controller) {
       actions.addButton(
-        (button) => button.setButtonText(t("runtimeDownload.cancel")).setWarning().onClick(() => this.controller?.abort())
+        (button) => button.setButtonText(t2("runtimeDownload.cancel")).setWarning().onClick(() => this.controller?.abort())
       );
     }
     actions.addButton((button) => {
       button.setButtonText(
-        this.actionState === "running" ? t("runtimeDownload.hide") : t("common.close")
+        this.actionState === "running" ? t2("runtimeDownload.hide") : t2("common.close")
       ).onClick(() => this.close());
       if (this.actionState === "complete") {
         button.setCta();
@@ -4955,8 +4981,8 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
     this.render();
   }
   render() {
-    const t = this.plugin.t.bind(this.plugin);
-    this.titleEl.setText(t(this.titleKey));
+    const t2 = this.plugin.t.bind(this.plugin);
+    this.titleEl.setText(t2(this.titleKey));
     this.contentEl.empty();
     addLanguageSetting(this.contentEl, this.plugin);
     this.contentEl.createDiv({
@@ -4965,7 +4991,7 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
     });
     this.statusEl = this.contentEl.createDiv({
       cls: "md-export-word-progress-status",
-      text: this.currentEvent ? this.localizedEventText().stage : t("progressModal.starting")
+      text: this.currentEvent ? this.localizedEventText().stage : t2("progressModal.starting")
     });
     this.progressEl = this.contentEl.createEl("progress", {
       cls: "md-export-word-progress",
@@ -4976,13 +5002,13 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
       text: `${this.lastPercent}%`
     });
     this.liveHeadingEl = this.contentEl.createEl("h4", {
-      text: t("progressModal.liveProcess")
+      text: t2("progressModal.liveProcess")
     });
     this.logEl = this.contentEl.createEl("pre", {
       cls: "md-export-word-progress-log",
       attr: {
         tabindex: "0",
-        "aria-label": t("progressModal.processAria")
+        "aria-label": t2("progressModal.processAria")
       }
     });
     this.logEl.setText(this.logLines.join("\n"));
@@ -5008,10 +5034,10 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
     return { stage, detail };
   }
   refreshLocalizedText() {
-    const t = this.plugin.t.bind(this.plugin);
-    this.titleEl.setText(t(this.titleKey));
-    this.liveHeadingEl?.setText(t("progressModal.liveProcess"));
-    this.logEl?.setAttr("aria-label", t("progressModal.processAria"));
+    const t2 = this.plugin.t.bind(this.plugin);
+    this.titleEl.setText(t2(this.titleKey));
+    this.liveHeadingEl?.setText(t2("progressModal.liveProcess"));
+    this.logEl?.setAttr("aria-label", t2("progressModal.processAria"));
     if (this.currentEvent) {
       const { stage, detail } = this.localizedEventText();
       this.setProgressText(stage, detail, this.currentEvent.level);
@@ -5022,31 +5048,31 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
     if (!this.actionsEl) {
       return;
     }
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     this.actionsEl.empty();
     const actions = new import_obsidian3.Setting(this.actionsEl);
     if (this.actionState === "failed") {
       actions.addButton(
-        (button) => button.setButtonText(t("progressModal.copyErrorLog")).setCta().onClick(() => this.copyLogText(this.failureLogPath))
+        (button) => button.setButtonText(t2("progressModal.copyErrorLog")).setCta().onClick(() => this.copyLogText(this.failureLogPath))
       );
       if (this.failureLogPath) {
         actions.addButton(
-          (button) => button.setButtonText(t("progressModal.openLog")).onClick(() => this.openLogFile(this.failureLogPath))
+          (button) => button.setButtonText(t2("progressModal.openLog")).onClick(() => this.openLogFile(this.failureLogPath))
         );
       }
       actions.addButton(
-        (button) => button.setButtonText(t("common.close")).setWarning().onClick(() => this.close())
+        (button) => button.setButtonText(t2("common.close")).setWarning().onClick(() => this.close())
       );
       return;
     }
     actions.addButton(
       (button) => button.setButtonText(
-        this.actionState === "complete" ? t("progressModal.copyProcess") : t("progressModal.copyCurrent")
+        this.actionState === "complete" ? t2("progressModal.copyProcess") : t2("progressModal.copyCurrent")
       ).onClick(() => this.copyLogText())
     );
     actions.addButton((button) => {
       button.setButtonText(
-        this.actionState === "complete" ? t("progressModal.doneAndClose") : t("progressModal.hide")
+        this.actionState === "complete" ? t2("progressModal.doneAndClose") : t2("progressModal.hide")
       ).onClick(() => this.close());
       if (this.actionState === "complete") {
         button.setCta();
@@ -5272,20 +5298,20 @@ var TextInputModal = class extends import_obsidian3.Modal {
     this.close();
   }
   render() {
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     this.contentEl.empty();
-    this.titleEl.setText(t(this.titleKey));
+    this.titleEl.setText(t2(this.titleKey));
     addLanguageSetting(this.contentEl, this.plugin);
-    this.contentEl.createEl("p", { text: t(this.descriptionKey) });
-    new import_obsidian3.Setting(this.contentEl).setName(t("repositoryModal.name")).setDesc(t("repositoryModal.format")).addText(
-      (text) => text.setPlaceholder(t("settings.repository.placeholder")).setValue(this.value).onChange((value) => {
+    this.contentEl.createEl("p", { text: t2(this.descriptionKey) });
+    new import_obsidian3.Setting(this.contentEl).setName(t2("repositoryModal.name")).setDesc(t2("repositoryModal.format")).addText(
+      (text) => text.setPlaceholder(t2("settings.repository.placeholder")).setValue(this.value).onChange((value) => {
         this.value = value.trim();
       })
     );
     new import_obsidian3.Setting(this.contentEl).addButton(
-      (button) => button.setButtonText(t("common.continue")).setCta().onClick(() => this.finish(this.value))
+      (button) => button.setButtonText(t2("common.continue")).setCta().onClick(() => this.finish(this.value))
     ).addButton(
-      (button) => button.setButtonText(t("common.cancel")).onClick(() => this.finish(null))
+      (button) => button.setButtonText(t2("common.cancel")).onClick(() => this.finish(null))
     );
   }
   onOpen() {
@@ -5328,7 +5354,7 @@ function runProcess(executable, args, options = {}) {
   });
 }
 function humanizeProcessOutput(output, language = "zh-CN") {
-  const t = createTranslator(language);
+  const t2 = createTranslator(language);
   return String(output || "").split(/\r?\n/).map((line) => {
     const normalized = line.trim();
     if (!normalized.startsWith(PROGRESS_PREFIX)) {
@@ -5338,7 +5364,7 @@ function humanizeProcessOutput(output, language = "zh-CN") {
       const event = JSON.parse(normalized.slice(PROGRESS_PREFIX.length));
       const params = { ...event.params || {} };
       if (params.mode === "strict" || params.mode === "compatible") {
-        params.mode = t(`export.mode.${params.mode}`);
+        params.mode = t2(`export.mode.${params.mode}`);
       }
       const stage = event.stageKey && hasTranslationKey(event.stageKey) ? translateDynamic(language, event.stageKey, params) : event.stage;
       const detail = event.detailKey && hasTranslationKey(event.detailKey) ? translateDynamic(language, event.detailKey, params) : event.detail;
@@ -5372,33 +5398,33 @@ var MdExportWordSettingTab = class extends import_obsidian3.PluginSettingTab {
   display() {
     const { containerEl } = this;
     const runtimeInstalling = this.plugin.isRuntimeInstalling();
-    const t = this.plugin.t.bind(this.plugin);
+    const t2 = this.plugin.t.bind(this.plugin);
     containerEl.empty();
-    containerEl.createEl("h2", { text: t("settings.title") });
+    containerEl.createEl("h2", { text: t2("settings.title") });
     addLanguageSetting(containerEl, this.plugin, () => this.display());
-    new import_obsidian3.Setting(containerEl).setName(t("settings.repository.name")).setDesc(t("settings.repository.desc")).addText((text) => {
-      text.setPlaceholder(t("settings.repository.placeholder")).setValue(this.plugin.getReleaseRepository()).setDisabled(runtimeInstalling).onChange(async (value) => {
+    new import_obsidian3.Setting(containerEl).setName(t2("settings.repository.name")).setDesc(t2("settings.repository.desc")).addText((text) => {
+      text.setPlaceholder(t2("settings.repository.placeholder")).setValue(this.plugin.getReleaseRepository()).setDisabled(runtimeInstalling).onChange(async (value) => {
         this.plugin.exportSettings.repository = value.trim();
         await this.plugin.saveData(this.plugin.exportSettings);
       });
     });
-    new import_obsidian3.Setting(containerEl).setName(t("settings.autoOpen.name")).setDesc(t("settings.autoOpen.desc")).addToggle(
+    new import_obsidian3.Setting(containerEl).setName(t2("settings.autoOpen.name")).setDesc(t2("settings.autoOpen.desc")).addToggle(
       (toggle) => toggle.setValue(this.plugin.exportSettings.autoOpen !== false).onChange(async (value) => {
         this.plugin.exportSettings.autoOpen = value;
         await this.plugin.saveData(this.plugin.exportSettings);
       })
     );
-    new import_obsidian3.Setting(containerEl).setName(t("settings.scrollSync.name")).setDesc(t("settings.scrollSync.desc")).addToggle(
+    new import_obsidian3.Setting(containerEl).setName(t2("settings.scrollSync.name")).setDesc(t2("settings.scrollSync.desc")).addToggle(
       (toggle) => toggle.setValue(this.plugin.exportSettings.scrollSync === true).onChange(async (value) => {
         this.plugin.exportSettings.scrollSync = value;
         await this.plugin.saveData(this.plugin.exportSettings);
       })
     );
     const detectedTarget = detectedRuntimeTargetId();
-    new import_obsidian3.Setting(containerEl).setName(t("settings.runtimePlatform.name")).setDesc(t("settings.runtimePlatform.desc")).addDropdown((dropdown) => {
+    new import_obsidian3.Setting(containerEl).setName(t2("settings.runtimePlatform.name")).setDesc(t2("settings.runtimePlatform.desc")).addDropdown((dropdown) => {
       dropdown.addOption(
         "auto",
-        t("settings.runtimePlatform.auto", {
+        t2("settings.runtimePlatform.auto", {
           target: detectedTarget ? RUNTIME_TARGETS[detectedTarget].label : `${process.platform}/${process.arch}`
         })
       );
@@ -5411,11 +5437,11 @@ var MdExportWordSettingTab = class extends import_obsidian3.PluginSettingTab {
         this.display();
       });
     });
-    new import_obsidian3.Setting(containerEl).setName(t("settings.runtime.name")).setDesc(
-      runtimeInstalling ? t("settings.runtime.installingDesc") : this.plugin.runtimeStatusText()
+    new import_obsidian3.Setting(containerEl).setName(t2("settings.runtime.name")).setDesc(
+      runtimeInstalling ? t2("settings.runtime.installingDesc") : this.plugin.runtimeStatusText()
     ).addButton((button) => {
       button.setButtonText(
-        runtimeInstalling ? t("settings.runtime.installing") : t("settings.runtime.installOrRepair")
+        runtimeInstalling ? t2("settings.runtime.installing") : t2("settings.runtime.installOrRepair")
       ).setCta().setDisabled(runtimeInstalling).onClick(async () => {
         const installPromise = this.plugin.installRuntime();
         this.display();
@@ -5426,7 +5452,7 @@ var MdExportWordSettingTab = class extends import_obsidian3.PluginSettingTab {
         }
       });
     }).addButton((button) => {
-      button.setButtonText(t("settings.runtime.doctor")).setDisabled(runtimeInstalling).onClick(async () => {
+      button.setButtonText(t2("settings.runtime.doctor")).setDisabled(runtimeInstalling).onClick(async () => {
         await this.plugin.runDoctor();
         this.display();
       });
@@ -5454,9 +5480,9 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       this.app.workspace.on("editor-menu", (menu) => {
         const file = this.app.workspace.getActiveFile();
         if (!file || file.extension?.toLowerCase() !== "md") return;
-        const t = this.t.bind(this);
+        const t2 = this.t.bind(this);
         menu.addItem(
-          (item) => item.setTitle(t("preview.editorMenu.name")).setIcon("eye").onClick(() => {
+          (item) => item.setTitle(t2("preview.editorMenu.name")).setIcon("eye").onClick(() => {
             void runExportPreview(this, file, null).catch((error) => {
               new import_obsidian3.Notice(error?.message || String(error));
             });
@@ -5512,10 +5538,10 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         this.removeCommand(commandId);
       }
     }
-    const t = this.t.bind(this);
+    const t2 = this.t.bind(this);
     this.addCommand({
       id: "export-current-markdown-to-word",
-      name: t("command.exportKeepFigures"),
+      name: t2("command.exportKeepFigures"),
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const canExport = Boolean(
@@ -5531,7 +5557,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     });
     this.addCommand({
       id: "export-current-markdown-to-word-with-figure-reflow",
-      name: t("command.exportReflowFigures"),
+      name: t2("command.exportReflowFigures"),
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const canExport = Boolean(
@@ -5547,7 +5573,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     });
     this.addCommand({
       id: "export-preview",
-      name: t("command.exportPreview"),
+      name: t2("command.exportPreview"),
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const canPreview = Boolean(
@@ -5563,7 +5589,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     });
     this.addCommand({
       id: "export-companion-bibliography",
-      name: t("command.companionBibliography"),
+      name: t2("command.companionBibliography"),
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const canRun = Boolean(
@@ -5577,7 +5603,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     });
     this.addCommand({
       id: "reapply-blue-zotero-citations",
-      name: t("command.reapplyBlueCitations"),
+      name: t2("command.reapplyBlueCitations"),
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const canRecolor = Boolean(
@@ -5591,14 +5617,14 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     });
     this.addCommand({
       id: "install-or-repair-runtime",
-      name: t("command.installRuntime"),
+      name: t2("command.installRuntime"),
       callback: () => {
         void this.installRuntime();
       }
     });
     this.addCommand({
       id: "check-runtime",
-      name: t("command.checkRuntime"),
+      name: t2("command.checkRuntime"),
       callback: () => {
         void this.runDoctor();
       }
@@ -5636,22 +5662,22 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     return detected ? RUNTIME_TARGETS[detected] : null;
   }
   runtimeCompatibilityError(target) {
-    const t = this.t.bind(this);
+    const t2 = this.t.bind(this);
     if (!target) {
-      return t("runtime.compatibility.unsupported", {
+      return t2("runtime.compatibility.unsupported", {
         platform: process.platform,
         arch: process.arch
       });
     }
     if (target.nodePlatform !== process.platform) {
-      return t("runtime.compatibility.platformMismatch", {
+      return t2("runtime.compatibility.platformMismatch", {
         target: target.label,
         platform: process.platform,
         arch: process.arch
       });
     }
     if (target.nodeArch !== process.arch && !(process.platform === "darwin" && process.arch === "arm64" && target.nodeArch === "x64")) {
-      return t("runtime.compatibility.archMismatch", {
+      return t2("runtime.compatibility.archMismatch", {
         target: target.label,
         arch: process.arch
       });
@@ -5817,18 +5843,18 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     );
   }
   async installRuntimeOnce() {
-    const t = this.t.bind(this);
+    const t2 = this.t.bind(this);
     const target = this.getRuntimeTarget();
     const compatibilityError = this.runtimeCompatibilityError(target);
     if (compatibilityError) {
-      new import_obsidian3.Notice(t("runtime.install.cannotInstall", {
+      new import_obsidian3.Notice(t2("runtime.install.cannotInstall", {
         message: compatibilityError
       }), 12e3);
       return false;
     }
     const pluginRoot = this.getPluginRoot();
     if (!pluginRoot) {
-      new import_obsidian3.Notice(t("runtime.install.noLocalFs"));
+      new import_obsidian3.Notice(t2("runtime.install.noLocalFs"));
       return false;
     }
     let repository = this.getReleaseRepository();
@@ -5836,18 +5862,18 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
         repository = await this.askRepository(repository);
         if (!repository) {
-          new import_obsidian3.Notice(t("runtime.install.cancelled"));
+          new import_obsidian3.Notice(t2("runtime.install.cancelled"));
           return false;
         }
         if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
-          new import_obsidian3.Notice(t("runtime.install.invalidRepository"), 1e4);
+          new import_obsidian3.Notice(t2("runtime.install.invalidRepository"), 1e4);
           return false;
         }
         this.exportSettings.repository = repository;
         await this.saveData(this.exportSettings);
       }
     } catch (error) {
-      new import_obsidian3.Notice(t("runtime.install.saveRepositoryFailed", {
+      new import_obsidian3.Notice(t2("runtime.install.saveRepositoryFailed", {
         message: errorMessage2(error)
       }), 12e3);
       return false;
@@ -5859,7 +5885,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     let workspace = null;
     let installLock = null;
     let progressStageCode = "prepare";
-    let progressStage = t("runtime.install.stage.prepare");
+    let progressStage = t2("runtime.install.stage.prepare");
     let progressDetail = "";
     let downloadModal = null;
     let downloadController = null;
@@ -5869,8 +5895,8 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     let rollbackSucceeded = false;
     const setProgress = (stageCode, stageKey, detailKey = "", params = {}) => {
       progressStageCode = stageCode;
-      progressStage = t(stageKey, params);
-      progressDetail = detailKey ? t(detailKey, params) : "";
+      progressStage = t2(stageKey, params);
+      progressDetail = detailKey ? t2(detailKey, params) : "";
       downloadModal?.setStage(stageKey, detailKey, params);
     };
     try {
@@ -5942,7 +5968,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       const archiveSize = finalizeDownloadedArchive(
         workspace,
         downloadResult.receivedBytes,
-        t
+        t2
       );
       fs5.mkdirSync(workspace.stagePath, { recursive: true });
       setProgress(
@@ -5968,7 +5994,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       );
       if (extractResult.code !== 0) {
         throw new Error(
-          extractResult.output.trim() || t("runtime.install.extractFailed", { code: extractResult.code })
+          extractResult.output.trim() || t2("runtime.install.extractFailed", { code: extractResult.code })
         );
       }
       setProgress(
@@ -5982,16 +6008,16 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         RUNTIME_MANIFEST
       );
       if (!fs5.existsSync(payloadManifestPath)) {
-        throw new Error(t("runtime.install.manifestMissing"));
+        throw new Error(t2("runtime.install.manifestMissing"));
       }
       const payloadManifest = JSON.parse(
         fs5.readFileSync(payloadManifestPath, "utf8")
       );
       if (payloadManifest.version !== version || payloadManifest.platform !== target.id) {
         throw new Error(
-          t("runtime.install.packageMismatch", {
-            version: payloadManifest.version || t("common.unknown"),
-            platform: payloadManifest.platform || t("common.unknown")
+          t2("runtime.install.packageMismatch", {
+            version: payloadManifest.version || t2("common.unknown"),
+            platform: payloadManifest.platform || t2("common.unknown")
           })
         );
       }
@@ -6058,7 +6084,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       }
       if (setupResult.code !== 0) {
         throw new Error(
-          setupResult.output.trim() || t("runtime.install.pythonFailed", { code: setupResult.code })
+          setupResult.output.trim() || t2("runtime.install.pythonFailed", { code: setupResult.code })
         );
       }
       setProgress(
@@ -6073,7 +6099,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       this.ensureTemplateLibrary();
       committed = true;
       downloadModal?.completeInstall();
-      new import_obsidian3.Notice(t("runtime.install.complete", { status: status.message }), 1e4);
+      new import_obsidian3.Notice(t2("runtime.install.complete", { status: status.message }), 1e4);
       return true;
     } catch (error) {
       if (committed) {
@@ -6082,7 +6108,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       }
       if (error instanceof RuntimeDownloadError && error.code === "ABORTED") {
         downloadModal?.setCancelled();
-        new import_obsidian3.Notice(t("runtimeDownload.cancelled"), 1e4);
+        new import_obsidian3.Notice(t2("runtimeDownload.cancelled"), 1e4);
       }
       const failureMessage = error instanceof RuntimeDownloadError ? localizedRuntimeDownloadError(this, error, version, target.asset) : errorMessage2(error);
       let recoveryMessage = "";
@@ -6092,7 +6118,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         }
         if (oldRuntimeBackedUp) {
           if (!workspace || !fs5.existsSync(workspace.backupPath)) {
-            throw new Error(t("runtime.install.backupMissing"));
+            throw new Error(t2("runtime.install.backupMissing"));
           }
           if (fs5.existsSync(runtimePath)) {
             fs5.rmSync(runtimePath, { recursive: true, force: true });
@@ -6101,21 +6127,21 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         }
         rollbackSucceeded = true;
       } catch (rollbackError) {
-        recoveryMessage = t("runtime.install.restoreFailed", {
+        recoveryMessage = t2("runtime.install.restoreFailed", {
           message: errorMessage2(rollbackError)
         });
       }
       if (error instanceof RuntimeInstallBusyError) {
-        new import_obsidian3.Notice(t("runtime.install.busy"), 1e4);
+        new import_obsidian3.Notice(t2("runtime.install.busy"), 1e4);
         return false;
       }
       if (error instanceof RuntimeDownloadError && error.code === "ABORTED") {
         return false;
       }
       const downloadFailure = ["checksum", "download", "validate-download"].includes(progressStageCode);
-      const retryHint = downloadFailure ? t("runtime.install.networkHint") : t("runtime.install.retryHint");
+      const retryHint = downloadFailure ? t2("runtime.install.networkHint") : t2("runtime.install.retryHint");
       const backupAvailable = !rollbackSucceeded && oldRuntimeBackedUp && workspace && fs5.existsSync(workspace.backupPath);
-      const backupHint = backupAvailable ? t("runtime.install.backupRetained", { path: workspace.backupPath }) : !rollbackSucceeded ? t("runtime.install.cleanupIncomplete") : "";
+      const backupHint = backupAvailable ? t2("runtime.install.backupRetained", { path: workspace.backupPath }) : !rollbackSucceeded ? t2("runtime.install.cleanupIncomplete") : "";
       if (!(error instanceof RuntimeDownloadError && error.code === "ABORTED")) {
         downloadModal?.fail(
           error,
@@ -6123,7 +6149,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         );
       }
       new import_obsidian3.Notice(
-        t("runtime.install.failed", {
+        t2("runtime.install.failed", {
           stage: progressStage,
           message: failureMessage,
           hint: `${retryHint}${backupHint}`,
@@ -6140,30 +6166,30 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       if (committed || rollbackSucceeded || !oldRuntimeBackedUp) {
         const cleanupError = removeTreeBestEffort(workspace?.root || null);
         if (cleanupError) {
-          console.warn(t("runtime.install.cleanupFailed", {
+          console.warn(t2("runtime.install.cleanupFailed", {
             message: errorMessage2(cleanupError)
           }));
         }
       }
       const lockError = releaseRuntimeInstallLock(installLock);
       if (lockError) {
-        console.warn(t("runtime.install.lockCleanupFailed", {
+        console.warn(t2("runtime.install.lockCleanupFailed", {
           message: errorMessage2(lockError)
         }));
       }
     }
   }
   async runDoctor() {
-    const t = this.t.bind(this);
+    const t2 = this.t.bind(this);
     const root = this.getRuntimeRoot();
     const status = this.runtimeStatus();
     if (!root || !status.ready) {
-      new import_obsidian3.Notice(t("runtime.doctor.notReady", { status: status.message }), 12e3);
+      new import_obsidian3.Notice(t2("runtime.doctor.notReady", { status: status.message }), 12e3);
       return false;
     }
     const runtimePaths = this.runtimePaths(root);
     if (!runtimePaths || !fs5.existsSync(runtimePaths.doctor) || !fs5.existsSync(runtimePaths.python)) {
-      new import_obsidian3.Notice(t("runtime.doctor.missing"));
+      new import_obsidian3.Notice(t2("runtime.doctor.missing"));
       return false;
     }
     const result = await runProcess(
@@ -6180,7 +6206,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     );
     const summary = result.output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(-6).join("\uFF1B");
     new import_obsidian3.Notice(
-      result.code === 0 ? t("runtime.doctor.passed", { summary }) : t("runtime.doctor.failed", { summary }),
+      result.code === 0 ? t2("runtime.doctor.passed", { summary }) : t2("runtime.doctor.failed", { summary }),
       15e3
     );
     return result.code === 0;
@@ -6214,10 +6240,10 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     });
   }
   async recolorWordCitationsForCurrentFile(file) {
-    const t = this.t.bind(this);
+    const t2 = this.t.bind(this);
     const adapter = this.app.vault.adapter;
     if (typeof adapter.getBasePath !== "function") {
-      new import_obsidian3.Notice(t("recolor.noLocalFs"));
+      new import_obsidian3.Notice(t2("recolor.noLocalFs"));
       return;
     }
     let runtimeStatus = this.runtimeStatus();
@@ -6229,7 +6255,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       runtimeStatus = this.runtimeStatus();
       if (!runtimeStatus.ready) {
         new import_obsidian3.Notice(
-          t("recolor.runtimeUnavailable", { status: runtimeStatus.message }),
+          t2("recolor.runtimeUnavailable", { status: runtimeStatus.message }),
           12e3
         );
         return;
@@ -6237,7 +6263,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     }
     const runtimePaths = this.runtimePaths(this.getRuntimeRoot());
     if (!runtimePaths || !fs5.existsSync(runtimePaths.python) || !fs5.existsSync(runtimePaths.recolor)) {
-      new import_obsidian3.Notice(t("recolor.toolMissing"));
+      new import_obsidian3.Notice(t2("recolor.toolMissing"));
       return;
     }
     const markdownPath = path5.join(adapter.getBasePath(), file.path);
@@ -6260,22 +6286,22 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       }).sort((a, b) => b.modified.getTime() - a.modified.getTime());
     } catch (error) {
       new import_obsidian3.Notice(
-        t("recolor.readFolderFailed", { message: errorMessage2(error) }),
+        t2("recolor.readFolderFailed", { message: errorMessage2(error) }),
         1e4
       );
       return;
     }
     if (!wordFiles.length) {
-      new import_obsidian3.Notice(t("recolor.noFiles"));
+      new import_obsidian3.Notice(t2("recolor.noFiles"));
       return;
     }
     const selectedPath = await this.selectWordFile(wordFiles);
     if (!selectedPath) {
-      new import_obsidian3.Notice(t("recolor.cancelled"));
+      new import_obsidian3.Notice(t2("recolor.cancelled"));
       return;
     }
     if (!fs5.existsSync(selectedPath)) {
-      new import_obsidian3.Notice(t("recolor.fileMissing", { path: selectedPath }), 1e4);
+      new import_obsidian3.Notice(t2("recolor.fileMissing", { path: selectedPath }), 1e4);
       return;
     }
     const requestedOutput = path5.join(
@@ -6305,8 +6331,8 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     progressModal.open();
     progressModal.updateProgress(
       1,
-      t("recolor.launchStage"),
-      t("recolor.launchDetail"),
+      t2("recolor.launchStage"),
+      t2("recolor.launchDetail"),
       "info",
       {
         stageKey: "recolor.launchStage",
@@ -6366,7 +6392,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     child.stderr.on("data", (data) => collectOutput(data, "stderr"));
     child.once("error", (error) => {
       failedToStart = true;
-      const launchError = t("recolor.launchFailed", {
+      const launchError = t2("recolor.launchFailed", {
         message: errorMessage2(error)
       });
       output += `
@@ -6398,7 +6424,7 @@ ${launchError}
           }
         }
         progressModal.complete(wordName);
-        new import_obsidian3.Notice(t("recolor.completed", { file: wordName }), 1e4);
+        new import_obsidian3.Notice(t2("recolor.completed", { file: wordName }), 1e4);
         return;
       }
       try {
@@ -6410,23 +6436,23 @@ ${launchError}
       } catch {
       }
       const details = humanizeProcessOutput(output, this.getLanguage()).split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(-4).join(this.getLanguage() === "en" ? "; " : "\uFF1B");
-      const failure = details ? t("recolor.failedWithDetails", { code, details }) : t("recolor.failedWithCode", { code });
+      const failure = details ? t2("recolor.failedWithDetails", { code, details }) : t2("recolor.failedWithCode", { code });
       progressModal.fail(
         failure,
         failureLogPath
       );
       new import_obsidian3.Notice(failure, 12e3);
     });
-    new import_obsidian3.Notice(t("recolor.running", { file: path5.basename(outputPath) }), 8e3);
+    new import_obsidian3.Notice(t2("recolor.running", { file: path5.basename(outputPath) }), 8e3);
   }
   // 随稿文献库：把当前笔记引用到的条目从源文献库抽成 <笔记名>.bib，放在
   // 笔记旁边。库同步到哪台机器，预览就能在那台机器渲染引用——不要求
   // 使用者装有作者的 Zotero。
   async generateCompanionBibliography(file) {
-    const t = this.t.bind(this);
+    const t2 = this.t.bind(this);
     const adapter = this.app.vault.adapter;
     if (typeof adapter.getBasePath !== "function") {
-      new import_obsidian3.Notice(t("export.noLocalFs"));
+      new import_obsidian3.Notice(t2("export.noLocalFs"));
       return;
     }
     const vaultRoot = adapter.getBasePath();
@@ -6435,12 +6461,12 @@ ${launchError}
     try {
       source = await this.app.vault.cachedRead(file);
     } catch (error) {
-      new import_obsidian3.Notice(t("export.readMarkdownFailed", { message: errorMessage2(error) }));
+      new import_obsidian3.Notice(t2("export.readMarkdownFailed", { message: errorMessage2(error) }));
       return;
     }
     const keys = extractCitedKeys(source);
     if (!keys.length) {
-      new import_obsidian3.Notice(t("preview.companionBib.none"));
+      new import_obsidian3.Notice(t2("preview.companionBib.none"));
       return;
     }
     const cache = this.app.metadataCache.getFileCache(file);
@@ -6455,40 +6481,40 @@ ${launchError}
       }
     }
     if (!sourceBib) {
-      new import_obsidian3.Notice(t("preview.companionBib.noSource"), 12e3);
+      new import_obsidian3.Notice(t2("preview.companionBib.noSource"), 12e3);
       return;
     }
     let bibText = "";
     try {
       bibText = fs5.readFileSync(sourceBib, "utf8");
     } catch (error) {
-      new import_obsidian3.Notice(t("preview.companionBib.readFailed", { message: errorMessage2(error) }), 12e3);
+      new import_obsidian3.Notice(t2("preview.companionBib.readFailed", { message: errorMessage2(error) }), 12e3);
       return;
     }
     const { text, found, missing } = extractBibEntries(bibText, keys);
     if (!found.length) {
-      new import_obsidian3.Notice(t("preview.companionBib.noMatch", { source: sourceBib }), 12e3);
+      new import_obsidian3.Notice(t2("preview.companionBib.noMatch", { source: sourceBib }), 12e3);
       return;
     }
     const outPath = path5.join(path5.dirname(markdownPath), file.basename + ".bib");
     fs5.writeFileSync(outPath, text + "\n", "utf8");
-    const missingPart = missing.length ? t("preview.companionBib.missingPart", { missing: missing.slice(0, 5).join(", "), count: missing.length }) : "";
-    const hint = !frontmatter.bibliography ? t("preview.companionBib.frontmatterHint", { relative: file.basename + ".bib" }) : "";
+    const missingPart = missing.length ? t2("preview.companionBib.missingPart", { missing: missing.slice(0, 5).join(", "), count: missing.length }) : "";
+    const hint = !frontmatter.bibliography ? t2("preview.companionBib.frontmatterHint", { relative: file.basename + ".bib" }) : "";
     new import_obsidian3.Notice(
-      t("preview.companionBib.done", { file: file.basename + ".bib", found: found.length }) + missingPart + hint,
+      t2("preview.companionBib.done", { file: file.basename + ".bib", found: found.length }) + missingPart + hint,
       2e4
     );
   }
   async exportCurrentFile(file, options = {}) {
-    const t = this.t.bind(this);
+    const t2 = this.t.bind(this);
     const exportMode = await this.selectExportMode();
     if (!exportMode) {
-      new import_obsidian3.Notice(t("export.cancelled"));
+      new import_obsidian3.Notice(t2("export.cancelled"));
       return;
     }
     const adapter = this.app.vault.adapter;
     if (typeof adapter.getBasePath !== "function") {
-      new import_obsidian3.Notice(t("export.noLocalFs"));
+      new import_obsidian3.Notice(t2("export.noLocalFs"));
       return;
     }
     const vaultPath = adapter.getBasePath();
@@ -6498,14 +6524,14 @@ ${launchError}
       markdownSource = await this.app.vault.cachedRead(file);
     } catch (error) {
       new import_obsidian3.Notice(
-        t("export.readMarkdownFailed", { message: errorMessage2(error) })
+        t2("export.readMarkdownFailed", { message: errorMessage2(error) })
       );
       return;
     }
     const defaultOutputName = safeDefaultOutputBaseName(
       markdownArticleTitle(markdownSource, file.basename),
       file.basename,
-      t
+      t2
     );
     let runtimeStatus = this.runtimeStatus();
     if (!runtimeStatus.ready) {
@@ -6516,7 +6542,7 @@ ${launchError}
       runtimeStatus = this.runtimeStatus();
       if (!runtimeStatus.ready) {
         new import_obsidian3.Notice(
-          t("export.runtimeUnavailable", { status: runtimeStatus.message }),
+          t2("export.runtimeUnavailable", { status: runtimeStatus.message }),
           12e3
         );
         return;
@@ -6526,11 +6552,11 @@ ${launchError}
     const runtimePaths = this.runtimePaths(pandocRoot);
     const templateDir = this.ensureTemplateLibrary();
     if (!templateDir) {
-      new import_obsidian3.Notice(t("export.templateDirectoryFailed"));
+      new import_obsidian3.Notice(t2("export.templateDirectoryFailed"));
       return;
     }
     if (!runtimePaths || !fs5.existsSync(runtimePaths.python) || !fs5.existsSync(runtimePaths.exporter)) {
-      new import_obsidian3.Notice(t("export.pythonMissing"));
+      new import_obsidian3.Notice(t2("export.pythonMissing"));
       return;
     }
     let templateFiles = [];
@@ -6540,12 +6566,12 @@ ${launchError}
       ).sort((a, b) => a.localeCompare(b, "zh-CN"));
     } catch (error) {
       new import_obsidian3.Notice(
-        t("export.readTemplatesFailed", { message: errorMessage2(error) })
+        t2("export.readTemplatesFailed", { message: errorMessage2(error) })
       );
       return;
     }
     if (!templateFiles.length) {
-      new import_obsidian3.Notice(t("export.noTemplates", { path: templateDir }));
+      new import_obsidian3.Notice(t2("export.noTemplates", { path: templateDir }));
       return;
     }
     const citationViewPlugin = this.app.plugins.plugins["paper-caption-preview"];
@@ -6571,7 +6597,7 @@ ${launchError}
       }
     );
     if (!formatSelection) {
-      new import_obsidian3.Notice(t("export.cancelled"));
+      new import_obsidian3.Notice(t2("export.cancelled"));
       return;
     }
     const templatePath = path5.join(
@@ -6579,7 +6605,7 @@ ${launchError}
       formatSelection.templateFile
     );
     if (!fs5.existsSync(templatePath)) {
-      new import_obsidian3.Notice(t("export.templateMissing", { path: templatePath }));
+      new import_obsidian3.Notice(t2("export.templateMissing", { path: templatePath }));
       return;
     }
     if (formatSelection.savePreset) {
@@ -6590,7 +6616,7 @@ ${launchError}
       };
       await this.saveData(this.exportSettings);
       new import_obsidian3.Notice(
-        t("export.presetSaved", { name: formatSelection.presetName })
+        t2("export.presetSaved", { name: formatSelection.presetName })
       );
     }
     const requestedOutputPath = path5.join(
@@ -6600,7 +6626,7 @@ ${launchError}
     const outputPath = uniqueOutputPath(requestedOutputPath);
     if (outputPath !== requestedOutputPath) {
       new import_obsidian3.Notice(
-        t("export.outputRenamed", { file: path5.basename(outputPath) }),
+        t2("export.outputRenamed", { file: path5.basename(outputPath) }),
         1e4
       );
     }
@@ -6618,11 +6644,11 @@ ${launchError}
     }
     const progressModal = new ExportProgressModal(this, file.name);
     progressModal.open();
-    const modeLabel = t(`export.mode.${exportMode}`);
+    const modeLabel = t2(`export.mode.${exportMode}`);
     progressModal.updateProgress(
       1,
-      t("export.launchStage"),
-      t("export.launchDetail", {
+      t2("export.launchStage"),
+      t2("export.launchDetail", {
         mode: modeLabel,
         format: formatSelection.displayName
       }),
@@ -6703,7 +6729,7 @@ ${launchError}
     });
     child.once("error", (error) => {
       failedToStart = true;
-      const launchError = t("export.launchFailed", {
+      const launchError = t2("export.launchFailed", {
         message: errorMessage2(error)
       });
       output += `
@@ -6735,7 +6761,7 @@ ${launchError}
           }
         }
         progressModal.complete(wordName);
-        new import_obsidian3.Notice(t("export.completed", { file: wordName }), 8e3);
+        new import_obsidian3.Notice(t2("export.completed", { file: wordName }), 8e3);
         return;
       }
       try {
@@ -6747,7 +6773,7 @@ ${launchError}
       } catch {
       }
       const details = humanizeProcessOutput(output, this.getLanguage()).split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(-4).join(this.getLanguage() === "en" ? "; " : "\uFF1B");
-      const failure = details ? t("export.failedWithDetails", { code, details }) : t("export.failedWithCode", { code });
+      const failure = details ? t2("export.failedWithDetails", { code, details }) : t2("export.failedWithCode", { code });
       progressModal.fail(
         failure,
         failureLogPath
@@ -6756,7 +6782,7 @@ ${launchError}
     });
     child.stdin.end();
     new import_obsidian3.Notice(
-      t("export.running", {
+      t2("export.running", {
         mode: modeLabel,
         format: formatSelection.displayName,
         file: path5.basename(outputPath)

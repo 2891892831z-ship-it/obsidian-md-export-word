@@ -545,6 +545,31 @@ export class ExportPreviewView extends ItemView {
       }
       prevLeftover = avail - used;
     }
+    // 完整性校验：重排后所有节点必须按原始顺序、恰好出现一次。
+    // 切分/回填/空页丢弃叠加后一旦出现乱序或丢失，立即回退安全分页
+    // （按原始顺序整块分配，牺牲切分保内容），不再让问题内容呈现。
+    const posIndex = new Map(nodes.map((n, i) => [n, i]));
+    const seen = new Set();
+    const seq = [];
+    let ordered = true;
+    let prevIdx = -1;
+    for (const c of containers) {
+      for (const child of Array.from(c.children)) {
+        const i = posIndex.get(child);
+        if (i === undefined || seen.has(i)) { ordered = false; continue; }
+        seen.add(i);
+        if (i <= prevIdx) ordered = false;
+        prevIdx = i;
+        seq.push(i);
+      }
+    }
+    if (!ordered || seen.size !== nodes.length) {
+      new Notice(t("preview.orderSafetyFallback"), 12000);
+      // 安全模式：按原始顺序与原始分组重新分配（不做切分/回填/孤行处理）
+      for (let p = 0; p < pageGroups.length; p++) {
+        for (const index of pageGroups[p]) containers[p].appendChild(nodes[index]);
+      }
+    }
     // 页码（近似页序，与 Word 实际分页可能有差异）
     for (let p = 0; p < containers.length; p++) {
       const pageEl = containers[p].parentNode;
