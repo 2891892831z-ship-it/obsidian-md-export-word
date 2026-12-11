@@ -146,11 +146,13 @@ check("② 表注按小字号渲染（表注字号回归）", () => {
 });
 
 check("③ 英文条目 等→et al.（引用语言回归）", () => {
-  const fixed = lib.applyCitationLanguageFix(
+  const { document } = parseHTML(
     '<span class="citation" data-cites="Marfurt1998">（Marfurt K 等, 1998）</span>' +
     '<span class="citation" data-cites="Cao2022">（Cao Q 等, 2022）</span>' +
     '<span class="citation" data-cites="Tao2024">（陶士振 等, 2024）</span>'
   );
+  lib.fixCitationLanguageDoc(document);
+  const fixed = document.toString();
   assert.ok(fixed.includes("Marfurt K et al., 1998"), "拉丁条目应改为 et al.");
   assert.ok(fixed.includes("Cao Q et al., 2022"), "拼音作者条目应改为 et al.（占比判定会误判为中文）");
   assert.ok(fixed.includes("陶士振 等, 2024"), "中文条目保持 等");
@@ -693,10 +695,33 @@ check("⑳ 等/et al. 按语言字段逐条修正（中文被换掉回归）", (
     '(<a href="#ref-Guo2024" class="mew-cite-item" data-key="Guo2024">郭刚 et al., 2024</a>; ' +
     '<a href="#ref-Chen2020" class="mew-cite-item" data-key="Chen2020">Chen J 等, 2020</a>)</span>';
   const langMap = new Map([["guo2024", "chinese"], ["chen2020", "english"]]);
-  const out = lib.applyCitationLanguageFix(rendered, langMap);
+  const { document } = parseHTML(rendered);
+  lib.fixCitationLanguageDoc(document, langMap);
+  const out = document.toString();
   assert.ok(out.includes("郭刚 等, 2024"), "中文条目误渲染的 et al. 应回改为 等");
   assert.ok(out.includes("Chen J et al., 2020"), "英文条目应为 et al.");
   assert.ok(!out.includes("郭刚 et al."), "中文条目不应残留 et al.");
+});
+
+check("英文稿的引用括号和作者省略词随稿件语言，保留引文链接与书目题名", () => {
+  const { document } = parseHTML(
+    '<html lang="en-US"><head></head><body><p>正文（保留） <span data-cites="cn en" class="citation">（ ' +
+    '<a href="#ref-en"><i>Smith</i> <b>等</b>, 2020</a>; ' +
+    '<a href="#ref-cn">郭刚等，2024</a> ）</span>.</p>' +
+    '<p><span class="citation" data-cites="cn">郭刚 等（2024）</span></p>' +
+    '<div id="refs"><div id="ref-cn" class="csl-entry">郭刚, <i>等</i>. 2024. <a>分级：一等。正文（原样）.</a></div>' +
+    '<div id="ref-en" class="csl-entry">Smith J 等, 2020. A title mentioning “et al.”</div></div></body></html>'
+  );
+  const map = new Map([["cn", "chinese"], ["en", "english"]]);
+  lib.fixCitationLanguageDoc(document, map);
+  lib.fixCitationLanguageDoc(document, map);
+  assert.equal(document.querySelector("p").textContent, "正文（保留） (Smith et al., 2020; 郭刚 et al.，2024).");
+  assert.equal(document.querySelector('[href="#ref-en"] i').textContent, "Smith");
+  assert.equal(document.querySelector('[href="#ref-en"] b').textContent, "et al.");
+  assert.equal(document.querySelector("p:nth-child(2) .citation").textContent, "郭刚 et al. (2024)");
+  assert.equal(document.getElementById("ref-cn").textContent, "郭刚, et al. 2024. 分级：一等。正文（原样）.");
+  assert.equal(document.getElementById("ref-en").textContent, "Smith J et al., 2020. A title mentioning “et al.”");
+  assert.match(lib.buildPreviewCss({ doc_language: "en" }), /\.citation a\{font-family:'Times New Roman',serif;/);
 });
 
 check("㉑ 点击判定：普通点击必须拦截且不跳转（空白回归）", () => {

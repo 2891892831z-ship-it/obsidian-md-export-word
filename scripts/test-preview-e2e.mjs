@@ -81,11 +81,11 @@ const langMap = lib.parseBibLanguages(fs.readFileSync(bib, "utf8"));
 assert.ok(langMap.get(KEYS.guo.toLowerCase()) === "chinese", "bib 解析：郭刚应为 chinese");
 assert.ok(langMap.get(KEYS.ballentine.toLowerCase()) === "english", "bib 解析：Ballentine 应为 english");
 html = lib.annotateCitationAnchors(html);
-html = lib.applyCitationLanguageFix(html, langMap);
 
 const { document } = parseHTML(
   "<!DOCTYPE html><html><head></head><body>" + html + "</body></html>"
 );
+lib.fixCitationLanguageDoc(document, langMap);
 
 let failures = 0;
 function check(name, fn) {

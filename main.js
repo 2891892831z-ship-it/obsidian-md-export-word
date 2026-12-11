@@ -2901,6 +2901,8 @@ function previewWordSnapshot(source, imageFiles, config = {}) {
   snapshot.head.prepend(meta);
   const prefix = "MEW" + (0, import_node_crypto2.randomUUID)().replaceAll("-", "") + "_";
   const pageStyle = win.getComputedStyle(pages[0].parentElement);
+  const westernFont = config.western_font || "Times New Roman";
+  const english = /^en(?:[-_]|$)/i.test(source.documentElement.lang || config.document_language || "");
   const margins = Object.fromEntries(["top", "right", "bottom", "left"].map((side) => [
     side,
     parseFloat(pageStyle.getPropertyValue("padding-" + side))
@@ -2910,8 +2912,8 @@ function previewWordSnapshot(source, imageFiles, config = {}) {
     margins,
     pageCount: pages.length,
     title: source.querySelector(".mew-page h1.title")?.textContent?.trim() || "",
-    westernFont: config.western_font || "Times New Roman",
-    eastAsiaFont: config.east_asia_font || (config.document_language === "en-US" ? "Times New Roman" : "\u5B8B\u4F53"),
+    westernFont,
+    eastAsiaFont: english ? westernFont : config.east_asia_font || "\u5B8B\u4F53",
     paragraphStyles: {},
     characterStyles: {},
     images: [],
@@ -3450,34 +3452,6 @@ function resolvePreviewImages(doc, sourcePath, vaultRoot, makeResourceUrl) {
     if (url) image.setAttribute("src", url);
   }
 }
-function applyCitationLanguageFix(html, langMap) {
-  return html.replace(/(<span\s+class="citation"[^>]*>)([\s\S]*?)(<\/span>)/gi, (match, head, body, tail) => {
-    if (!body.includes("\u7B49") && !body.includes("et al.")) return match;
-    const getLang = (key) => langMap && typeof langMap.get === "function" ? langMap.get(String(key || "").toLowerCase()) : void 0;
-    let out = "";
-    let last = 0;
-    const anchorRe = /<a\b[^>]*class="mew-cite-item"[^>]*data-key="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
-    let am;
-    while (am = anchorRe.exec(body)) {
-      out += fixLegacySegmentText(body.slice(last, am.index));
-      out += am[0].slice(0, am[0].indexOf(">") + 1) + fixItemLanguageText(am[2], getLang(am[1])) + "</a>";
-      last = am.index + am[0].length;
-    }
-    out += fixLegacySegmentText(body.slice(last));
-    return head + out + tail;
-  });
-}
-function fixItemLanguageText(text, langRaw) {
-  if (!text.includes("\u7B49") && !text.includes("et al.")) return text;
-  const plain = text.replace(/<[^>]*>/g, "");
-  if (!plain.trim()) return text;
-  const type = entryLanguageType(langRaw, plain);
-  return normalizeAuthorOmission(text, type);
-}
-function fixLegacySegmentText(segment) {
-  if (!segment.includes("\u7B49") && !segment.includes("et al.")) return segment;
-  return segment.split(/(;)/).map((part) => !part || part === ";" ? part : fixItemLanguageText(part, void 0)).join("");
-}
 function applyTableNoteStyle(html) {
   return html.replace(/<p>((?:<[^>]+>\s*)*注[：:])/g, (_m, head) => '<p class="mew-table-note">' + head);
 }
@@ -3570,25 +3544,82 @@ function fixResidualCrossrefsDoc(doc, labelNumbers, labelTitles) {
     );
   }
 }
-function normalizeAuthorOmission(text, type) {
-  return type === "zh" ? text.replace(/\bet\s+al\./gi, "\u7B49") : text.replace(/(^|\s)等(?=\s*(?:[,，.．。;；)）]|$))/g, "$1et al.");
+function editCitationText(element, findEdits) {
+  const walker = element.ownerDocument.createTreeWalker(element, 4);
+  const runs = [];
+  let text = "";
+  let node;
+  while (node = walker.nextNode()) {
+    if (!node.nodeValue) continue;
+    runs.push({ node, start: text.length, end: text.length + node.nodeValue.length });
+    text += node.nodeValue;
+  }
+  for (const { index, length, replacement } of findEdits(text).reverse()) {
+    const end = index + length;
+    for (const run2 of runs) {
+      if (run2.end <= index) continue;
+      if (run2.start >= end) break;
+      const left = Math.max(0, index - run2.start);
+      const right = Math.min(run2.end, end) - run2.start;
+      run2.node.nodeValue = run2.node.nodeValue.slice(0, left) + (run2.start <= index ? replacement : "") + run2.node.nodeValue.slice(right);
+    }
+  }
 }
+var CHINESE_OMISSION = /(?<![^\s,，、(（\p{L}])等(?=\s*(?:[,，.．。;；()（）]|[12]\d{3}\b|$))[.．。]?/gu;
+var WESTERN_OMISSION = /\bet\s+al\./gi;
 function fixCitationLanguageDoc(doc, langMap) {
-  const references = [...doc.querySelectorAll("div#refs .csl-entry")];
-  const citations = [...doc.querySelectorAll('.citation a[href^="#ref-"]')];
-  for (const element of [...references, ...citations]) {
-    const id = element.getAttribute("href")?.slice(1) || element.closest('[id^="ref-"]')?.id || "";
-    let key = id.replace(/^ref-/, "");
+  const english = /^en(?:[-_]|$)/i.test(doc.documentElement?.getAttribute("lang") || "");
+  const entryLanguage = (key, text) => {
     try {
       key = decodeURIComponent(key);
     } catch {
     }
-    const type = entryLanguageType(langMap?.get(key.toLowerCase()), element.textContent || "");
-    const walker = doc.createTreeWalker(element, 4);
-    let node;
-    while (node = walker.nextNode()) {
-      node.nodeValue = normalizeAuthorOmission(node.nodeValue, type);
+    return entryLanguageType(
+      langMap?.get(key.toLowerCase()),
+      text.replace(CHINESE_OMISSION, "").replace(WESTERN_OMISSION, "")
+    );
+  };
+  const omissionEdits = (text, type, offset = 0) => Array.from(
+    text.matchAll(type === "zh" ? WESTERN_OMISSION : CHINESE_OMISSION),
+    (match) => ({
+      index: offset + match.index,
+      length: match[0].length,
+      replacement: type === "zh" ? "\u7B49" : /\p{L}/u.test(text[match.index - 1] || "") ? " et al." : "et al."
+    })
+  );
+  for (const element of doc.querySelectorAll("#refs .csl-entry")) {
+    const key = (element.closest('[id^="ref-"]')?.id || "").slice(4);
+    editCitationText(element, (text) => {
+      const year = /(?:^|[\s,，.(（])(?:[12]\d{3}[a-z]?|n\.\s*d\.)(?=[\s.,，)）]|$)/i.exec(text);
+      const authors = year && year.index > 0 ? text.slice(0, year.index) : text;
+      return omissionEdits(authors, english ? "west" : entryLanguage(key, text));
+    });
+  }
+  for (const citation of doc.querySelectorAll(".citation")) {
+    if (english) {
+      editCitationText(citation, (text) => omissionEdits(text, "west"));
+      editCitationText(citation, (text) => Array.from(text.matchAll(/[（(]\s*|\s*[）)]/gu), (match) => {
+        const opens = /^[（(]/u.test(match[0]);
+        const afterAuthor = opens && /\bet al\.$/i.test(text.slice(0, match.index));
+        return { index: match.index, length: match[0].length, replacement: opens ? afterAuthor ? " (" : "(" : ")" };
+      }).filter((edit) => text.slice(edit.index, edit.index + edit.length) !== edit.replacement));
+      continue;
     }
+    const anchors = Array.from(citation.querySelectorAll('a[href^="#ref-"]'));
+    for (const anchor of anchors) {
+      const key = anchor.getAttribute("href").slice(5);
+      editCitationText(anchor, (text) => omissionEdits(text, entryLanguage(key, text)));
+    }
+    if (anchors.length) continue;
+    const keys = (citation.getAttribute("data-cites") || "").trim().split(/\s+/);
+    editCitationText(citation, (text) => {
+      const segments = Array.from(text.matchAll(/[^;；]+/gu));
+      return segments.flatMap((segment, index) => omissionEdits(
+        segment[0],
+        entryLanguage(keys.length === segments.length ? keys[index] : "", segment[0]),
+        segment.index
+      ));
+    });
   }
 }
 function smartTableColumnsDoc(doc) {
@@ -3664,6 +3695,7 @@ function buildPreviewCss(config = {}) {
   const pagePad = Math.round(Number(f.margin_cm || 2.54) * 37.795);
   const indentChars = Number.isFinite(indent) && indent >= 0 ? indent : 2;
   const textIndent = (f.doc_language === "en" ? indentChars / 2 : indentChars) + "em";
+  const westernFont = "'" + String(f.western_font).replace(/'/g, "") + "'";
   const lineFactor = 1.3;
   const L = (value, dflt) => {
     const multiple = Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : dflt;
@@ -3714,6 +3746,7 @@ function buildPreviewCss(config = {}) {
     // Word 导出后的 Zotero 正文引文为纯蓝、无下划线；文献表保持黑色。
     // 引用条目是真实锚点（<a>），必须显式压掉浏览器默认的下划线与配色。
     ".mew-page span.citation{color:#0000ff;}",
+    f.doc_language === "en" ? ".mew-page .citation,.mew-page .citation a{font-family:" + westernFont + ",serif;}" : "",
     ".mew-page span.citation a,.mew-page a.mew-cite-item{color:#0000ff;text-decoration:none;}",
     ".mew-page span.citation a:hover,.mew-page a.mew-cite-item:hover{color:#0000ff;text-decoration:none;}",
     ".mew-page p.mew-table-note{font-size:" + ptToPx(f.note_size_pt) + ";line-height:" + L(f.note_line_spacing, 1.2) + ";color:#2a2a2a;}",
@@ -3733,9 +3766,10 @@ function buildPreviewCss(config = {}) {
     "@page{size:A4;margin:0;}"
   ].join("");
 }
-function buildPreviewDocument(bodyHtml, css, banner, sourcePath) {
+function buildPreviewDocument(bodyHtml, css, banner, sourcePath, documentLanguage) {
   const safePath = String(sourcePath || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + safePath + "</title><style>" + css + '</style></head><body><div class="mew-preview-banner">' + banner + "</div>" + bodyHtml + "</body></html>";
+  const lang = documentLanguage === "en" ? "en-US" : "zh-CN";
+  return '<!DOCTYPE html><html lang="' + lang + '"><head><meta charset="utf-8"><title>' + safePath + "</title><style>" + css + '</style></head><body><div class="mew-preview-banner">' + banner + "</div>" + bodyHtml + "</body></html>";
 }
 function resolveBibliographyConfig(frontmatter, vaultRoot) {
   let bibliography = typeof frontmatter.bibliography === "string" ? frontmatter.bibliography.trim() : "";
@@ -4416,8 +4450,6 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   fixResidualCrossrefs(doc) {
     fixResidualCrossrefsDoc(doc, this.labelNumbers, this.labelTitles);
   }
-  // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
-  // 优先按 Zotero 语言字段（langMap）逐条修正，字段缺失才按文字推断。
   fixCitationLanguage(doc) {
     fixCitationLanguageDoc(doc, this.langMap);
   }
@@ -4911,7 +4943,6 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
         return '<a href="#' + target.kind + ":" + target.id + '" class="mew-xref" data-kind="' + target.kind + '" data-id="' + target.id + '">' + text2 + "</a>";
       });
       bodyHtml = annotateCitationAnchors(bodyHtml);
-      bodyHtml = applyCitationLanguageFix(bodyHtml, langMap);
       bodyHtml = applyTableNoteStyle(bodyHtml);
       bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
       const en2 = collectEnTableCaptions(bodyHtml);
@@ -4931,7 +4962,8 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
         withTitle,
         buildPreviewCss({ ...config, doc_language: docLang }),
         banner,
-        file.basename
+        file.basename,
+        docLang
       );
       const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];
       const leaf = existing || plugin.app.workspace.getRightLeaf(false);

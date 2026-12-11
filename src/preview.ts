@@ -14,7 +14,6 @@ import { PreviewTableEditor } from "./preview-table-editor";
 import {
   IMAGE_MIME,
   PLACEHOLDER_PATTERN,
-  applyCitationLanguageFix,
   applyEqRowLayout,
   applyFigureCaptionNumbers,
   applyPreviewImageWidths,
@@ -47,7 +46,6 @@ import {
 // 测试专用：字符串层处理函数的 re-export（scripts/test-preview.mjs 使用）。
 export {
   PLACEHOLDER_PATTERN,
-  applyCitationLanguageFix,
   applyEqRowLayout,
   applyFigureCaptionNumbers,
   applyTableCaptions,
@@ -541,8 +539,6 @@ export class ExportPreviewView extends ItemView {
     fixResidualCrossrefsDoc(doc, this.labelNumbers, this.labelTitles);
   }
 
-  // GB/T 中文 CSL 样式会把英文条目的 et al. 渲染成「等」；与正式导出一致，
-  // 优先按 Zotero 语言字段（langMap）逐条修正，字段缺失才按文字推断。
   fixCitationLanguage(doc) {
     fixCitationLanguageDoc(doc, this.langMap);
   }
@@ -1075,7 +1071,6 @@ export async function runExportPreview(plugin, file, config, silent = false, cit
         // 带正确 key 的锚点，这里补 data-key 供点击跳转与样式使用；
         // 无锚点的残留簇退回文本拆分兜底。
         bodyHtml = annotateCitationAnchors(bodyHtml);
-        bodyHtml = applyCitationLanguageFix(bodyHtml, langMap);
         bodyHtml = applyTableNoteStyle(bodyHtml);
         bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
         const en = collectEnTableCaptions(bodyHtml);
@@ -1103,7 +1098,8 @@ export async function runExportPreview(plugin, file, config, silent = false, cit
           withTitle,
           buildPreviewCss({ ...config, doc_language: docLang }),
           banner,
-          file.basename
+          file.basename,
+          docLang
         );
 
         const existing = plugin.app.workspace.getLeavesOfType(PREVIEW_VIEW_TYPE)[0];

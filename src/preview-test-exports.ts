@@ -5,7 +5,6 @@ export {
   PLACEHOLDER_PATTERN,
   annotateCitationAnchors,
   buildPreviewCss,
-  applyCitationLanguageFix,
   applyEqRowLayout,
   applyFigureCaptionNumbers,
   applyTableCaptions,

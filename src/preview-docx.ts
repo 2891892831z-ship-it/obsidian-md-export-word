@@ -21,14 +21,16 @@ export function previewWordSnapshot(source: Document, imageFiles: Map<string, st
   snapshot.head.prepend(meta);
   const prefix = "MEW" + randomUUID().replaceAll("-", "") + "_";
   const pageStyle = win.getComputedStyle(pages[0].parentElement!);
+  const westernFont = config.western_font || "Times New Roman";
+  const english = /^en(?:[-_]|$)/i.test(source.documentElement.lang || config.document_language || "");
   const margins = Object.fromEntries(["top", "right", "bottom", "left"].map(side => [
     side, parseFloat(pageStyle.getPropertyValue("padding-" + side))
   ]));
   const layout = {
     prefix, margins, pageCount: pages.length,
     title: source.querySelector(".mew-page h1.title")?.textContent?.trim() || "",
-    westernFont: config.western_font || "Times New Roman",
-    eastAsiaFont: config.east_asia_font || (config.document_language === "en-US" ? "Times New Roman" : "宋体"),
+    westernFont,
+    eastAsiaFont: english ? westernFont : config.east_asia_font || "宋体",
     paragraphStyles: {},
     characterStyles: {},
     images: [],
