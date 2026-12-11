@@ -1,7 +1,7 @@
 // @ts-nocheck
 // 导出效果演练预览：视图层。全部处理逻辑在 ./preview-logic（可独立测试），
 // 本文件只负责 Obsidian 视图壳、事件接线与 Pandoc 进程调用。
-import { ItemView, Menu, Notice, TFile, setIcon } from "obsidian";
+import { ItemView, Menu, Modal, Notice, Setting, TFile, setIcon } from "obsidian";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -37,6 +37,7 @@ import {
   normalizeLocalPreviewImagePaths,
   pandocStyleFallback,
   parseBibLanguages,
+  parsePreviewImageWidth,
   replaceCrossReferences,
   renderCrossReferences,
   resolveBibliographyConfig,
@@ -63,6 +64,7 @@ export {
 
 export const PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
 const REFRESH_DEBOUNCE_MS = 1500;
+const IMAGE_WIDTH_PRESETS = [50, 55, 65, 70, 75, 80, 85, 90, 95];
 // 双向滚动同步的防乒乓锁：程序化滚动触发的事件在此时间窗内被忽略。
 const SYNC_LOCK_MS = 160;
 
@@ -209,7 +211,7 @@ export class ExportPreviewView extends ItemView {
         this.imageWidthMenu?.hide();
         this.tableEditor.clear();
       }
-      if (event.key === "Enter" || event.key === " ") this.showImageWidthMenu(event);
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) this.showImageWidthMenu(event);
     }, { signal });
     body.addEventListener("click", event => this.handlePreviewClick(event, doc), { capture: true, signal });
     doc.addEventListener("scroll", () => this.syncFromPreview(doc.scrollingElement || doc.documentElement), { passive: true, signal });
@@ -271,6 +273,42 @@ export class ExportPreviewView extends ItemView {
     widths.set(key, width);
   }
 
+  openCustomImageWidth(current, apply) {
+    const t = this.plugin.t.bind(this.plugin);
+    const modal = new Modal(this.plugin.app).setTitle(t("preview.imageWidthCustom"));
+    const form = modal.contentEl.createEl("form");
+    let input;
+    new Setting(form)
+      .setName(t("preview.imageWidth"))
+      .setDesc(t("preview.imageWidthCustomDesc"))
+      .addText(text => {
+        input = text.inputEl;
+        text.setValue((current ?? 100) + "%");
+        input.setAttribute("aria-label", t("preview.imageWidth"));
+        input.addEventListener("input", () => input.setCustomValidity(""));
+      });
+    new Setting(form)
+      .addButton(button => {
+        button.setButtonText(t("preview.imageWidthApply")).setCta();
+        button.buttonEl.type = "submit";
+      })
+      .addButton(button => button.setButtonText(t("common.cancel")).onClick(() => modal.close()));
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const width = parsePreviewImageWidth(input.value);
+      if (width === undefined) {
+        input.setCustomValidity(t("preview.imageWidthInvalid"));
+        input.reportValidity();
+        return;
+      }
+      modal.close();
+      apply(width);
+    });
+    modal.open();
+    input.focus();
+    input.select();
+  }
+
   showImageWidthMenu(event) {
     const image = event.target?.closest?.("img[data-mew-image-key]");
     const frame = this.frame;
@@ -282,12 +320,18 @@ export class ExportPreviewView extends ItemView {
     const key = image.dataset.mewImageKey;
     const current = this.imageWidthsBySource.get(source)?.get(key);
     const selectWidth = (width) => {
-      if (!image.isConnected || this.frame !== frame || this.sourceFile?.path !== source || current === width) return;
+      if (this.frame !== frame || this.sourceFile?.path !== source) return;
+      const value = width === 100 ? undefined : width;
+      const previous = this.imageWidthsBySource.get(source)?.get(key);
+      if (previous === value) return;
+      const target = image.isConnected ? image : Array.from(frame.contentDocument?.images || [])
+        .find(img => img.dataset.mewImageKey === key);
+      if (!target) return;
       const history = this.imageWidthHistory.get(source) || [];
-      history.push({ key, width: current });
+      history.push({ key, width: previous });
       this.imageWidthHistory.set(source, history);
-      this.setImageWidth(source, key, width);
-      this.applyHtml({ key, top: image.getBoundingClientRect().top, focus: true });
+      this.setImageWidth(source, key, value);
+      this.applyHtml({ key, top: target.getBoundingClientRect().top, focus: true });
     };
 
     this.imageWidthMenu?.hide();
@@ -297,14 +341,19 @@ export class ExportPreviewView extends ItemView {
       if (this.imageWidthMenu === menu) this.imageWidthMenu = null;
     });
     menu.addItem(item => item.setTitle(t("preview.imageWidth")).setDisabled(true));
-    for (const width of [50, 65, 70, 80, 90]) {
+    for (const width of IMAGE_WIDTH_PRESETS) {
       menu.addItem(item => item.setTitle(width + "%").setChecked(current === width).onClick(() => selectWidth(width)));
     }
+    const custom = current !== undefined && !IMAGE_WIDTH_PRESETS.includes(current);
+    menu.addItem(item => item
+      .setTitle(custom ? t("preview.imageWidthCustomValue", { width: current }) : t("preview.imageWidthCustom"))
+      .setChecked(custom)
+      .onClick(() => this.openCustomImageWidth(current, selectWidth)));
     menu.addItem(item => item.setTitle(t("preview.imageWidthDefault")).setChecked(current === undefined).onClick(() => selectWidth(undefined)));
-    if (event.type === "contextmenu") this.addPageOrientationItem(menu, image.closest(".mew-page[data-mew-page-number]"));
+    this.addPageOrientationItem(menu, image.closest(".mew-page[data-mew-page-number]"));
 
     const imageBounds = image.getBoundingClientRect();
-    const pointer = event.type === "click" || event.type === "contextmenu";
+    const pointer = event.type === "contextmenu" && (event.clientX !== 0 || event.clientY !== 0);
     const x = pointer ? event.clientX : imageBounds.left + imageBounds.width / 2;
     const y = pointer ? event.clientY : imageBounds.top + imageBounds.height / 2;
     this.showMenuInFrame(menu, x, y);
@@ -649,7 +698,6 @@ export class ExportPreviewView extends ItemView {
     if (event.target?.closest?.(".mew-table-guides")) return;
     this.selectPreviewTable(event.target?.closest?.("table[data-mew-table-key]") || null);
     this.imageWidthMenu?.hide();
-    if (!event.ctrlKey && !event.metaKey && this.showImageWidthMenu(event)) return;
     const action = resolvePreviewClickAction(event.target, doc, {
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,

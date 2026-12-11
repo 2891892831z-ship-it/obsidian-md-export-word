@@ -277,6 +277,14 @@ def apply_document(document, styles, layout):
         for extent in drawing.xpath("./wp:extent | .//a:xfrm/a:ext", namespaces=NS):
             extent.set("cx", str(max(1, round(image["width"] * 9525))))
             extent.set("cy", str(max(1, round(image["height"] * 9525))))
+        offset = round(image.get("extraWidth", 0) * 15 / 2)
+        if offset > 0:
+            paragraph = next(details.iterancestors(w("p")), None)
+            if paragraph is not None:
+                set_properties(ensure(paragraph, "pPr", first=True), {
+                    "ind": {"left": -offset, "right": -offset, "firstLine": 0},
+                    "jc": {"val": "center"},
+                })
         details.set("title", image["title"])
         image_count += 1
 

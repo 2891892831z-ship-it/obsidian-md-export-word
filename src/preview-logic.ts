@@ -264,6 +264,14 @@ export function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   return null;
 }
 
+export function parsePreviewImageWidth(value: string): number | undefined {
+  const match = value.normalize("NFKC").trim().match(/^(\d+(?:[.,]\d+)?|[.,]\d+)\s*(%|x|×|倍)?$/i);
+  if (!match) return;
+  const amount = Number(match[1].replace(",", "."));
+  const width = match[2] && match[2] !== "%" ? amount * 100 : amount;
+  if (width > 0 && Number.isFinite(width)) return Number(width.toPrecision(12));
+}
+
 // Index standalone figures before local filenames are rewritten to resource URLs.
 export function applyPreviewImageWidths(doc, widths, naturalSizes) {
   const occurrences = new Map();
@@ -283,8 +291,9 @@ export function applyPreviewImageWidths(doc, widths, naturalSizes) {
     image.tabIndex = 0;
     image.setAttribute("aria-haspopup", "menu");
     const width = widths?.get(key) ?? 100;
+    image.toggleAttribute("data-mew-image-oversize", width > 100);
     image.style.width = width + "%";
-    image.style.maxWidth = width + "%";
+    image.style.maxWidth = width > 100 ? "calc(100% + var(--mew-image-overflow))" : width + "%";
     image.style.height = "auto";
     const size = naturalSizes?.get(key);
     if (size) image.style.aspectRatio = "auto " + size[0] + " / " + size[1];
@@ -616,6 +625,7 @@ export function buildPreviewCss(config = {}) {
   const indent = Number(f.body_first_line_chars);
   const margins = pageMarginsCm(config);
   const padding = PAGE_MARGIN_SIDES.map(side => margins[side] + "cm").join(" ");
+  const imageOverflow = 2 * Math.min(margins.left, margins.right);
   // 英文稿首行缩进按两个半角字符（1em，与正式导出 1.5.4 行为一致），
   // 中文稿两个全角汉字（2em）。
   const indentChars = Number.isFinite(indent) && indent >= 0 ? indent : 2;
@@ -640,6 +650,7 @@ export function buildPreviewCss(config = {}) {
     "font-family:system-ui,sans-serif;font-size:12px;line-height:1.4;padding:5px 14px;text-indent:0;text-align:left;}",
     ".mew-page{width:794px;min-height:1123px;padding:" + padding + ";background:#ffffff;margin:12px auto;box-shadow:0 1px 5px rgba(0,0,0,.28);box-sizing:border-box;position:relative;}",
     ".mew-page-content{min-height:calc(1123px - " + margins.top + "cm - " + margins.bottom + "cm);}",
+    ".mew-page-content{--mew-image-overflow:calc(" + imageOverflow + "cm - 2px);}",
     ".mew-page[data-mew-landscape]{width:1123px;min-height:794px;}",
     ".mew-page[data-mew-landscape]>.mew-page-content{min-height:calc(794px - " + margins.top + "cm - " + margins.bottom + "cm);}",
     ".mew-page-no{position:absolute;bottom:" + (margins.bottom / 2.5) + "cm;left:0;right:0;text-align:center;color:#4a4a4a;",
@@ -655,7 +666,8 @@ export function buildPreviewCss(config = {}) {
     ".mew-page figure{margin:0;text-align:center;}",
     ".mew-page figure img,.mew-page p>img:only-child,.mew-page-content>img,.mew-page img[data-mew-image-key]{max-width:100%;height:auto;}",
     ".mew-page figcaption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";}",
-    ".mew-page img[data-mew-image-key]{cursor:pointer;}",
+    ".mew-page img[data-mew-image-key]{cursor:context-menu;}",
+    ".mew-page img[data-mew-image-oversize]{display:block;position:relative;left:50%;transform:translateX(-50%);}",
     ".mew-page img[data-mew-image-key]:focus-visible{outline:2px solid #315ee8;outline-offset:2px;}",
     ".mew-page p:has(>img,>a>img[data-mew-image-key]){text-indent:0;text-align:center;}",
     ".mew-page h1,.mew-page h2,.mew-page h3,.mew-page h4{text-indent:0;font-weight:bold;line-height:" + L(f.heading_line_spacing, 1.5) + ";margin:0;}",

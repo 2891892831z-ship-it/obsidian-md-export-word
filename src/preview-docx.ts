@@ -199,9 +199,10 @@ export function previewWordSnapshot(source: Document, imageFiles: Map<string, st
       image.setAttribute("src", localName || src);
       for (const attribute of ["style", "width", "height", "srcset", "sizes", "loading"]) image.removeAttribute(attribute);
       const { width, height } = original.getBoundingClientRect();
+      const extraWidth = original.hasAttribute("data-mew-image-oversize") ? Math.max(0, width - contentWidth) : 0;
       const title = original.title;
       image.title = prefix + "IMAGE" + layout.images.length;
-      layout.images.push({ width, height, title, file, localName, loaded: original.naturalWidth > 0 });
+      layout.images.push({ width, height, extraWidth, title, file, localName, loaded: original.naturalWidth > 0 });
     });
     const originalTables = Array.from(page.querySelectorAll("table"));
     Array.from(copy.querySelectorAll("table")).forEach((table, index) => {

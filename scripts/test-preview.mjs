@@ -118,11 +118,13 @@ check("图片宽度独立调整，刷新后可重用，默认铺满版心", () =
   const images = Array.from(source.querySelectorAll("img"));
   assert.equal(new Set(images.slice(0,3).map(image => image.dataset.mewImageKey)).size, 3);
   assert.equal(images[3].dataset.mewImageKey, undefined);
-  const overrides = new Map([[images[0].dataset.mewImageKey, 50], [images[1].dataset.mewImageKey, 60]]);
+  const overrides = new Map([[images[0].dataset.mewImageKey, 50], [images[1].dataset.mewImageKey, 112.5]]);
   const preview = parse();
   lib.applyPreviewImageWidths(preview, overrides, new Map([[images[0].dataset.mewImageKey, [2520, 1913]]]));
   const adjusted = Array.from(preview.querySelectorAll("img"));
-  assert.deepEqual(adjusted.map(image => image.style.width || ""), ["50%", "60%", "100%", ""]);
+  assert.deepEqual(adjusted.map(image => image.style.width || ""), ["50%", "112.5%", "100%", ""]);
+  assert.equal(adjusted[1].style.maxWidth, "calc(100% + var(--mew-image-overflow))");
+  assert.ok(adjusted[1].hasAttribute("data-mew-image-oversize"));
   assert.equal(adjusted[0].getAttribute("src"), "shared.png");
   assert.equal(adjusted[0].style.aspectRatio, "auto 2520 / 1913");
   assert.equal(preview.querySelector("figcaption").textContent, "图 A");
@@ -130,6 +132,15 @@ check("图片宽度独立调整，刷新后可重用，默认铺满版心", () =
   const reset = parse();
   lib.applyPreviewImageWidths(reset, overrides);
   assert.equal(reset.querySelector("#fig-a img").style.width, "100%");
+});
+
+check("自定义图片宽度接受百分比和倍数", () => {
+  for (const [input, width] of [["85.5", 85.5], ["85,5%", 85.5], ["１０５％", 105], ["1.1 倍", 110], ["1.15x", 115], ["0.75×", 75]]) {
+    assert.equal(lib.parsePreviewImageWidth(input), width);
+  }
+  for (const input of ["", "0%", "-1 倍", "NaN", "10px", "2.2.3"]) {
+    assert.equal(lib.parsePreviewImageWidth(input), undefined);
+  }
 });
 
 check("① 换行 img 标签可被内联正则命中（图片裂图回归）", () => {

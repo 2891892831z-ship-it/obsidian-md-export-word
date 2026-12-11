@@ -18,5 +18,6 @@ export {
 } from "./preview";
 export { tableRowCuts } from "./preview-tables";
 export { preparePreviewBibliography } from "./preview-bibliography";
+export { parsePreviewImageWidth } from "./preview-logic";
 export { fixCitationLanguageDoc, fixResidualCrossrefsDoc, normalizeLocalPreviewImagePaths, renderCrossReferences, smartTableColumnsDoc } from "./preview-logic";
 export { applyPreviewImageWidths, resolvePreviewImages, bibliographyPageBlocks, backfillFigureGaps, buildDocTitleHtml, cloneKeepHead, collectTableCaptions, computePageBreaks, detectDocumentLanguage, ensureBundledPandocStyle, entryLanguageType, extractBibEntries, extractCitedKeys, findOrphanTableLabels, isSplittableParagraph, isTableCaptionLine, mapScrollRatio, pandocStyleFallback, parseBibLanguages, planParagraphSplit, resolveStylePath, splitParagraphAt } from "./preview-logic";
