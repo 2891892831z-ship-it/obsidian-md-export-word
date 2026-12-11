@@ -98,6 +98,9 @@ function paginateCore(nodes, heights, avail, doc, content, log) {
   for (let p = 0; p < pages.length; p++) {
     const group = pages[p];
     let used = 0;
+    if (p < 3) {
+      log("组" + p + " 开始 | containers[" + p + "]===content? " + (containers[p] === content) + " | 首块=" + nodes[group[0]].tagName + ":" + (nodes[group[0]].textContent || "").slice(0, 12));
+    }
     for (let gi = 0; gi < group.length; gi++) {
       const el = nodes[group[gi]];
       const h = Number(heights[group[gi]]) || 0;
@@ -133,6 +136,9 @@ function paginateCore(nodes, heights, avail, doc, content, log) {
       used += h;
     }
     prevLeftover = avail - used;
+    if (p < 3) {
+      log("组" + p + " 完成 | containers[" + p + "].children=" + containers[p].children.length + " | 首子=" + (containers[p].firstElementChild ? containers[p].firstElementChild.tagName + ":" + (containers[p].firstElementChild.textContent || "").slice(0, 12) : "空") + " | 末子=" + (containers[p].lastElementChild ? containers[p].lastElementChild.tagName + ":" + (containers[p].lastElementChild.textContent || "").slice(0, 12) : "空"));
+    }
   }
   const pos = new Map(nodes.map(function (n, i) { return [n, i]; }));
   const seq = [];

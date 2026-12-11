@@ -67,6 +67,23 @@ ${paginateJs}
     const avail = 1123 - 96 * 2;
     const result = paginateCore(nodes, hs, avail, doc, content, log);
     log("分页完成：页数 " + result.pageCount);
+    const contentBox = content;
+    log("content(页盒0内容层) 子元素数: " + contentBox.children.length + " | 首子: " + (contentBox.firstElementChild ? contentBox.firstElementChild.tagName + ":" + (contentBox.firstElementChild.textContent || "").slice(0, 16) : "空") + " | 末子: " + (contentBox.lastElementChild ? contentBox.lastElementChild.tagName + ":" + (contentBox.lastElementChild.textContent || "").slice(0, 16) : "空"));
+    log("body 子元素序列: " + Array.from(doc.body.children).map(function (c) { return c.className ? c.className.split(" ")[0] : c.tagName; }).join(" , "));
+    const titleEl = doc.querySelector("h1.title");
+    if (titleEl) {
+      const r = titleEl.getBoundingClientRect();
+      const pageBox = titleEl.closest(".mew-page");
+      const boxes = Array.from(doc.querySelectorAll(".mew-page"));
+      const pi = boxes.indexOf(pageBox);
+      log("标题视觉位置: x=" + Math.round(r.x) + " y=" + Math.round(r.y + window.scrollY) + " w=" + Math.round(r.width) + " h=" + Math.round(r.height) + " | 所在页盒序号: " + pi + " | 页盒总数: " + boxes.length);
+      boxes.forEach(function (b, i) {
+        const cr = b.getBoundingClientRect();
+        log("页盒" + i + ": y=" + Math.round(cr.y + window.scrollY) + " 高=" + Math.round(cr.height) + " 子元素=" + b.children.length + " 首子=" + (b.firstElementChild ? b.firstElementChild.tagName + ":" + (b.firstElementChild.textContent || "").slice(0, 12) : "空"));
+      });
+    } else {
+      log("!!未找到 h1.title");
+    }
     log("第一页块数: " + result.firstPageCount + " | 第一页首块: " + result.firstPageFirst);
     log("第二页首块: " + result.secondPageFirst);
   } catch (e) {

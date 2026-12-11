@@ -2213,9 +2213,9 @@ var IMAGE_MIME = {
   ".bmp": "image/bmp",
   ".avif": "image/avif"
 };
-var IMAGE_INLINE_LIMIT = 20 * 1024 * 1024;
-var IMAGE_PREVIEW_WIDTH = 1400;
-var IMAGE_DECODE_LIMIT = 25 * 1024 * 1024;
+var IMAGE_INLINE_LIMIT = 8 * 1024 * 1024;
+var IMAGE_PREVIEW_WIDTH = 900;
+var IMAGE_DECODE_LIMIT = 12 * 1024 * 1024;
 function ptToPx(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.round(n * (4 / 3) * 10) / 10 + "px" : "";
@@ -3528,7 +3528,7 @@ function downscaleImage(buffer, mime, maxWidth) {
           const context = canvas.getContext("2d");
           context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
           if (bitmap.close) bitmap.close();
-          resolve2(canvas.toDataURL("image/jpeg", 0.9));
+          resolve2(canvas.toDataURL("image/jpeg", 0.72));
         } catch (error) {
           if (bitmap.close) bitmap.close();
           resolve2("");

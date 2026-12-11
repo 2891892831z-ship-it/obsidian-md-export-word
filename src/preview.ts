@@ -700,7 +700,7 @@ function downscaleImage(buffer, mime, maxWidth) {
             const context = canvas.getContext("2d");
             context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
             if (bitmap.close) bitmap.close();
-            resolve(canvas.toDataURL("image/jpeg", 0.9));
+            resolve(canvas.toDataURL("image/jpeg", 0.72));
           } catch (error) {
             if (bitmap.close) bitmap.close();
             resolve("");

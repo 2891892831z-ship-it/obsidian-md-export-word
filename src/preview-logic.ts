@@ -20,9 +20,11 @@ export const IMAGE_MIME = {
   ".bmp": "image/bmp",
   ".avif": "image/avif"
 };
-export const IMAGE_INLINE_LIMIT = 20 * 1024 * 1024;
-export const IMAGE_PREVIEW_WIDTH = 1400;
-export const IMAGE_DECODE_LIMIT = 25 * 1024 * 1024;
+// 预览图片体积收紧：srcdoc 过大（>15MB）时部分环境解析 iframe 会失败，
+// 呈现为"内容缺失/空白页"。宽 900 + JPEG 0.72 足够屏幕阅读清晰度。
+export const IMAGE_INLINE_LIMIT = 8 * 1024 * 1024;
+export const IMAGE_PREVIEW_WIDTH = 900;
+export const IMAGE_DECODE_LIMIT = 12 * 1024 * 1024;
 
 export function ptToPx(value) {
   const n = Number(value);
