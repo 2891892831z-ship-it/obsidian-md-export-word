@@ -766,7 +766,7 @@ export function isSplittableParagraph(el) {
   if (!el) return false;
   const tag = String(el.tagName || "").toLowerCase();
   if (tag !== "p") return false;
-  if (typeof el.querySelector === "function" && el.querySelector("img, figure, table, math")) return false;
+  if (typeof el.querySelector === "function" && el.querySelector('img, figure, table, math[display="block"]')) return false;
   if (el.classList.contains("mew-eq-row")) return false;
   return true;
 }
@@ -810,7 +810,7 @@ export function splitPreviewParagraph(node, pageBottom) {
         points.push([child, child.length]);
       } else if (child.nodeType === 1) {
         // Keep citations, anchors, and inline scientific notation intact at page breaks.
-        if (child.matches("a, .citation, sup, sub, code, br, [id]")) {
+        if (child.matches("a, .citation, math, sup, sub, code, br, [id]")) {
           points.push([parent, index], [parent, index + 1]);
         } else {
           collect(child);
@@ -862,6 +862,7 @@ export function splitPreviewParagraph(node, pageBottom) {
       low = middle + 1;
     }
   }
+  if (!best || best.head.textContent + best.tail.textContent !== node.textContent) return null;
   return best;
 }
 
