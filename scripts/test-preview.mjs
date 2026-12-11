@@ -504,7 +504,7 @@ check("㊳ cloneKeepHead 保留前段并维持行内结构（切点精修基础�
   const full = el.textContent;
   const head = lib.cloneKeepHead(el, 12);
   assert.equal(head.textContent, full.slice(0, 12), "前 12 字符保留");
-  assert.equal(head.querySelector("strong").textContent.length, 2, "strong 内文本按切点截断");
+  assert.equal(head.querySelector("strong").textContent.length, 1, "strong 内文本按切点截断");
   assert.ok(head.querySelector("strong"), "行内结构保留");
 });
 

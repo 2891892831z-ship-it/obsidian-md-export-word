@@ -840,8 +840,9 @@ export function splitParagraphAt(doc, el, cutChars) {
     while (j > 1 && j > cut - 20 && /[\w]/.test(full.charAt(j - 1))) j--;
     cut = j;
   }
-  const clone = cloneKeepHead(el, cut);
-  pruneParagraphSide(doc, el, cut, false);
+  const clone = el.cloneNode(true);
+  pruneParagraphSide(doc, el, cut, true); // 原元素保留前半（留在本页）
+  pruneParagraphSide(doc, clone, cut, false); // 克隆保留后半（去下一页续行）
   return clone;
 }
 

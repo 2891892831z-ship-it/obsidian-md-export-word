@@ -2871,11 +2871,6 @@ function planParagraphSplit(textLen, blockHeight, lineHeight, remaining, minLine
   const cutChars = Math.max(1, Math.min(Math.round(fitLines * charsPerLine), textLen - 1));
   return { splittable: true, cutChars };
 }
-function cloneKeepHead2(el, cutChars) {
-  const clone = el.cloneNode(true);
-  pruneParagraphSide(el.ownerDocument || el, clone, cutChars, true);
-  return clone;
-}
 function splitParagraphAt(doc, el, cutChars) {
   const full = el.textContent || "";
   let cut = Math.max(1, Math.min(Number(cutChars) || 0, full.length - 1));
@@ -2884,8 +2879,9 @@ function splitParagraphAt(doc, el, cutChars) {
     while (j > 1 && j > cut - 20 && /[\w]/.test(full.charAt(j - 1))) j--;
     cut = j;
   }
-  const clone = cloneKeepHead2(el, cut);
-  pruneParagraphSide(doc, el, cut, false);
+  const clone = el.cloneNode(true);
+  pruneParagraphSide(doc, el, cut, true);
+  pruneParagraphSide(doc, clone, cut, false);
   return clone;
 }
 function pruneParagraphSide(doc, root, cut, keepHead) {
