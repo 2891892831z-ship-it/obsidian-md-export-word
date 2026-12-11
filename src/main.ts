@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { uniqueOutputPath } from "./output-path";
+import { DEFAULT_MARGIN_CM, MAX_MARGIN_CM, MIN_MARGIN_CM, PAGE_MARGIN_SIDES, pageMarginKey, pageMarginsCm, validMarginCm } from "./page-margins";
 import {
   RuntimeInstallBusyError,
   acquireRuntimeInstallLock,
@@ -37,6 +38,7 @@ import { obsidianBufferedRequest } from "./obsidian-buffered-request";
 import { discoverZoteroStyles } from "./zotero-styles";
 import { ExportPreviewView, PREVIEW_VIEW_TYPE, runExportPreview } from "./preview";
 import { detectDocumentLanguage, extractBibEntries, extractCitedKeys, isArticleSectionHeading, resolveBibliographyConfig } from "./preview-logic";
+import wordExporterPython from "../runtime/scripts/md_export_word_template.py";
 
 declare const __GITHUB_REPOSITORY__: string;
 
@@ -117,7 +119,10 @@ const DEFAULT_FORMAT = Object.freeze({
   note_size_pt: 7.5,
   note_line_spacing: 1,
   formula_size_pt: 12,
-  margin_cm: 2.54,
+  margin_top_cm: DEFAULT_MARGIN_CM,
+  margin_right_cm: DEFAULT_MARGIN_CM,
+  margin_bottom_cm: DEFAULT_MARGIN_CM,
+  margin_left_cm: DEFAULT_MARGIN_CM,
   figure_reflow: false
 });
 
@@ -147,12 +152,6 @@ function localizedFormatOptions(t) {
       "0": t("format.option.indent.0"),
       "1": t("format.option.indent.1"),
       "2": t("format.option.indent.2")
-    },
-    margins: {
-      "2": t("format.option.margin.2"),
-      "2.2": t("format.option.margin.2_2"),
-      "2.54": t("format.option.margin.2_54"),
-      "3": t("format.option.margin.3")
     }
   };
 }
@@ -308,7 +307,11 @@ function detectedRuntimeTargetId() {
 }
 
 function cloneFormat(config = DEFAULT_FORMAT) {
-  return { ...DEFAULT_FORMAT, ...config };
+  const resolved = { ...DEFAULT_FORMAT, ...config };
+  const margins = pageMarginsCm(config || {});
+  delete resolved.margin_cm;
+  for (const side of PAGE_MARGIN_SIDES) resolved[pageMarginKey(side)] = margins[side];
+  return resolved;
 }
 
 function formatSummary(config, t = DEFAULT_TRANSLATOR) {
@@ -323,7 +326,7 @@ function formatSummary(config, t = DEFAULT_TRANSLATOR) {
     tableLineSpacing: config.table_line_spacing,
     captionSize: config.caption_size_pt,
     noteSize: config.note_size_pt,
-    margin: config.margin_cm,
+    margins: t("format.margin.summary", pageMarginsCm(config)),
     figureReflow: config.figure_reflow
       ? t("common.enabled")
       : t("common.disabled")
@@ -665,6 +668,10 @@ class FormatSettingsModal extends Modal {
     const chosenStyle = this.zoteroStyles.styles.find(style => style.id === this.citationStyleId) || null;
     if ((preview || this.citationDisplay === "rendered") && chosenStyle && !chosenStyle.renderPath) {
       new Notice(t(preview ? "preview.citationStyleParentMissing" : "format.citationStyle.parentMissing"));
+      return;
+    }
+    if (!useDefault && PAGE_MARGIN_SIDES.some(side => !validMarginCm(this.config[pageMarginKey(side)]))) {
+      new Notice(t("format.margin.invalid", { min: MIN_MARGIN_CM, max: MAX_MARGIN_CM }));
       return;
     }
     const config = useDefault ? this.defaultCommandFormat() : cloneFormat(this.config);
@@ -1068,13 +1075,23 @@ class FormatSettingsModal extends Modal {
     );
 
     contentEl.createEl("h3", { text: t("format.section.page") });
-    this.addDropdown(
-      contentEl,
-      t("format.margin.name"),
-      t("format.defaultValue", { value: formatOptions.margins["2.54"] }),
-      "margin_cm",
-      formatOptions.margins
-    );
+    for (const side of ["top", "bottom", "left", "right"]) {
+      const key = pageMarginKey(side);
+      new Setting(contentEl)
+        .setName(t("format.margin." + side))
+        .setDesc(t("format.defaultValue", { value: DEFAULT_MARGIN_CM + " cm" }))
+        .addText((text) => {
+          text.inputEl.type = "number";
+          text.inputEl.min = String(MIN_MARGIN_CM);
+          text.inputEl.max = String(MAX_MARGIN_CM);
+          text.inputEl.step = "any";
+          text.inputEl.setAttribute("aria-label", t("format.margin." + side));
+          text.inputEl.dataset.marginSide = side;
+          text.setValue(String(this.config[key])).onChange(() => {
+            this.config[key] = text.inputEl.valueAsNumber;
+          });
+        });
+    }
     if (!this.previewOnly) {
       new Setting(contentEl)
         .setName(t("format.saveName.name"))
@@ -3544,6 +3561,9 @@ export default class MdExportWordPlugin extends Plugin {
     );
     const exporterArgs = [
       "-B",
+      "-c",
+      // Run the exporter bundled with the plugin using the installed runtime's dependencies.
+      "import os, sys\nsys.argv = sys.argv[1:]\n__file__ = sys.argv[0]\nsys.path[0] = os.path.dirname(__file__)\nexec(compile(sys.stdin.buffer.read(), __file__, 'exec'))",
       runtimePaths.exporter,
       markdownPath,
       "--yes",
@@ -3671,7 +3691,7 @@ export default class MdExportWordPlugin extends Plugin {
       );
       new Notice(failure, 12000);
     });
-    child.stdin.end();
+    child.stdin.end(wordExporterPython, "utf8");
 
     new Notice(
       t("export.running", {

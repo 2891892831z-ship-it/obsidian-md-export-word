@@ -138,6 +138,41 @@ check("① 换行 img 标签可被内联正则命中（图片裂图回归）", (
   assert.ok(hits.length >= 2, "应匹配 <img 换行 src= 与 <img src= 两种形态，实际命中 " + hits.length);
 });
 
+check("图注交叉引用保留链接，图片替代文本仍是完整属性", () => {
+  const input = '<figure id="fig:b"><img src="b.png" alt="See MEXWRREF0END." />'
+    + '<figcaption>See MEXWRREF0END.</figcaption></figure>';
+  const numbers = { fig: new Map([["a", 1], ["b", 2]]) };
+  const titles = { fig: 'Figure' };
+  const rendered = lib.renderCrossReferences(input, [{ kind: "fig", id: "a" }], numbers, titles);
+  const { document } = parseHTML(lib.applyFigureCaptionNumbers(rendered, numbers, titles));
+  assert.equal(document.querySelector("img").getAttribute("alt"), "See Figure 1.");
+  assert.equal(document.querySelector("figure").textContent, "Figure 2　See Figure 1.");
+  assert.equal(document.querySelector("figcaption a").getAttribute("href"), "#fig:a");
+});
+
+check("独立图件的本地文件名含未配对括号时保留完整路径", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "mew-image-path-"));
+  try {
+    fs.writeFileSync(path.join(directory, "图 (a) (.png"), "");
+    const line = "![Caption](图%20(a)%20(.png){#fig:a}";
+    const corrected = "![Caption](图%20%28a%29%20%28.png){#fig:a}";
+    const remote = "![Caption](https://example.com/image(a.png)";
+    const input = [line, "", "~~~md", line, "~~~", remote, ""].join("\r\n");
+    assert.equal(lib.normalizeLocalPreviewImagePaths(input, directory, directory),
+      [corrected, "", "~~~md", line, "~~~", remote, ""].join("\r\n"));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+check("四边 A4 页边距分别控制版心，兼容原来的统一页边距", () => {
+  assert.match(lib.buildPreviewCss({}), /padding:2\.54cm 2\.54cm 2\.54cm 2\.54cm;/);
+  assert.match(lib.buildPreviewCss({ margin_cm: 3, margin_top_cm: 2.2, margin_left_cm: 3.75 }),
+    /padding:2\.2cm 3cm 3cm 3\.75cm;/);
+  assert.match(lib.buildPreviewCss({ margin_top_cm: 2, margin_bottom_cm: 3.4 }),
+    /min-height:calc\(1123px - 2cm - 3\.4cm\)/);
+});
+
 check("② 表注按小字号渲染（表注字号回归）", () => {
   const styled = lib.applyTableNoteStyle(html);
   assert.ok(styled.includes('class="mew-table-note"'), "注：段落应加 mew-table-note");

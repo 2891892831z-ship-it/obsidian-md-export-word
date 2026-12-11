@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { PAGE_MARGIN_SIDES, pageMarginsCm } from "./page-margins";
 
 export const PLACEHOLDER_PATTERN = /MEXWRREF(\d+)END/g;
 export const IMAGE_MIME = {
@@ -184,6 +185,65 @@ export function replaceCrossReferences(text, targets) {
   return text;
 }
 
+export function renderCrossReferences(html, targets, numbers, titles) {
+  const replace = (part, attribute) => part.replace(PLACEHOLDER_PATTERN, (match, index) => {
+    const target = targets[Number(index)];
+    if (!target) return match;
+    const { kind, id, refOnly } = target;
+    const number = numbers[kind]?.get(id);
+    if (number == null) return "";
+    const text = refOnly ? String(number) : titles[kind] + " " + number;
+    const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    if (attribute) return escaped.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    if (kind === "eq") return '<span class="mew-eq-anchor" data-eqid="' + id + '">' + escaped + "</span>";
+    return '<a href="#' + kind + ':' + id + '" class="mew-xref" data-kind="' + kind
+      + '" data-id="' + id + '">' + escaped + "</a>";
+  });
+  // Pandoc duplicates figure captions into image alt attributes. Links belong
+  // in the visible caption, while alt/title attributes must stay plain text.
+  return html.replace(/<!--[\s\S]*?-->|<\/?[A-Za-z](?:[^"'<>]|"[^"]*"|'[^']*')*>|[^<]+|</g, part => {
+    if (!part.includes("MEXWRREF")) return part;
+    if (part.startsWith("<")) {
+      return part.replace(/(\s(?:alt|title)=)("[^"]*"|'[^']*')/gi,
+        (_match, name, value) => name + replace(value, true));
+    }
+    return replace(part, false);
+  });
+}
+
+export function normalizeLocalPreviewImagePaths(source, vaultRoot, sourceDir) {
+  let fence = "";
+  let metadata = /^\uFEFF?---[ \t]*\r?\n/.test(source);
+  let displayMath = false;
+  return source.split(/(\r?\n)/).map((line, index) => {
+    if (index % 2) return line;
+    if (metadata) {
+      if (index && /^(?:---|\.\.\.)[ \t]*$/.test(line)) metadata = false;
+      return line;
+    }
+    const delimiter = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (delimiter?.[1].startsWith(fence) && !delimiter[2].trim()) fence = "";
+      return line;
+    }
+    if (line.trim() === "$$") {
+      displayMath = !displayMath;
+      return line;
+    }
+    if (displayMath) return line;
+    if (delimiter) {
+      fence = delimiter[1];
+      return line;
+    }
+    // Anchor at the final image delimiter because a local filename can contain
+    // unbalanced parentheses. Confirm the entire destination exists on disk.
+    return line.replace(/^( {0,3}!\[.*\]\()([^<>]*[()][^<>]*)(\)(?:[ \t]*\{[^{}]*\})?[ \t]*)$/,
+      (match, start, destination, end) => resolveVaultPath(vaultRoot, destination, sourceDir)
+        ? start + destination.replace(/\(/g, "%28").replace(/\)/g, "%29") + end
+        : match);
+  }).join("");
+}
+
 export function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   let value = String(rawPath || "").trim();
   if (!value) return null;
@@ -256,7 +316,8 @@ export function applyFigureCaptionNumbers(html, numbers, titles) {
     (match, id, middle, figAttr) => {
       const number = numbers.fig.get(id);
       if (number == null) return match;
-      return "<figure id=\"fig:" + id + "\">" + middle + "<figcaption" + figAttr + ">" + titles.fig + number + "　";
+      const separator = /[A-Za-z.]$/.test(titles.fig) ? " " : "";
+      return "<figure id=\"fig:" + id + "\">" + middle + "<figcaption" + figAttr + ">" + titles.fig + separator + number + "　";
     }
   );
 }
@@ -550,11 +611,11 @@ export function buildPreviewCss(config = {}) {
     formula_size_pt: 12,
     note_size_pt: 7.5,
     note_line_spacing: 1.2,
-    margin_cm: 2.54,
     ...config
   };
   const indent = Number(f.body_first_line_chars);
-  const pagePad = Math.round(Number(f.margin_cm || 2.54) * 37.795);
+  const margins = pageMarginsCm(config);
+  const padding = PAGE_MARGIN_SIDES.map(side => margins[side] + "cm").join(" ");
   // 英文稿首行缩进按两个半角字符（1em，与正式导出 1.5.4 行为一致），
   // 中文稿两个全角汉字（2em）。
   const indentChars = Number.isFinite(indent) && indent >= 0 ? indent : 2;
@@ -577,9 +638,9 @@ export function buildPreviewCss(config = {}) {
     // 顶部，文档滚到中部时横幅仍在"顶部"，用户会误以为标题/摘要丢失。
     ".mew-preview-banner{position:static;background:#fff8e1;border-bottom:1px solid #dcc36a;color:#6b5b1e;",
     "font-family:system-ui,sans-serif;font-size:12px;line-height:1.4;padding:5px 14px;text-indent:0;text-align:left;}",
-    ".mew-page{width:794px;min-height:1123px;padding:" + pagePad + "px;background:#ffffff;margin:12px auto;box-shadow:0 1px 5px rgba(0,0,0,.28);box-sizing:border-box;position:relative;}",
-    ".mew-page-content{min-height:" + (1123 - pagePad * 2) + "px;}",
-    ".mew-page-no{position:absolute;bottom:" + Math.round(pagePad / 2.5) + "px;left:0;right:0;text-align:center;color:#4a4a4a;",
+    ".mew-page{width:794px;min-height:1123px;padding:" + padding + ";background:#ffffff;margin:12px auto;box-shadow:0 1px 5px rgba(0,0,0,.28);box-sizing:border-box;position:relative;}",
+    ".mew-page-content{min-height:calc(1123px - " + margins.top + "cm - " + margins.bottom + "cm);}",
+    ".mew-page-no{position:absolute;bottom:" + (margins.bottom / 2.5) + "cm;left:0;right:0;text-align:center;color:#4a4a4a;",
     "font-size:" + ptToPx(9) + ";font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;text-indent:0;}",
     "div[data-custom-style] p{text-indent:0;text-align:center;margin:0;}",
     // Word 正文段落段前/段后均为 0（styles 实测 line=360 before=0 after=0），段间距保持一致

@@ -138,10 +138,14 @@ DEFAULT_FORMAT_CONFIG: dict[str, Any] = {
     "note_size_pt": 7.5,
     "note_line_spacing": 1.0,
     "formula_size_pt": 12.0,
-    "margin_cm": 2.54,
+    "margin_top_cm": 2.54,
+    "margin_right_cm": 2.54,
+    "margin_bottom_cm": 2.54,
+    "margin_left_cm": 2.54,
     "figure_reflow": False,
 }
 
+PAGE_MARGIN_SIDES = ("top", "right", "bottom", "left")
 FORMAT_NUMERIC_LIMITS: dict[str, tuple[float, float]] = {
     "body_size_pt": (5.0, 36.0),
     "body_line_spacing": (0.8, 3.0),
@@ -160,7 +164,7 @@ FORMAT_NUMERIC_LIMITS: dict[str, tuple[float, float]] = {
     "note_size_pt": (5.0, 24.0),
     "note_line_spacing": (0.8, 3.0),
     "formula_size_pt": (5.0, 36.0),
-    "margin_cm": (1.0, 5.0),
+    **{f"margin_{side}_cm": (1.0, 5.0) for side in PAGE_MARGIN_SIDES},
 }
 
 
@@ -174,6 +178,9 @@ def load_format_config(raw_json: str | None) -> dict[str, Any]:
         raise ExportError(f"格式设置 JSON 无效：{exc}") from exc
     if not isinstance(supplied, dict):
         raise ExportError("格式设置必须是 JSON 对象")
+    if "margin_cm" in supplied:
+        for side in PAGE_MARGIN_SIDES:
+            supplied.setdefault(f"margin_{side}_cm", supplied["margin_cm"])
 
     for key in ("preset_name", "east_asia_font", "western_font"):
         if key not in supplied:
@@ -223,8 +230,20 @@ def cm_twips(value: float) -> int:
     return int(round(value / 2.54 * 1440))
 
 
+def page_margins_cm(config: dict[str, Any]) -> dict[str, float]:
+    return {
+        side: float(config.get(f"margin_{side}_cm", config.get("margin_cm", 2.54)))
+        for side in PAGE_MARGIN_SIDES
+    }
+
+
+def page_margins_twips(config: dict[str, Any]) -> dict[str, int]:
+    return {side: cm_twips(value) for side, value in page_margins_cm(config).items()}
+
+
 def content_width_dxa(config: dict[str, Any]) -> int:
-    return 11906 - 2 * cm_twips(float(config["margin_cm"]))
+    margins = page_margins_twips(config)
+    return 11906 - margins["left"] - margins["right"]
 
 
 def content_width_emu(config: dict[str, Any]) -> int:
@@ -232,7 +251,8 @@ def content_width_emu(config: dict[str, Any]) -> int:
 
 
 def content_height_dxa(config: dict[str, Any]) -> int:
-    return 16838 - 2 * cm_twips(float(config["margin_cm"]))
+    margins = page_margins_twips(config)
+    return 16838 - margins["top"] - margins["bottom"]
 
 
 def figure_image_max_height_dxa(config: dict[str, Any]) -> int:
@@ -245,6 +265,7 @@ def figure_image_max_height_dxa(config: dict[str, Any]) -> int:
 
 
 def format_config_summary(config: dict[str, Any]) -> str:
+    margins = page_margins_cm(config)
     indent_unit = (
         "个半角字符"
         if is_english_document_language(config.get("document_language"))
@@ -261,7 +282,8 @@ def format_config_summary(config: dict[str, Any]) -> str:
         f"图表题 {config['caption_size_pt']} pt；"
         f"图表注 {config['note_size_pt']} pt、"
         f"{config['note_line_spacing']} 倍行距；"
-        f"页边距 {config['margin_cm']} cm；"
+        f"页边距 上 {margins['top']}、下 {margins['bottom']}、"
+        f"左 {margins['left']}、右 {margins['right']} cm；"
         f"图片分页回填 "
         f"{'开启' if config['figure_reflow'] else '关闭'}）"
     )
@@ -2112,13 +2134,17 @@ def label_numbered_equations(text: str) -> tuple[str, list[int]]:
     return "\n".join(lines) + "\n", assigned
 
 
-def prepare_markdown(source: str) -> tuple[str, dict[str, Any]]:
+def prepare_markdown(
+    source: str, *, vault_root: Path | None = None, md_parent: Path | None = None
+) -> tuple[str, dict[str, Any]]:
     prepared, document_title, frontmatter_title_suppressed = (
         suppress_frontmatter_title_when_h1_exists(source)
     )
     prepared = inject_metadata(prepared)
     prepared = convert_obsidian_image_embeds(prepared)
-    prepared, image_space_changes = normalize_markdown_image_spacing(prepared)
+    prepared, image_space_changes = normalize_markdown_image_spacing(
+        prepared, vault_root=vault_root, md_parent=md_parent
+    )
     prepared, html_mark_changes = normalize_html_mark_highlights(prepared)
     prepared, markdown_mark_changes = normalize_markdown_highlights(prepared)
     prepared, citation_space_changes = normalize_markdown_citation_spacing(
@@ -2392,7 +2418,9 @@ def _dedupe_figure_alt_cites(node: Any) -> None:
             _dedupe_figure_alt_cites(v)
 
 
-def normalize_markdown_image_spacing(text: str) -> tuple[str, int]:
+def normalize_markdown_image_spacing(
+    text: str, *, vault_root: Path | None = None, md_parent: Path | None = None
+) -> tuple[str, int]:
     """Isolate standalone images in the temporary export copy.
 
     Pandoc needs paragraph boundaries to create figures with visible captions.
@@ -2400,12 +2428,13 @@ def normalize_markdown_image_spacing(text: str) -> tuple[str, int]:
     """
     lines = text.splitlines()
     image_lines: set[int] = set()
+    path_changes = 0
     fence_char = ""
     fence_length = 0
     in_math = False
     in_metadata = bool(lines and lines[0].strip() == "---")
     image_pattern = re.compile(
-        r"^ {0,3}!\[.*\]\(.+\)(?:[ \t]*\{[^}]*\})?[ \t]*$"
+        r"^( {0,3}!\[.*\]\()(.+)(\)(?:[ \t]*\{[^}]*\})?[ \t]*)$"
     )
     for index, line in enumerate(lines):
         if in_metadata:
@@ -2429,8 +2458,21 @@ def normalize_markdown_image_spacing(text: str) -> tuple[str, int]:
             fence_char = fence.group(1)[0]
             fence_length = len(fence.group(1))
             continue
-        if image_pattern.fullmatch(line):
-            image_lines.add(index)
+        match = image_pattern.fullmatch(line)
+        if not match:
+            continue
+        image_lines.add(index)
+        start, destination, end = match.groups()
+        if (
+            vault_root is not None
+            and md_parent is not None
+            and re.search(r"[()]", destination)
+            and not destination.startswith("<")
+        ):
+            image = resolve_image(destination, vault_root=vault_root, md_parent=md_parent)
+            if image is not None and image.is_file():
+                lines[index] = start + destination.replace("(", "%28").replace(")", "%29") + end
+                path_changes += 1
 
     attached_attributes = {
         index + 1 for index in image_lines
@@ -2458,7 +2500,7 @@ def normalize_markdown_image_spacing(text: str) -> tuple[str, int]:
             changes += 1
         output.append(line)
     newline = "\r\n" if "\r\n" in text else "\n"
-    return newline.join(output) + (newline if text.endswith("\n") else ""), changes
+    return newline.join(output) + (newline if text.endswith("\n") else ""), changes + path_changes
 
 
 def ast_inventory(ast: dict[str, Any]) -> dict[str, Any]:
@@ -3014,7 +3056,7 @@ def patch_section(
     *,
     format_config: dict[str, Any],
 ) -> None:
-    margin = str(cm_twips(float(format_config["margin_cm"])))
+    margins = page_margins_twips(format_config)
     for sect_pr in document_root.xpath(".//w:sectPr", namespaces=NS):
         pg_sz = get_or_add(sect_pr, W("pgSz"))
         pg_sz.attrib.clear()
@@ -3022,8 +3064,8 @@ def patch_section(
         pg_sz.set(W("h"), "16838")
         pg_mar = get_or_add(sect_pr, W("pgMar"))
         pg_mar.attrib.clear()
-        for side in ("top", "right", "bottom", "left"):
-            pg_mar.set(W(side), margin)
+        for side, margin in margins.items():
+            pg_mar.set(W(side), str(margin))
         pg_mar.set(W("header"), "720")
         pg_mar.set(W("footer"), "720")
         pg_mar.set(W("gutter"), "0")
@@ -5672,7 +5714,7 @@ def validate_docx(
         table_half_points = str(
             int(round(float(format_config["table_size_pt"]) * 2))
         )
-        expected_margin = str(cm_twips(float(format_config["margin_cm"])))
+        expected_margins = page_margins_twips(format_config)
 
         errors: list[str] = []
         errors.extend(english_body_style_indent_issues(styles_root, format_config))
@@ -6213,12 +6255,10 @@ def validate_docx(
         ):
             errors.append("页面尺寸不是 A4 纵向")
         if pg_mar is None or any(
-            pg_mar.get(W(side)) != expected_margin
-            for side in ("top", "right", "bottom", "left")
+            pg_mar.get(W(side)) != str(margin)
+            for side, margin in expected_margins.items()
         ):
-            errors.append(
-                f"页边距不是设置值四边 {format_config['margin_cm']} cm"
-            )
+            errors.append(f"页边距与设置不符：{page_margins_cm(format_config)} cm")
         if settings.find(W("trackRevisions")) is not None:
             errors.append("输出意外启用了修订模式")
         update_fields = settings.find(W("updateFields"))
@@ -6316,7 +6356,7 @@ def validate_docx(
                 },
                 "sections": len(sections),
                 "page": "A4",
-                "margins_cm": format_config["margin_cm"],
+                "margins_cm": page_margins_cm(format_config),
                 "format_config": format_config,
                 "automatic_self_check": "PASS",
             }
@@ -6610,7 +6650,7 @@ def main() -> int:
     vault_root = find_vault_root(md_path.parent)
     source_hash_before = sha256_file(md_path)
     source = md_path.read_text(encoding="utf-8")
-    prepared, prepare_report = prepare_markdown(source)
+    prepared, prepare_report = prepare_markdown(source, vault_root=vault_root, md_parent=md_path.parent)
     scripts = source_script_counts(prepared)
     emit_progress(
         18,

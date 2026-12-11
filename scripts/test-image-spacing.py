@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +47,16 @@ class ImageSpacingTests(unittest.TestCase):
         prepared, report = module.prepare_markdown("Before\n![[image.png]]\nAfter\n")
         self.assertIn("Before\n\n![](image.png)\n\nAfter", prepared)
         self.assertEqual(report["image_space_changes"], 2)
+
+    def test_existing_filename_with_unpaired_parenthesis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            (vault / "figure (a) (.png").touch()
+            source = "![Caption](figure%20(a)%20(.png){#fig:example}\n"
+            expected = "![Caption](figure%20%28a%29%20%28.png){#fig:example}\n"
+            self.assertEqual(module.normalize_markdown_image_spacing(
+                source, vault_root=vault, md_parent=vault
+            ), (expected, 1))
 
     def test_figure_citations_count_once_without_mutating_ast(self):
         cite = {"t": "Cite", "c": [[{"citationId": "reference"}], []]}

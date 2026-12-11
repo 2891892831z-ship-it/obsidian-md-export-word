@@ -32,9 +32,11 @@ import {
   fixResidualCrossrefsDoc,
   ensureBundledPandocStyle,
   mapScrollRatio,
+  normalizeLocalPreviewImagePaths,
   pandocStyleFallback,
   parseBibLanguages,
   replaceCrossReferences,
+  renderCrossReferences,
   resolveBibliographyConfig,
   resolvePreviewImages,
   resolveStylePath,
@@ -138,31 +140,10 @@ export class ExportPreviewView extends ItemView {
       attr: { sandbox: "allow-scripts allow-same-origin allow-modals" }
     });
     const frame = this.frame;
-    const doc = frame.contentDocument;
-    doc.open();
-    doc.write("<!DOCTYPE html><html><head></head><body></body></html>");
-    doc.close();
-    doc.addEventListener("contextmenu", (event) => {
-      if (!this.showImageWidthMenu(event)) this.showContextMenu(event);
-    });
-    doc.addEventListener("pointerdown", event => {
-      this.imageWidthMenu?.hide();
-      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.target?.closest?.("a, .mew-table-guides")) return;
-      const table = event.target?.closest?.("table[data-mew-table-key]") || null;
-      this.selectPreviewTable(table);
-      if (table) this.tableEditor.startAtBoundary(event);
-    });
     this.registerDomEvent(this.contentEl, "keydown", event => this.handleImageUndo(event));
-    doc.addEventListener("keydown", (event) => {
-      this.handleImageUndo(event);
-      if (event.key === "Escape") {
-        this.imageWidthMenu?.hide();
-        this.tableEditor.clear();
-      }
-      if (event.key === "Enter" || event.key === " ") this.showImageWidthMenu(event);
+    this.registerDomEvent(frame, "load", () => {
+      if (this.frame === frame && frame.contentDocument?.body !== this.renderedBody) this.applyHtml();
     });
-    doc.addEventListener("click", (event) => this.handlePreviewClick(event, doc));
-    doc.addEventListener("scroll", () => this.syncFromPreview(doc.scrollingElement || doc.documentElement), { passive: true });
     this.layoutObserver = new ResizeObserver(async () => {
       const ready = this.previewReady;
       await ready;
@@ -190,6 +171,29 @@ export class ExportPreviewView extends ItemView {
       (event) => this.handleWindowScrollCapture(event),
       { capture: true }
     );
+  }
+
+  bindPreviewEvents(doc, body, signal) {
+    body.addEventListener("contextmenu", event => {
+      if (!this.showImageWidthMenu(event)) this.showContextMenu(event);
+    }, { signal });
+    body.addEventListener("pointerdown", event => {
+      this.imageWidthMenu?.hide();
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.target?.closest?.(".mew-table-guides")) return;
+      const table = event.target?.closest?.("table[data-mew-table-key]") || null;
+      this.selectPreviewTable(table);
+      if (table) this.tableEditor.startAtBoundary(event);
+    }, { signal });
+    body.addEventListener("keydown", event => {
+      this.handleImageUndo(event);
+      if (event.key === "Escape") {
+        this.imageWidthMenu?.hide();
+        this.tableEditor.clear();
+      }
+      if (event.key === "Enter" || event.key === " ") this.showImageWidthMenu(event);
+    }, { signal });
+    body.addEventListener("click", event => this.handlePreviewClick(event, doc), { capture: true, signal });
+    doc.addEventListener("scroll", () => this.syncFromPreview(doc.scrollingElement || doc.documentElement), { passive: true, signal });
   }
 
   handleImageUndo(event) {
@@ -305,7 +309,7 @@ export class ExportPreviewView extends ItemView {
       const file = this.sourceFile;
       const sourcePath = file?.path;
       const name = this.previewPdfName || this.sourceName || "preview";
-      const articleTitle = doc?.querySelector(".mew-page h1.title")?.textContent.trim() || name;
+      const articleTitle = doc?.querySelector(".mew-page h1.title")?.textContent.replace(/\s+/g, " ").trim() || name;
       const imageFiles = this.previewImageFiles;
       const wordSnapshot = doc && word ? previewWordSnapshot(doc, imageFiles, this.previewConfig || {}) : null;
       const pdfSnapshot = doc && !word ? previewPdfSnapshot(doc, imageFiles, articleTitle) : null;
@@ -377,6 +381,7 @@ export class ExportPreviewView extends ItemView {
     }
     this.contentEl.empty();
     this.frame = null;
+    this.renderedBody = null;
     this.previewImageFiles = null;
   }
 
@@ -401,7 +406,7 @@ export class ExportPreviewView extends ItemView {
   applyHtml(imageAnchor = null) {
     const frame = this.frame;
     const doc = frame?.contentDocument;
-    if (!doc || !this.html) return;
+    if (!doc?.documentElement || !this.html) return;
     this.tableEditor?.clear();
     this.imageWidthMenu?.hide();
     const naturalSizes = new Map();
@@ -456,6 +461,8 @@ export class ExportPreviewView extends ItemView {
       throw error;
     }
     const body = doc.body;
+    this.renderedBody = body;
+    this.bindPreviewEvents(doc, body, controller.signal);
     const isCurrent = () => !controller.signal.aborted && this.frame === frame && doc.body === body;
     this.previewReady = this.preparePreview(doc, controller.signal).then(() => {
       if (!isCurrent()) return;
@@ -729,7 +736,7 @@ export class ExportPreviewView extends ItemView {
       }
       const pageStyle = win.getComputedStyle(measure.page);
       const verticalPadding = parseFloat(pageStyle.paddingTop) + parseFloat(pageStyle.paddingBottom);
-      const available = 1123 - verticalPadding;
+      const available = parseFloat(pageStyle.minHeight) - verticalPadding;
       if (!(available > 0) || !measure.content.getBoundingClientRect().width) {
         body.replaceChildren(...original);
         return;
@@ -950,7 +957,8 @@ export async function runExportPreview(plugin, file, config, silent = false, cit
       new Notice(t("preview.orphanTableLabels", { labels: orphanLabels.join("、"), count: String(orphanLabels.length) }), 15000);
     }
     const targets = [];
-    const text = replaceCrossReferences(source, targets);
+    const prepared = normalizeLocalPreviewImagePaths(source, vaultRoot, path.dirname(path.join(vaultRoot, file.path)));
+    const text = replaceCrossReferences(prepared, targets);
 
     const workDir = path.join(os.tmpdir(), "md-export-word-preview");
     fs.mkdirSync(workDir, { recursive: true });
@@ -1051,22 +1059,7 @@ export async function runExportPreview(plugin, file, config, silent = false, cit
           tbl: String(frontmatter.tableTitle || "表").trim() || "表",
           eq: String(frontmatter.eqnPrefix || "式").trim() || "式"
         };
-        bodyHtml = bodyHtml.replace(PLACEHOLDER_PATTERN, (_match, index) => {
-          const target = targets[Number(index)];
-          if (!target) return "";
-          const label = target.kind === "fig" ? titles.fig : target.kind === "tbl" ? titles.tbl : titles.eq;
-          const map = numbers[target.kind];
-          const number = map ? map.get(target.id) : null;
-          if (number == null) return "";
-          const text = target.refOnly ? String(number) : label + " " + number;
-          // 公式编号输出为带 data-eqid 的锚 span：公式行重排据此生成行锚点。
-          if (target.kind === "eq") {
-            return "<span class=\"mew-eq-anchor\" data-eqid=\"" + target.id + "\">" + text + "</span>";
-          }
-          // 包为内部锚链接：屏幕预览 Ctrl+点击跳转；打印/导出 PDF 时保留为
-          // PDF 内部链接，指向对应图表的 id（fig:/tbl:<id>）。
-          return "<a href=\"#" + target.kind + ":" + target.id + "\" class=\"mew-xref\" data-kind=\"" + target.kind + "\" data-id=\"" + target.id + "\">" + text + "</a>";
-        });
+        bodyHtml = renderCrossReferences(bodyHtml, targets, numbers, titles);
         // 引用条目锚点归一化：citeproc（link-citations）已为每条引用生成
         // 带正确 key 的锚点，这里补 data-key 供点击跳转与样式使用；
         // 无锚点的残留簇退回文本拆分兜底。
