@@ -317,7 +317,7 @@ export function applyFigureCaptionNumbers(html, numbers, titles) {
       const number = numbers.fig.get(id);
       if (number == null) return match;
       const separator = /[A-Za-z.]$/.test(titles.fig) ? " " : "";
-      return "<figure id=\"fig:" + id + "\">" + middle + "<figcaption" + figAttr + ">" + titles.fig + separator + number + "　";
+      return "<figure id=\"fig:" + id + "\">" + middle + "<figcaption" + figAttr + ">" + titles.fig + separator + number + " ";
     }
   );
 }
@@ -368,12 +368,12 @@ export function applyTableCaptions(html, numbers, titles, enTableCaptions, table
     const orderNo = entry[1];
     const original = String(originalCaption).trim();
     // 原题名已含表号（如「表14 xxx」）则不再重复添加前缀。
-    const prefix = /表\s*\d+/.test(original) ? "" : titles.tbl + " " + orderNo + "　";
+    const prefix = /表\s*\d+/.test(original) ? "" : titles.tbl + " " + orderNo + " ";
     // EN 块的手写编号（如 Table 15）可能因文档历史编辑与本地顺序号错位，
     // 统一改写为本地顺序编号，保证中英文编号一致。
     const en = enTableCaptions[captionIndex - 1];
     const enFixed = en ? en.replace(/Table \d+/g, "Table " + orderNo) : "";
-    const enHtml = enFixed ? "　<br>" + enFixed : "";
+    const enHtml = enFixed ? "<br>" + enFixed : "";
     return "<caption id=\"tbl:" + entry[0] + "\">" + prefix + original + enHtml + "</caption>";
   });
 }
@@ -671,7 +671,7 @@ export function buildPreviewCss(config = {}) {
       ".mew-table-grip::after{content:'';position:absolute;top:4px;left:calc(50% - 4px);width:8px;height:12px;border:1px solid #7d95b7;border-radius:3px;background:white;}" +
       ".mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging){background:#376bc233;outline:0;}" +
       ".mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging)::before{border-left:2px solid #376bc2;}}",
-    ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
+    ".mew-page caption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
     ".mew-page math{font-size:inherit;font-family:'Cambria Math','STIX Two Math','Times New Roman'," + String(f.east_asia_font).replace(/'/g, "") + ",serif;}",
     '.mew-page math[display="block"]{font-size:' + ptToPx(f.formula_size_pt) + ";}",
     ".mew-eq-row{display:flex;align-items:center;margin:0;}",
@@ -793,19 +793,20 @@ export function ensureBundledPandocStyle(workDir) {
   }
 }
 
-// 文档大标题注入：笔记标题通常只在 frontmatter 的 title 元数据里，
-// pandoc 非 standalone 输出不会渲染它——预览第一页会直接从"摘要"开始，
-// 没有大标题。这里把它注入为 h1.title（与正式导出的 Title 样式对应）；
-// 正文已存在同名标题时跳过（避免英文稿正文 H1 与元数据标题重复）。
+// Use the manuscript's opening title when present. Notes beginning with a
+// section such as the abstract can still supply their title in frontmatter.
 export function buildDocTitleHtml(frontmatter, bodyHtml) {
   const title = String((frontmatter || {}).title || "").trim();
-  const plain = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/\s+/g, "");
-  const first = /^\s*<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(String(bodyHtml || ""));
-  if (first && (title ? plain(first[1]) === plain(title) : !isArticleSectionHeading(first[1].replace(/<[^>]*>/g, "").trim()))) {
-    const doc = new DOMParser().parseFromString("<html><body>" + first[0] + "</body></html>", "text/html");
-    const heading = doc.body.firstElementChild;
-    heading.classList.add("title");
-    return heading.outerHTML + bodyHtml.slice(first[0].length);
+  if (/<h1(?=[\s>])/i.test(bodyHtml)) {
+    const doc = new DOMParser().parseFromString("<html><body>" + bodyHtml + "</body></html>", "text/html");
+    const heading = Array.from(doc.body.children).find(element => element.tagName === "H1");
+    if (heading) {
+      const text = heading.textContent.replace(/\s+/g, " ").trim();
+      if (text && (!isArticleSectionHeading(text) || text === title)) {
+        heading.classList.add("title");
+        return doc.body.innerHTML;
+      }
+    }
   }
   if (!title) return bodyHtml;
   const escaped = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -814,7 +815,8 @@ export function buildDocTitleHtml(frontmatter, bodyHtml) {
 
 export function isArticleSectionHeading(title: string): boolean {
   return /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*\d+|chapter\s+[ivxlcdm]+\b)/i.test(title)
-    || /^(?:摘要|abstract|引言|introduction|绪论|目录|contents)$/i.test(title);
+    || /^\d{1,3}(?:\.\d+)*(?:\s+|[.．、)）]\s*)(?=\p{L})/u.test(title)
+    || /^(?:摘要|abstract|引言|introduction|绪论|背景|background|方法|methods|结果|results|讨论|discussion|结论|conclusions?|目录|contents|致谢|acknowledg(?:e)?ments|参考文献|references?|bibliography)$/i.test(title);
 }
 
 // 文档语言判定（与正式导出口径一致：frontmatter lang → en-doc 类 →

@@ -1584,11 +1584,7 @@ def visible_markdown_heading(text: str) -> str:
 def suppress_frontmatter_title_when_h1_exists(
     text: str,
 ) -> tuple[str, str, bool]:
-    """Preserve heading levels; only deduplicate an explicit metadata title.
-
-    All H1s remain sections unless the first exactly matches title metadata.
-    Such a duplicate becomes a Title paragraph in the temporary export copy.
-    """
+    """Use the opening manuscript title when metadata would duplicate it."""
     lines = text.splitlines()
     frontmatter_end: int | None = None
     body_start = 0
@@ -1650,7 +1646,12 @@ def suppress_frontmatter_title_when_h1_exists(
             if match and match.group(1) not in ("", "|", ">", "|-", ">-"):
                 metadata_title = match.group(1).strip().strip("\"'")
                 break
-    if not metadata_title or heading_index is None or document_title.casefold() != metadata_title.casefold():
+    section_heading = (
+        re.match(r"^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*(?:\d+|[ivxlcdm]+\b))", document_title, re.I)
+        or re.match(r"^\d{1,3}(?:\.\d+)*(?:\s+|[.．、)）]\s*)(?=[^\W\d_])", document_title)
+        or re.fullmatch(r"摘要|abstract|引言|introduction|绪论|背景|background|方法|methods|结果|results|讨论|discussion|结论|conclusions?|目录|contents|致谢|acknowledg(?:e)?ments|参考文献|references?|bibliography", document_title, re.I)
+    )
+    if not metadata_title or heading_index is None or (section_heading and document_title.casefold() != metadata_title.casefold()):
         return text, metadata_title, False
 
     title_content = re.sub(r"^ {0,3}#\s+", "", lines[heading_index])
@@ -1665,7 +1666,7 @@ def suppress_frontmatter_title_when_h1_exists(
             removed = True
             break
     suffix = "\n" if text.endswith("\n") else ""
-    return "\n".join(lines) + suffix, metadata_title, removed
+    return "\n".join(lines) + suffix, document_title, removed
 
 
 def count_ast_note_paragraphs(ast: dict[str, Any]) -> int:

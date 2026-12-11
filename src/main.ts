@@ -343,10 +343,10 @@ function visibleMarkdownHeading(text) {
     .trim();
 }
 
-function markdownArticleTitle(source, fallback, forPreview = false) {
+function markdownArticleTitle(source, fallback, structuredTitle = "") {
   const lines = String(source || "").split(/\r?\n/);
   let bodyStart = 0;
-  let metadataTitle = "";
+  let metadataTitle = typeof structuredTitle === "string" ? visibleMarkdownHeading(structuredTitle) : "";
   if (lines[0]?.trim() === "---") {
     const frontmatterEnd = lines
       .slice(1)
@@ -359,7 +359,7 @@ function markdownArticleTitle(source, fallback, forPreview = false) {
           match &&
           !["", "|", ">", "|-", ">-"].includes(match[1].trim())
         ) {
-          metadataTitle = match[1].trim().replace(/^["']|["']$/g, "");
+          metadataTitle ||= match[1].trim().replace(/^["']|["']$/g, "");
           break;
         }
       }
@@ -392,9 +392,7 @@ function markdownArticleTitle(source, fallback, forPreview = false) {
     if (match) {
       const title = visibleMarkdownHeading(match[1]);
       if (title) {
-        if (forPreview && isArticleSectionHeading(title)) return metadataTitle || fallback;
-        if (metadataTitle && ( /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s+(?:\d+|[ivxlcdm]+)\b)/i.test(title)
-          || /^(?:摘要|abstract)$/i.test(title))) return metadataTitle;
+        if (isArticleSectionHeading(title)) return metadataTitle || fallback;
         return title;
       }
     }
@@ -3036,9 +3034,7 @@ export default class MdExportWordPlugin extends Plugin {
     try {
       const source = await this.app.vault.cachedRead(file);
       const metadataTitle = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
-      const title = typeof metadataTitle === "string" && metadataTitle.trim()
-        ? visibleMarkdownHeading(metadataTitle)
-        : markdownArticleTitle(source, file.basename, true);
+      const title = markdownArticleTitle(source, file.basename, metadataTitle);
       const pdfName = options.initialPdfName ?? safeDefaultOutputBaseName(title, file.basename, t);
       const selection = await this.selectFormatSettings([], pdfName, {
         ...await this.getFormatContext(file, source),

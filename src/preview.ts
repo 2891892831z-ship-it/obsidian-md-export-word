@@ -418,13 +418,13 @@ export class ExportPreviewView extends ItemView {
     this.updateBibliographyButton();
   }
 
-  setPreview(html, sourceName, labelNumbers, titles, langMap) {
+  setPreview(html, sourceName, labelNumbers, titles, langMap, scrollTop = 0) {
     this.html = html;
     this.sourceName = sourceName || "";
     if (labelNumbers) this.labelNumbers = labelNumbers;
     if (titles) this.labelTitles = titles;
     if (langMap) this.langMap = langMap;
-    this.applyHtml();
+    this.applyHtml(scrollTop ? { scrollTop } : null);
   }
 
   applyHtml(imageAnchor = null) {
@@ -526,8 +526,10 @@ export class ExportPreviewView extends ItemView {
     preparePreviewBibliography(doc, this.previewConfig?.include_bibliography !== false);
     this.smartTableColumns(doc);
     const widths = this.tableWidthsBySource?.get(this.sourceFile?.path);
-    Array.from(doc.body.querySelectorAll(":scope > table")).forEach((table, index) => {
-      const key = table.id || "table-" + index;
+    let topLevelIndex = 0;
+    Array.from(doc.body.querySelectorAll("table")).forEach((table, index) => {
+      const fallback = table.parentElement === doc.body ? "table-" + topLevelIndex++ : "nested-table-" + index;
+      const key = table.id || fallback;
       table.dataset.mewTableKey = key;
       setTableColumns(table, widths?.get(key) || []);
     });
@@ -767,7 +769,7 @@ export class ExportPreviewView extends ItemView {
         return;
       }
       const manualWidths = this.tableWidthsBySource?.get(this.sourceFile?.path);
-      for (const table of measure.content.querySelectorAll(":scope > table")) {
+      for (const table of measure.content.querySelectorAll("table[data-mew-table-key]")) {
         if (!manualWidths?.has(table.dataset.mewTableKey)) optimizePreviewTable(table);
       }
       for (const img of measure.content.querySelectorAll("img")) {
@@ -1131,8 +1133,16 @@ export async function runExportPreview(plugin, file, config, silent = false, cit
         plugin.app.workspace.revealLeaf(leaf);
         const view = leaf.view;
         if (view && view.setPreview) {
+          let drag;
+          while ((drag = view.tableEditor.waitForDrag())) {
+            await drag;
+            await view.previewReady;
+            if (!isLatest() || leaf.view !== view || !view.frame) return;
+          }
+          const scrollTop = silent && view.sourceFile === file
+            ? view.frame?.contentDocument?.scrollingElement?.scrollTop || 0 : 0;
           view.setPreviewContext(file, config, vaultRoot, citationStyle, preset, pdfName);
-          view.setPreview(page, file.basename, numbers, titles, langMap);
+          view.setPreview(page, file.basename, numbers, titles, langMap, scrollTop);
         } else if (!silent) {
           new Notice(t("preview.viewMissing"));
         }

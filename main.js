@@ -2635,6 +2635,7 @@ NS = {
 }
 PAGE_WIDTH = 11906
 PAGE_HEIGHT = 16838
+CAPTION_STYLES = ("Table Caption", "Preview Figure Caption", "Table Caption EN", "Figure Caption EN")
 
 
 def w(name):
@@ -2704,10 +2705,12 @@ def apply_styles(styles, layout):
         if name in layout["characterStyles"]:
             colors = layout["characterStyles"][name]
             props = ensure(style, "rPr")
-            if colors["foreground"]:
+            if colors.get("foreground"):
                 set_properties(props, {"color": {"val": colors["foreground"]}})
-            if colors["background"]:
+            if colors.get("background"):
                 set_properties(props, {"shd": {"val": "clear", "fill": colors["background"]}})
+            if colors.get("underline"):
+                set_properties(props, {"u": {"val": colors["underline"]}})
     return names
 
 
@@ -2781,6 +2784,11 @@ def apply_document(document, styles, layout):
         "pgMar": {**margins, "header": 0, "footer": round(margins["bottom"] / 2.5), "gutter": 0},
     })
     prefix = layout["prefix"]
+    caption_ids = {styles[name] for name in CAPTION_STYLES if name in styles}
+    for ppr in body.xpath(".//w:pPr[w:pStyle]", namespaces=NS):
+        if ppr.find(w("pStyle")).get(w("val")) in caption_ids:
+            remove(ppr, "ind", "jc")
+            set_properties(ppr, {"ind": {"left": 0, "right": 0, "firstLine": 0}, "jc": {"val": "center"}})
     page_breaks = 0
     pending_break = False
     pending_table = None
@@ -3035,9 +3043,9 @@ function previewWordSnapshot(source, imageFiles, config = {}) {
         paragraph.append(...Array.from(node.childNodes));
         node.replaceWith(paragraph);
         styleBlock(paragraph, "Preview Figure Caption");
-        paragraphStyle("Preview Figure Caption", style);
+        paragraphStyle("Preview Figure Caption", style, { align: "center", indent: 0 });
       } else if (tag === "CAPTION") {
-        paragraphStyle("Table Caption", style);
+        paragraphStyle("Table Caption", style, { align: "center", indent: 0 });
       } else if (tag === "TD" || tag === "TH") {
         paragraphStyle("Preview Cell", style, { align: "center" });
       } else if (/^H[1-6]$/.test(tag)) {
@@ -3051,13 +3059,33 @@ function previewWordSnapshot(source, imageFiles, config = {}) {
           paragraphStyle("heading " + tag[1], style);
         }
       } else if (tag === "P" && !original.closest("table, figcaption, caption, .csl-entry")) {
-        const role = original.classList.contains("mew-p-cont") ? "Preview Continuation" : original.classList.contains("mew-table-note") ? "Preview Note" : original.closest("[data-custom-style], [custom-style]") ? "Preview Caption" : original.querySelector("img") ? "Preview Image" : original.parentElement === page ? "Preview Body" : "";
+        const custom = original.closest("[data-custom-style], [custom-style]");
+        const customName = custom?.getAttribute("data-custom-style") ?? custom?.getAttribute("custom-style");
+        const caption = customName === "Figure Caption EN" || customName === "Table Caption EN";
+        const role = original.classList.contains("mew-p-cont") ? "Preview Continuation" : original.classList.contains("mew-table-note") ? "Preview Note" : caption ? customName : custom ? "Preview Caption" : original.querySelector("img") ? "Preview Image" : original.parentElement === page ? "Preview Body" : "";
         if (role) {
-          paragraphStyle(role, style);
+          paragraphStyle(role, style, caption ? { align: "center", indent: 0 } : {});
           styleBlock(node, role);
         }
       }
     }
+    const linkStyles = ".citation, a.mew-cite-item, a.mew-xref";
+    const links = Array.from(copy.querySelectorAll(linkStyles));
+    Array.from(page.querySelectorAll(linkStyles)).forEach((original, index) => {
+      const anchor = links[index];
+      const crossReference = original.classList.contains("mew-xref");
+      const name = crossReference ? "Preview Cross Reference" : "Preview Citation";
+      const foreground = color(win.getComputedStyle(original).color) || "0000FF";
+      layout.characterStyles[name] = { foreground, underline: "none" };
+      if (anchor.tagName === "A") {
+        const span = snapshot.createElement("span");
+        span.setAttribute("custom-style", name);
+        span.append(...Array.from(anchor.childNodes));
+        anchor.append(span);
+      } else {
+        anchor.setAttribute("custom-style", name);
+      }
+    });
     const styled = "mark, [style*='background-color'], span[style*='color']";
     const originals = Array.from(page.querySelectorAll(styled));
     const styledCopies = Array.from(copy.querySelectorAll(styled));
@@ -3205,6 +3233,11 @@ var PreviewTableEditor = class {
   startDrag = null;
   resizeObserver = null;
   dragEvents = null;
+  waitForDrag() {
+    const signal = this.dragEvents?.signal;
+    if (!signal || signal.aborted) return;
+    return new Promise((resolve2) => signal.addEventListener("abort", () => resolve2(), { once: true }));
+  }
   startAtBoundary(event) {
     if (!this.overlay || !this.startDrag || event.button !== 0) return;
     const box = this.overlay.getBoundingClientRect();
@@ -3639,7 +3672,7 @@ function applyFigureCaptionNumbers(html, numbers, titles) {
       const number = numbers.fig.get(id);
       if (number == null) return match;
       const separator = /[A-Za-z.]$/.test(titles.fig) ? " " : "";
-      return '<figure id="fig:' + id + '">' + middle + "<figcaption" + figAttr + ">" + titles.fig + separator + number + "\u3000";
+      return '<figure id="fig:' + id + '">' + middle + "<figcaption" + figAttr + ">" + titles.fig + separator + number + " ";
     }
   );
 }
@@ -3682,10 +3715,10 @@ function applyTableCaptions(html, numbers, titles, enTableCaptions, tableCaption
     if (!entry) return _m;
     const orderNo = entry[1];
     const original = String(originalCaption).trim();
-    const prefix = /表\s*\d+/.test(original) ? "" : titles.tbl + " " + orderNo + "\u3000";
+    const prefix = /表\s*\d+/.test(original) ? "" : titles.tbl + " " + orderNo + " ";
     const en2 = enTableCaptions[captionIndex - 1];
     const enFixed = en2 ? en2.replace(/Table \d+/g, "Table " + orderNo) : "";
-    const enHtml = enFixed ? "\u3000<br>" + enFixed : "";
+    const enHtml = enFixed ? "<br>" + enFixed : "";
     return '<caption id="tbl:' + entry[0] + '">' + prefix + original + enHtml + "</caption>";
   });
 }
@@ -3914,7 +3947,7 @@ function buildPreviewCss(config = {}) {
     ".mew-page th,.mew-page td{border:none;padding:3px 6px;vertical-align:middle !important;text-align:center !important;text-indent:0;min-width:3.5em;word-break:break-word;}",
     ".mew-page thead th{border-bottom:1px solid #000;font-weight:normal;}",
     "@media screen{.mew-table-selected th,.mew-table-selected td{box-shadow:inset -1px -1px #b3bdcc;}.mew-table-guides{position:absolute;z-index:2;pointer-events:none;}.mew-table-grip{position:absolute;top:0;height:100%;width:20px;transform:translateX(-50%);pointer-events:auto;cursor:col-resize;touch-action:none;}.mew-table-grip::before{content:'';position:absolute;top:0;bottom:0;left:calc(50% - .5px);border-left:1px dashed #7d95b7;}.mew-table-grip::after{content:'';position:absolute;top:4px;left:calc(50% - 4px);width:8px;height:12px;border:1px solid #7d95b7;border-radius:3px;background:white;}.mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging){background:#376bc233;outline:0;}.mew-table-grip:is(:hover,:focus-visible,.mew-table-dragging)::before{border-left:2px solid #376bc2;}}",
-    ".mew-page caption{font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
+    ".mew-page caption{text-indent:0;text-align:center;font-size:" + ptToPx(f.caption_size_pt) + ";line-height:" + L(f.caption_line_spacing, 1) + ";margin-bottom:0;}",
     ".mew-page math{font-size:inherit;font-family:'Cambria Math','STIX Two Math','Times New Roman'," + String(f.east_asia_font).replace(/'/g, "") + ",serif;}",
     '.mew-page math[display="block"]{font-size:' + ptToPx(f.formula_size_pt) + ";}",
     ".mew-eq-row{display:flex;align-items:center;margin:0;}",
@@ -4022,20 +4055,23 @@ function ensureBundledPandocStyle(workDir) {
 }
 function buildDocTitleHtml(frontmatter, bodyHtml) {
   const title = String((frontmatter || {}).title || "").trim();
-  const plain = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/\s+/g, "");
-  const first = /^\s*<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(String(bodyHtml || ""));
-  if (first && (title ? plain(first[1]) === plain(title) : !isArticleSectionHeading(first[1].replace(/<[^>]*>/g, "").trim()))) {
-    const doc = new DOMParser().parseFromString("<html><body>" + first[0] + "</body></html>", "text/html");
-    const heading = doc.body.firstElementChild;
-    heading.classList.add("title");
-    return heading.outerHTML + bodyHtml.slice(first[0].length);
+  if (/<h1(?=[\s>])/i.test(bodyHtml)) {
+    const doc = new DOMParser().parseFromString("<html><body>" + bodyHtml + "</body></html>", "text/html");
+    const heading = Array.from(doc.body.children).find((element) => element.tagName === "H1");
+    if (heading) {
+      const text = heading.textContent.replace(/\s+/g, " ").trim();
+      if (text && (!isArticleSectionHeading(text) || text === title)) {
+        heading.classList.add("title");
+        return doc.body.innerHTML;
+      }
+    }
   }
   if (!title) return bodyHtml;
   const escaped = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return '<h1 class="title">' + escaped + "</h1>\n" + String(bodyHtml || "");
 }
 function isArticleSectionHeading(title) {
-  return /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*\d+|chapter\s+[ivxlcdm]+\b)/i.test(title) || /^(?:摘要|abstract|引言|introduction|绪论|目录|contents)$/i.test(title);
+  return /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*\d+|chapter\s+[ivxlcdm]+\b)/i.test(title) || /^\d{1,3}(?:\.\d+)*(?:\s+|[.．、)）]\s*)(?=\p{L})/u.test(title) || /^(?:摘要|abstract|引言|introduction|绪论|背景|background|方法|methods|结果|results|讨论|discussion|结论|conclusions?|目录|contents|致谢|acknowledg(?:e)?ments|参考文献|references?|bibliography)$/i.test(title);
 }
 function detectDocumentLanguage(source, frontmatter) {
   const fm = frontmatter || {};
@@ -4510,13 +4546,13 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.previewConfig = config || null;
     this.updateBibliographyButton();
   }
-  setPreview(html, sourceName, labelNumbers, titles, langMap) {
+  setPreview(html, sourceName, labelNumbers, titles, langMap, scrollTop = 0) {
     this.html = html;
     this.sourceName = sourceName || "";
     if (labelNumbers) this.labelNumbers = labelNumbers;
     if (titles) this.labelTitles = titles;
     if (langMap) this.langMap = langMap;
-    this.applyHtml();
+    this.applyHtml(scrollTop ? { scrollTop } : null);
   }
   applyHtml(imageAnchor = null) {
     const frame = this.frame;
@@ -4615,8 +4651,10 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     preparePreviewBibliography(doc, this.previewConfig?.include_bibliography !== false);
     this.smartTableColumns(doc);
     const widths = this.tableWidthsBySource?.get(this.sourceFile?.path);
-    Array.from(doc.body.querySelectorAll(":scope > table")).forEach((table, index) => {
-      const key = table.id || "table-" + index;
+    let topLevelIndex = 0;
+    Array.from(doc.body.querySelectorAll("table")).forEach((table, index) => {
+      const fallback = table.parentElement === doc.body ? "table-" + topLevelIndex++ : "nested-table-" + index;
+      const key = table.id || fallback;
       table.dataset.mewTableKey = key;
       setTableColumns(table, widths?.get(key) || []);
     });
@@ -4844,7 +4882,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         return;
       }
       const manualWidths = this.tableWidthsBySource?.get(this.sourceFile?.path);
-      for (const table of measure.content.querySelectorAll(":scope > table")) {
+      for (const table of measure.content.querySelectorAll("table[data-mew-table-key]")) {
         if (!manualWidths?.has(table.dataset.mewTableKey)) optimizePreviewTable(table);
       }
       for (const img of measure.content.querySelectorAll("img")) {
@@ -5172,8 +5210,15 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
       plugin.app.workspace.revealLeaf(leaf);
       const view = leaf.view;
       if (view && view.setPreview) {
+        let drag;
+        while (drag = view.tableEditor.waitForDrag()) {
+          await drag;
+          await view.previewReady;
+          if (!isLatest() || leaf.view !== view || !view.frame) return;
+        }
+        const scrollTop = silent && view.sourceFile === file ? view.frame?.contentDocument?.scrollingElement?.scrollTop || 0 : 0;
         view.setPreviewContext(file, config, vaultRoot, citationStyle, preset, pdfName);
-        view.setPreview(page, file.basename, numbers, titles, langMap);
+        view.setPreview(page, file.basename, numbers, titles, langMap, scrollTop);
       } else if (!silent) {
         new import_obsidian2.Notice(t("preview.viewMissing"));
       }
@@ -6831,11 +6876,7 @@ def visible_markdown_heading(text: str) -> str:
 def suppress_frontmatter_title_when_h1_exists(
     text: str,
 ) -> tuple[str, str, bool]:
-    """Preserve heading levels; only deduplicate an explicit metadata title.
-
-    All H1s remain sections unless the first exactly matches title metadata.
-    Such a duplicate becomes a Title paragraph in the temporary export copy.
-    """
+    """Use the opening manuscript title when metadata would duplicate it."""
     lines = text.splitlines()
     frontmatter_end: int | None = None
     body_start = 0
@@ -6897,7 +6938,12 @@ def suppress_frontmatter_title_when_h1_exists(
             if match and match.group(1) not in ("", "|", ">", "|-", ">-"):
                 metadata_title = match.group(1).strip().strip("\\"'")
                 break
-    if not metadata_title or heading_index is None or document_title.casefold() != metadata_title.casefold():
+    section_heading = (
+        re.match(r"^(?:\u7B2C\\s*[\u96F6\u3007\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u5341\u767E\u5343\\d]+\\s*[\u7AE0\u8282\u7BC7\u90E8]|chapter\\s*(?:\\d+|[ivxlcdm]+\\b))", document_title, re.I)
+        or re.match(r"^\\d{1,3}(?:\\.\\d+)*(?:\\s+|[.\uFF0E\u3001)\uFF09]\\s*)(?=[^\\W\\d_])", document_title)
+        or re.fullmatch(r"\u6458\u8981|abstract|\u5F15\u8A00|introduction|\u7EEA\u8BBA|\u80CC\u666F|background|\u65B9\u6CD5|methods|\u7ED3\u679C|results|\u8BA8\u8BBA|discussion|\u7ED3\u8BBA|conclusions?|\u76EE\u5F55|contents|\u81F4\u8C22|acknowledg(?:e)?ments|\u53C2\u8003\u6587\u732E|references?|bibliography", document_title, re.I)
+    )
+    if not metadata_title or heading_index is None or (section_heading and document_title.casefold() != metadata_title.casefold()):
         return text, metadata_title, False
 
     title_content = re.sub(r"^ {0,3}#\\s+", "", lines[heading_index])
@@ -6912,7 +6958,7 @@ def suppress_frontmatter_title_when_h1_exists(
             removed = True
             break
     suffix = "\\n" if text.endswith("\\n") else ""
-    return "\\n".join(lines) + suffix, metadata_title, removed
+    return "\\n".join(lines) + suffix, document_title, removed
 
 
 def count_ast_note_paragraphs(ast: dict[str, Any]) -> int:
@@ -12591,10 +12637,10 @@ function formatSummary(config, t = DEFAULT_TRANSLATOR) {
 function visibleMarkdownHeading(text) {
   return String(text || "").trim().replace(/\s+#+\s*$/, "").replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>/g, "").replace(/[*_`~]/g, "").trim();
 }
-function markdownArticleTitle(source, fallback, forPreview = false) {
+function markdownArticleTitle(source, fallback, structuredTitle = "") {
   const lines = String(source || "").split(/\r?\n/);
   let bodyStart = 0;
-  let metadataTitle = "";
+  let metadataTitle = typeof structuredTitle === "string" ? visibleMarkdownHeading(structuredTitle) : "";
   if (lines[0]?.trim() === "---") {
     const frontmatterEnd = lines.slice(1).findIndex((line) => line.trim() === "---");
     if (frontmatterEnd >= 0) {
@@ -12602,7 +12648,7 @@ function markdownArticleTitle(source, fallback, forPreview = false) {
       for (const line of lines.slice(1, bodyStart - 1)) {
         const match = line.match(/^\s*title\s*:\s*(.*?)\s*$/i);
         if (match && !["", "|", ">", "|-", ">-"].includes(match[1].trim())) {
-          metadataTitle = match[1].trim().replace(/^["']|["']$/g, "");
+          metadataTitle ||= match[1].trim().replace(/^["']|["']$/g, "");
           break;
         }
       }
@@ -12639,8 +12685,7 @@ function markdownArticleTitle(source, fallback, forPreview = false) {
     if (match) {
       const title = visibleMarkdownHeading(match[1]);
       if (title) {
-        if (forPreview && isArticleSectionHeading(title)) return metadataTitle || fallback;
-        if (metadataTitle && (/^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s+(?:\d+|[ivxlcdm]+)\b)/i.test(title) || /^(?:摘要|abstract)$/i.test(title))) return metadataTitle;
+        if (isArticleSectionHeading(title)) return metadataTitle || fallback;
         return title;
       }
     }
@@ -14783,7 +14828,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     try {
       const source = await this.app.vault.cachedRead(file);
       const metadataTitle = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
-      const title = typeof metadataTitle === "string" && metadataTitle.trim() ? visibleMarkdownHeading(metadataTitle) : markdownArticleTitle(source, file.basename, true);
+      const title = markdownArticleTitle(source, file.basename, metadataTitle);
       const pdfName = options.initialPdfName ?? safeDefaultOutputBaseName(title, file.basename, t);
       const selection = await this.selectFormatSettings([], pdfName, {
         ...await this.getFormatContext(file, source),

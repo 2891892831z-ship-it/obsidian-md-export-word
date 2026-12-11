@@ -121,9 +121,9 @@ export function previewWordSnapshot(source: Document, imageFiles: Map<string, st
         paragraph.append(...Array.from(node.childNodes));
         node.replaceWith(paragraph);
         styleBlock(paragraph, "Preview Figure Caption");
-        paragraphStyle("Preview Figure Caption", style);
+        paragraphStyle("Preview Figure Caption", style, { align: "center", indent: 0 });
       } else if (tag === "CAPTION") {
-        paragraphStyle("Table Caption", style);
+        paragraphStyle("Table Caption", style, { align: "center", indent: 0 });
       } else if (tag === "TD" || tag === "TH") {
         paragraphStyle("Preview Cell", style, { align: "center" });
       } else if (/^H[1-6]$/.test(tag)) {
@@ -137,17 +137,40 @@ export function previewWordSnapshot(source: Document, imageFiles: Map<string, st
           paragraphStyle("heading " + tag[1], style);
         }
       } else if (tag === "P" && !original.closest("table, figcaption, caption, .csl-entry")) {
+        const custom = original.closest("[data-custom-style], [custom-style]");
+        const customName = custom?.getAttribute("data-custom-style") ?? custom?.getAttribute("custom-style");
+        const caption = customName === "Figure Caption EN" || customName === "Table Caption EN";
         const role = original.classList.contains("mew-p-cont") ? "Preview Continuation"
           : original.classList.contains("mew-table-note") ? "Preview Note"
-          : original.closest("[data-custom-style], [custom-style]") ? "Preview Caption"
+          : caption ? customName
+          : custom ? "Preview Caption"
           : original.querySelector("img") ? "Preview Image"
           : original.parentElement === page ? "Preview Body" : "";
         if (role) {
-          paragraphStyle(role, style);
+          paragraphStyle(role, style, caption ? { align: "center", indent: 0 } : {});
           styleBlock(node, role);
         }
       }
     }
+    const linkStyles = ".citation, a.mew-cite-item, a.mew-xref";
+    const links = Array.from(copy.querySelectorAll(linkStyles));
+    Array.from(page.querySelectorAll(linkStyles)).forEach((original, index) => {
+      const anchor = links[index];
+      const crossReference = original.classList.contains("mew-xref");
+      const name = crossReference ? "Preview Cross Reference" : "Preview Citation";
+      const foreground = color(win.getComputedStyle(original).color) || "0000FF";
+      layout.characterStyles[name] = { foreground, underline: "none" };
+      if (anchor.tagName === "A") {
+        // Pandoc gives links its Hyperlink style unless the custom span is inside the link.
+        const span = snapshot.createElement("span");
+        span.setAttribute("custom-style", name);
+        span.append(...Array.from(anchor.childNodes));
+        anchor.append(span);
+      } else {
+        anchor.setAttribute("custom-style", name);
+      }
+    });
+
     const styled = "mark, [style*='background-color'], span[style*='color']";
     const originals = Array.from(page.querySelectorAll<HTMLElement>(styled));
     // Formatting above can move nodes without changing the order of styled inline elements.

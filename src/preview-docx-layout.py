@@ -16,6 +16,7 @@ NS = {
 }
 PAGE_WIDTH = 11906
 PAGE_HEIGHT = 16838
+CAPTION_STYLES = ("Table Caption", "Preview Figure Caption", "Table Caption EN", "Figure Caption EN")
 
 
 def w(name):
@@ -85,10 +86,12 @@ def apply_styles(styles, layout):
         if name in layout["characterStyles"]:
             colors = layout["characterStyles"][name]
             props = ensure(style, "rPr")
-            if colors["foreground"]:
+            if colors.get("foreground"):
                 set_properties(props, {"color": {"val": colors["foreground"]}})
-            if colors["background"]:
+            if colors.get("background"):
                 set_properties(props, {"shd": {"val": "clear", "fill": colors["background"]}})
+            if colors.get("underline"):
+                set_properties(props, {"u": {"val": colors["underline"]}})
     return names
 
 
@@ -162,6 +165,11 @@ def apply_document(document, styles, layout):
         "pgMar": {**margins, "header": 0, "footer": round(margins["bottom"] / 2.5), "gutter": 0},
     })
     prefix = layout["prefix"]
+    caption_ids = {styles[name] for name in CAPTION_STYLES if name in styles}
+    for ppr in body.xpath(".//w:pPr[w:pStyle]", namespaces=NS):
+        if ppr.find(w("pStyle")).get(w("val")) in caption_ids:
+            remove(ppr, "ind", "jc")
+            set_properties(ppr, {"ind": {"left": 0, "right": 0, "firstLine": 0}, "jc": {"val": "center"}})
     page_breaks = 0
     pending_break = False
     pending_table = None

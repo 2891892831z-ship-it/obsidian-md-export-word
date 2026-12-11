@@ -8,6 +8,12 @@ export class PreviewTableEditor {
   private resizeObserver: ResizeObserver | null = null;
   private dragEvents: AbortController | null = null;
 
+  waitForDrag(): Promise<void> | undefined {
+    const signal = this.dragEvents?.signal;
+    if (!signal || signal.aborted) return;
+    return new Promise(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+  }
+
   startAtBoundary(event: PointerEvent): void {
     if (!this.overlay || !this.startDrag || event.button !== 0) return;
     const box = this.overlay.getBoundingClientRect();

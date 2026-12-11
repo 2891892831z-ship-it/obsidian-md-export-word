@@ -146,7 +146,7 @@ check("图注交叉引用保留链接，图片替代文本仍是完整属性", (
   const rendered = lib.renderCrossReferences(input, [{ kind: "fig", id: "a" }], numbers, titles);
   const { document } = parseHTML(lib.applyFigureCaptionNumbers(rendered, numbers, titles));
   assert.equal(document.querySelector("img").getAttribute("alt"), "See Figure 1.");
-  assert.equal(document.querySelector("figure").textContent, "Figure 2　See Figure 1.");
+  assert.equal(document.querySelector("figure").textContent, "Figure 2 See Figure 1.");
   assert.equal(document.querySelector("figcaption a").getAttribute("href"), "#fig:a");
 });
 
@@ -583,8 +583,8 @@ check("㉝ 表题按文本配对（缺题注表不导致后续编号错位回归
   const caps = [{ key: "jia", text: "表甲" }, { key: "bing", text: "表丙" }];
   const html2 = "<table><caption>表甲</caption></table><table><caption>表丙</caption></table>";
   const out = lib.applyTableCaptions(html2, numbers, { tbl: "表" }, [], caps);
-  assert.ok(out.includes("表 1　表甲"), "表甲按自身 key 编号 1");
-  assert.ok(out.includes("表 3　表丙"), "表丙按自身 key 编号 3（位置法会错拿 2）");
+  assert.ok(out.includes("表 1 表甲"), "表甲按自身 key 编号 1");
+  assert.ok(out.includes("表 3 表丙"), "表丙按自身 key 编号 3（位置法会错拿 2）");
   // EN 注入同样按纠正后的编号
   const out2 = lib.applyTableCaptions(
     "<table><caption>表丙</caption></table>",
@@ -594,24 +594,24 @@ check("㉝ 表题按文本配对（缺题注表不导致后续编号错位回归
 });
 
 check("㉞ frontmatter 标题注入（预览无大标题回归）", () => {
-  const body = "<h1 id=\"摘要\">摘要</h1><p>正文</p>";
-  // 论文场景：标题只在 frontmatter，正文第一行是"摘要"
-  const out = lib.buildDocTitleHtml({ title: "东海陆架盆地丽水—椒江凹陷断裂—岩浆活动对氦气差异富集的控制作用" }, body);
-  assert.ok(out.startsWith('<h1 class="title">东海陆架盆地'), "frontmatter 标题应注入为 h1.title");
-  assert.ok(out.includes(">摘要</h1>"), "正文摘要标题保留");
-  // 英文稿：正文已有同名 H1 → 不重复注入
-  const en = "<h1 class=\"title\">Controls of Faulting</h1><p>text</p>";
   const { window } = parseHTML("<html></html>");
   globalThis.DOMParser = window.DOMParser;
   try {
-    const result = lib.buildDocTitleHtml({ title: "Controls of Faulting" }, en);
-    assert.equal([...result.matchAll(/<h1\b/g)].length, 1);
-    assert.match(result, /class="title"/);
+    const body = "<h1 id=\"摘要\">摘要</h1><p>正文</p>";
+    const out = lib.buildDocTitleHtml({ title: "论文正标题" }, body);
+    assert.ok(out.startsWith('<h1 class="title">论文正标题'), "正文只有摘要时保留元数据标题");
+    assert.ok(out.includes(">摘要</h1>"));
+    const manuscript = '<h1 id="paper">正文文章标题</h1><h1 id="section">0 引言</h1><p>正文</p>';
+    const result = parseHTML(lib.buildDocTitleHtml({ title: "旧的属性标题" }, manuscript)).document;
+    assert.equal(result.querySelectorAll("h1.title").length, 1);
+    assert.equal(result.querySelector("h1.title").id, "paper");
+    assert.equal(result.querySelector("h1.title").textContent, "正文文章标题");
+    assert.equal(result.querySelector("#section").className, "");
+    assert.ok(!result.toString().includes("旧的属性标题"));
+    assert.equal(lib.buildDocTitleHtml({}, body), body);
   } finally {
     delete globalThis.DOMParser;
   }
-  // 无标题元数据：原样返回
-  assert.equal(lib.buildDocTitleHtml({}, body), body);
   // 特殊字符转义
   const esc = lib.buildDocTitleHtml({ title: "A<B>&C" }, "<p>x</p>");
   assert.ok(esc.includes("A&lt;B&gt;&amp;C"), "标题需 HTML 转义");
