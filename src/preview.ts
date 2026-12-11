@@ -874,12 +874,14 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         bodyHtml = applyEqRowLayout(bodyHtml);
         return resolvePreviewImages(bodyHtml, file.path, vaultRoot, downscaleImage).then((withImages) => {
           // 打印对话框的建议文件名取自文档标题——用笔记名（与导出 Word 一致）。
-          // 横幅带渲染时间：面板会保留上一次的内容，时间戳让用户一眼
-          // 分清看到的是新渲染还是旧渲染（曾因此误判修复未生效）。
+          // 横幅带渲染时间与插件版本：面板会保留上一次的内容，且插件代码
+          // 只有禁用/启用才更新——时间戳+版本号让"新代码旧渲染"一目了然。
           const renderedAt = new Date();
           const hh = String(renderedAt.getHours()).padStart(2, "0");
           const mm = String(renderedAt.getMinutes()).padStart(2, "0");
-          const banner = t("preview.banner") + " · " + hh + ":" + mm;
+          const pluginVersion = (this.plugin && this.plugin.manifest && this.plugin.manifest.version) || "";
+          const banner =
+            t("preview.banner") + " · v" + pluginVersion + " · " + hh + ":" + mm;
           // 英文稿首行缩进按半角字符（与正式导出一致）
           const docLang = detectDocumentLanguage(source, frontmatter);
           // frontmatter 标题注入为文档大标题（正文已有同名标题时跳过）
