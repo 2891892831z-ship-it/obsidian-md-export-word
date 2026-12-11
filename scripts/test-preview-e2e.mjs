@@ -25,7 +25,7 @@ await esbuild.build({
   entryPoints: [path.join(root, "src", "preview-test-exports.ts")],
   bundle: true, format: "cjs", platform: "node",
   outfile: path.join(root, "test-artifacts", "preview-exports.cjs"),
-  external: ["obsidian"], logLevel: "silent"
+  external: ["obsidian", "electron", "@electron/remote"], logLevel: "silent"
 });
 const { parseHTML } = await import("linkedom").then((m) => m);
 const require = createRequire(import.meta.url);

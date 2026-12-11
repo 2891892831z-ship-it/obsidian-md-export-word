@@ -17,7 +17,7 @@ await esbuild.build({
   format: "cjs",
   platform: "node",
   outfile: path.join(root, "test-artifacts", "preview-exports.cjs"),
-  external: ["obsidian"],
+  external: ["obsidian", "electron", "@electron/remote"],
   logLevel: "silent"
 });
 

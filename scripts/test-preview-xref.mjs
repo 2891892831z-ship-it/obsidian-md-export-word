@@ -12,7 +12,7 @@ await esbuild.build({
   format: "cjs",
   platform: "node",
   outfile: path.join(root, "test-artifacts", "preview-test-exports.cjs"),
-  external: ["obsidian"],
+  external: ["obsidian", "electron", "@electron/remote"],
   logLevel: "silent"
 });
 const require = createRequire(import.meta.url);

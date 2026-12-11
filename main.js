@@ -34,8 +34,8 @@ __export(main_exports, {
 module.exports = __toCommonJS(main_exports);
 var import_obsidian3 = require("obsidian");
 var import_node_child_process2 = require("node:child_process");
-var fs5 = __toESM(require("node:fs"), 1);
-var path5 = __toESM(require("node:path"), 1);
+var fs6 = __toESM(require("node:fs"), 1);
+var path6 = __toESM(require("node:path"), 1);
 
 // src/runtime-install.ts
 var fs = __toESM(require("node:fs"), 1);
@@ -56,6 +56,17 @@ function runSingleFlight(owner, key, task, onDuplicate) {
   });
   owner[key] = tracked;
   return tracked;
+}
+function withTimeout(promise, timeoutMs, createError, timers = globalThis) {
+  let timeoutId;
+  const timeout = new Promise((_resolve, reject) => {
+    timeoutId = timers.setTimeout(() => reject(createError()), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timeoutId !== void 0) {
+      timers.clearTimeout(timeoutId);
+    }
+  });
 }
 var RuntimeInstallBusyError = class extends Error {
   constructor() {
@@ -1333,9 +1344,15 @@ var en = {
   "preview.vaultPathMissing": "Cannot determine the vault path; preview aborted.",
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
-  "preview.pdf": "Export PDF",
-  "preview.pdfGuideMac": "The system print dialog is open: click the PDF menu at the bottom left and choose Save as PDF to save the file (no printer needed on macOS).",
-  "preview.pdfGuide": "Print job running in background: large documents take 1-2 minutes, no progress display; this notice stays 60s. Opening the PDF before writing completes shows a file-in-use error. Check the printer icon in the taskbar tray for queue status.",
+  "preview.pdf": "Save PDF",
+  "preview.pdfName": "PDF filename",
+  "preview.pdfNameDescription": "Defaults to the article title. You can also change it when saving.",
+  "preview.pdfNotReady": "Generate a paginated preview first.",
+  "preview.pdfUnavailable": "This Obsidian installer does not support saving PDFs directly. Install a newer desktop build.",
+  "preview.pdfWorking": "Generating PDF\u2026",
+  "preview.pdfSaved": "Saved PDF: {file}",
+  "preview.pdfTimeout": "PDF generation timed out. Try again.",
+  "preview.pdfImagesFailed": "Some images failed to load during PDF rendering. Refresh the preview and try again.",
   "preview.pdfFailed": "PDF export failed: {message}",
   "preview.modifyFormat": "Change preview formatting",
   "preview.formatTitle": "Configure export preview formatting",
@@ -1703,9 +1720,15 @@ var zhCN = {
   "preview.vaultPathMissing": "\u65E0\u6CD5\u786E\u5B9A\u5E93\u8DEF\u5F84\uFF0C\u9884\u89C8\u4E2D\u6B62\u3002",
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
   "preview.viewMissing": "\u9884\u89C8\u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u3002",
-  "preview.pdf": "\u5BFC\u51FA PDF",
-  "preview.pdfGuideMac": "\u5DF2\u8C03\u8D77\u7CFB\u7EDF\u6253\u5370\u5BF9\u8BDD\u6846\uFF1A\u70B9\u51FB\u5DE6\u4E0B\u89D2\u7684\u300CPDF\u300D\u83DC\u5355\uFF0C\u9009\u62E9\u300C\u5B58\u50A8\u4E3A PDF\u300D\uFF0C\u5373\u53EF\u4FDD\u5B58\u4E3A PDF \u6587\u4EF6\uFF08macOS \u65E0\u9700\u6253\u5370\u673A\uFF09\u3002",
-  "preview.pdfGuide": "\u6253\u5370\u4F5C\u4E1A\u5DF2\u5728\u540E\u53F0\u8FDB\u884C\uFF1A\u5927\u6587\u6863\u7EA6\u9700 1\uFF5E2 \u5206\u949F\uFF0C\u5199\u5165\u671F\u95F4\u65E0\u8FDB\u5EA6\u663E\u793A\uFF0C\u6B64\u63D0\u793A\u4FDD\u7559 60 \u79D2\uFF1B\u5B8C\u6210\u524D\u6253\u5F00 PDF \u4F1A\u63D0\u793A\u300C\u88AB\u5360\u7528\u300D\u3002\u4EFB\u52A1\u680F\u53F3\u4E0B\u89D2\u901A\u77E5\u533A\u57DF\u7684\u6253\u5370\u673A\u56FE\u6807\u53EF\u67E5\u770B\u5199\u5165\u8FDB\u5EA6\u3002",
+  "preview.pdf": "\u4FDD\u5B58 PDF",
+  "preview.pdfName": "PDF \u6587\u4EF6\u540D",
+  "preview.pdfNameDescription": "\u9ED8\u8BA4\u4F7F\u7528\u6587\u7AE0\u6B63\u6807\u9898\uFF0C\u4FDD\u5B58\u65F6\u4E5F\u53EF\u6539\u540D\u3002",
+  "preview.pdfNotReady": "\u8BF7\u5148\u751F\u6210\u5206\u9875\u9884\u89C8\u3002",
+  "preview.pdfUnavailable": "\u5F53\u524D Obsidian \u5B89\u88C5\u7A0B\u5E8F\u4E0D\u652F\u6301\u76F4\u63A5\u4FDD\u5B58 PDF\u3002\u8BF7\u5B89\u88C5\u65B0\u7248\u684C\u9762\u5BA2\u6237\u7AEF\u3002",
+  "preview.pdfWorking": "\u6B63\u5728\u751F\u6210 PDF\u2026",
+  "preview.pdfSaved": "\u5DF2\u4FDD\u5B58 PDF\uFF1A{file}",
+  "preview.pdfTimeout": "\u751F\u6210 PDF \u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
+  "preview.pdfImagesFailed": "PDF \u6E32\u67D3\u65F6\u6709\u56FE\u7247\u52A0\u8F7D\u5931\u8D25\u3002\u8BF7\u5237\u65B0\u9884\u89C8\u540E\u91CD\u8BD5\u3002",
   "preview.pdfFailed": "\u5BFC\u51FA PDF \u5931\u8D25\uFF1A{message}",
   "preview.modifyFormat": "\u4FEE\u6539\u9884\u89C8\u683C\u5F0F",
   "preview.formatTitle": "\u8BBE\u7F6E\u5BFC\u51FA\u9884\u89C8\u683C\u5F0F",
@@ -2209,14 +2232,124 @@ async function discoverZoteroStyles(home = os.homedir(), environment = process.e
 // src/preview.ts
 var import_obsidian2 = require("obsidian");
 var import_node_child_process = require("node:child_process");
+var fs5 = __toESM(require("node:fs"), 1);
+var os4 = __toESM(require("node:os"), 1);
+var path5 = __toESM(require("node:path"), 1);
+
+// src/preview-pdf.ts
+var import_node_fs = require("node:fs");
+var os2 = __toESM(require("node:os"), 1);
+var path3 = __toESM(require("node:path"), 1);
+var import_node_url = require("node:url");
+var PDF_STYLES = [
+  "@page{size:A4;margin:0}",
+  "html,body{width:210mm;overflow:hidden;padding:0;margin:0;background:#fff;print-color-adjust:exact}",
+  // Clip sheet overflow to keep Chromium from shrinking the entire document.
+  // The 1px height allowance prevents a rounding error from adding blank sheets.
+  ".mew-pdf-sheet{width:210mm;height:calc(297mm - 1px);position:relative;overflow:hidden;break-after:page;break-inside:avoid}",
+  ".mew-pdf-sheet:last-child{break-after:auto}",
+  ".mew-pdf-sheet>.mew-page{position:absolute;top:0;left:50%;min-height:0;margin:0;box-shadow:none;break-before:auto;break-after:auto;overflow:visible;transform-origin:top center}"
+].join("");
+function previewPdfSnapshot(source, imageFiles = /* @__PURE__ */ new Map(), title = source.title) {
+  const pages = Array.from(source.querySelectorAll("body > .mew-page"));
+  if (pages.length === 0) return null;
+  const snapshot = source.implementation.createHTMLDocument(title);
+  const head = snapshot.head;
+  const encoding = snapshot.createElement("meta");
+  encoding.setAttribute("charset", "utf-8");
+  head.prepend(encoding);
+  const csp = snapshot.createElement("meta");
+  csp.httpEquiv = "Content-Security-Policy";
+  csp.content = "default-src 'none'; style-src 'unsafe-inline'; img-src file: app: data: https: http:; font-src file: data: https: http:";
+  head.appendChild(csp);
+  for (const style of Array.from(source.head.querySelectorAll("style"))) {
+    head.appendChild(snapshot.importNode(style, true));
+  }
+  const pdfStyle = snapshot.createElement("style");
+  pdfStyle.textContent = PDF_STYLES;
+  head.appendChild(pdfStyle);
+  const requiredImages = [];
+  let imageIndex = 0;
+  for (const page of pages) {
+    const { width, height } = page.getBoundingClientRect();
+    const sheet = snapshot.createElement("section");
+    sheet.className = "mew-pdf-sheet";
+    const copy = snapshot.importNode(page, true);
+    copy.style.width = width + "px";
+    copy.style.height = height + "px";
+    const scale = Math.min(1, (210 * 96 / 25.4 - 1) / width, (297 * 96 / 25.4 - 2) / height);
+    copy.style.transform = "translateX(-50%) scale(" + scale + ")";
+    for (const element of Array.from(copy.querySelectorAll("script, iframe, object, embed, link, meta, base"))) {
+      element.remove();
+    }
+    const visibleImages = Array.from(page.querySelectorAll("img"));
+    Array.from(copy.querySelectorAll("img")).forEach((image, index) => {
+      const visible = visibleImages[index];
+      const file = imageFiles.get(visible.currentSrc) || imageFiles.get(visible.getAttribute("src") || "");
+      image.removeAttribute("srcset");
+      image.removeAttribute("sizes");
+      image.removeAttribute("loading");
+      if (visible.currentSrc || file) image.src = file ? (0, import_node_url.pathToFileURL)(file).href : visible.currentSrc;
+      if (visible.naturalWidth) requiredImages.push(imageIndex);
+      imageIndex++;
+    });
+    for (const option of Array.from(copy.querySelectorAll("picture source"))) option.remove();
+    sheet.appendChild(copy);
+    snapshot.body.appendChild(sheet);
+  }
+  return { html: "<!doctype html>\n" + snapshot.documentElement.outerHTML, requiredImages };
+}
+function previewPdfElectron() {
+  try {
+    return require("@electron/remote");
+  } catch {
+    return require("electron").remote;
+  }
+}
+async function writePreviewPdf(snapshot, destination, electron, messages) {
+  const workDir = await import_node_fs.promises.mkdtemp(path3.join(os2.tmpdir(), "mew-pdf-"));
+  let printWindow;
+  const run = (promise) => withTimeout(promise, 12e4, () => new Error(messages.timeout));
+  try {
+    const input = path3.join(workDir, "preview.html");
+    await import_node_fs.promises.writeFile(input, snapshot.html, "utf8");
+    printWindow = new electron.BrowserWindow({
+      show: false,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        backgroundThrottling: false
+      }
+    });
+    await run(printWindow.loadFile(input));
+    const loaded = await run(printWindow.webContents.executeJavaScript(
+      "(async () => { await document.fonts.ready; const images = Array.from(document.images); await Promise.allSettled(images.map(image => image.decode())); return images.map(image => image.naturalWidth > 0);})()"
+    ));
+    if (snapshot.requiredImages.some((index) => !loaded[index])) {
+      throw new Error(messages.missingImages);
+    }
+    const pdf = await run(printWindow.webContents.printToPDF({
+      preferCSSPageSize: true,
+      printBackground: true,
+      margins: { top: 0, right: 0, bottom: 0, left: 0 }
+    }));
+    await import_node_fs.promises.writeFile(destination, pdf);
+  } finally {
+    try {
+      if (printWindow && !printWindow.isDestroyed()) printWindow.destroy();
+    } finally {
+      await import_node_fs.promises.rm(workDir, { recursive: true, force: true, maxRetries: 3 }).catch((error) => {
+        console.warn("[md-export-word] Could not clean up PDF temporary files", error);
+      });
+    }
+  }
+}
+
+// src/preview-logic.ts
 var fs4 = __toESM(require("node:fs"), 1);
 var os3 = __toESM(require("node:os"), 1);
 var path4 = __toESM(require("node:path"), 1);
-
-// src/preview-logic.ts
-var fs3 = __toESM(require("node:fs"), 1);
-var os2 = __toESM(require("node:os"), 1);
-var path3 = __toESM(require("node:path"), 1);
 
 // src/bundled-style.ts
 var BUNDLED_GBT_PANDOC_CSL = '<?xml version="1.0" encoding="utf-8"?>\n<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text" delimiter-precedes-last="always" demote-non-dropping-particle="never" name-delimiter=", " initialize-with=" " names-delimiter=". " name-as-sort-order="all" sort-separator=" " default-locale="zh-CN">\n  <!-- comment -->\n  <info>\n    <title>JM-Chinese-GB7714-2015-author-date-QN-both</title>\n    <id>http://www.zotero.org/styles/JM-Chinese-GB7714-2015-author-date-QN-both</id>\n    <link href="http://www.zotero.org/styles/JM-Chinese-GB7714-2015-author-date-QN-both" rel="self"/>\n    <link href="http://www.zotero.org/styles/china-national-standard-gb-t-7714-2015-author-date" rel="template"/>\n    <link href="http://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D8055ED3A7E05397BE0A0AB82A" rel="documentation"/>\n    <author>\n      <name>\u725B\u8015\u7530</name>\n      <email>buffalo_d@163.com</email>\n    </author>\n    <contributor>\n      <name>qnscholar</name>\n      <email>iseexuhs@icloud.com</email>\n    </contributor>\n    <contributor>\n      <name>Raymond</name>\n    </contributor>\n    <category citation-format="author-date"/>\n    <category field="generic-base"/>\n    <summary>\u4E3D\u6C34\u2014\u6912\u6C5F\u6C26\u6C14\u8BBA\u6587\u4E13\u7528\uFF1A\u4FDD\u7559 QN \u6837\u5F0F\u7684\u4E2D\u82F1\u6587\u53CC\u8BED\u8457\u8005\u683C\u5F0F\uFF1B\u540C\u4E00\u7B2C\u4E00\u4F5C\u8005\u540C\u5E74\u6587\u732E\u4EE5\u5E74\u4EFD\u540E\u7F00 a\u3001b \u6D88\u6B67\uFF0C\u4E0D\u6269\u5C55\u7B2C\u4E8C\u4F5C\u8005\u59D3\u540D\u3002</summary>\n    <updated>2026-07-27T01:05:26+08:00</updated>\n    <rights license="http://creativecommons.org/licenses/by-sa/3.0/">This work is licensed under a Creative Commons Attribution-ShareAlike 3.0 License</rights>\n  </info>\n  <locale xml:lang="zh">\n    <terms>\n      <term name="anonymous">\u4F5A\u540D</term>\n      <term name="edition">\u7248</term>\n      <term name="page" form="short">\n        <single>p.</single>\n        <multiple>pp.</multiple>\n      </term>\n    </terms>\n  </locale>\n  <locale>\n    <terms>\n      <term name="page-range-delimiter">-</term>\n    </terms>\n  </locale>\n  <macro name="accessed-date">\n    <date variable="accessed" delimiter="-" prefix="[" suffix="]">\n      <date-part name="year"/>\n      <date-part name="month" form="numeric-leading-zeros"/>\n      <date-part name="day" form="numeric-leading-zeros"/>\n    </date>\n  </macro>\n  <macro name="author">\n    <choose>\n      <if variable="author">\n        <names variable="author">\n          <name>\n            <name-part name="family" text-case="capitalize-first"/>\n            <name-part name="given"/>\n          </name>\n        </names>\n      </if>\n      <else>\n        <text term="anonymous"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="author-intext">\n    <choose>\n      <if variable="author">\n        <names variable="author">\n          <name form="short" delimiter=" " and="symbol" et-al-min="3">\n            <name-part name="family" text-case="capitalize-first"/>\n          </name>\n        </names>\n      </if>\n      <else>\n        <text term="anonymous"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="author-intext-long">\n    <choose>\n      <if variable="author">\n        <names variable="author">\n          <name delimiter="" and="text" et-al-min="3">\n            <name-part name="family" text-case="capitalize-first"/>\n          </name>\n        </names>\n      </if>\n      <else>\n        <text term="anonymous"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="container-author">\n    <names variable="container-author">\n      <name>\n        <name-part name="family" text-case="capitalize-first"/>\n        <name-part name="given"/>\n      </name>\n    </names>\n  </macro>\n  <macro name="edition">\n    <choose>\n      <if variable="edition">\n        <group delimiter=" ">\n          <text variable="edition"/>\n          <text term="edition"/>\n        </group>\n      </if>\n    </choose>\n  </macro>\n  <macro name="editor">\n    <names variable="editor translator">\n      <name>\n        <name-part name="family" text-case="capitalize-first"/>\n        <name-part name="given"/>\n      </name>\n      <label form="short" prefix=", "/>\n    </names>\n  </macro>\n  <macro name="issued-date">\n    <choose>\n      <if variable="issued">\n        <date variable="issued" delimiter="-">\n          <date-part name="year"/>\n          <date-part name="month" form="numeric-leading-zeros"/>\n          <date-part name="day" form="numeric-leading-zeros"/>\n        </date>\n      </if>\n      <else>\n        <text term="no date" prefix="[" suffix="]"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="issue-date-year">\n    <choose>\n      <if variable="issued">\n        <date variable="issued" date-parts="year" form="numeric"/>\n      </if>\n      <else>\n        <text term="no date" prefix="[" suffix="]"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="publishing">\n    <choose>\n      <if variable="publisher">\n        <group delimiter=": ">\n          <text variable="publisher-place"/>\n          <group delimiter=", ">\n            <text variable="publisher"/>\n          </group>\n        </group>\n        <text variable="page" prefix=": "/>\n      </if>\n    </choose>\n  </macro>\n  <macro name="serial-information">\n    <group delimiter=", ">\n      <text variable="volume" prefix=", "/>\n    </group>\n    <text variable="issue" prefix="(" suffix=")"/>\n    <text variable="page" prefix=": "/>\n  </macro>\n  <macro name="type-code">\n    <choose>\n      <if type="article-journal article-magazine" match="any">\n        <text value="J"/>\n      </if>\n      <else-if type="article-newspaper">\n        <text value="N"/>\n      </else-if>\n      <else-if type="bill legislation" match="any">\n        <text value="S"/>\n      </else-if>\n      <else-if type="book">\n        <text value="M"/>\n      </else-if>\n      <else-if type="chapter">\n        <text value="M"/>\n      </else-if>\n      <else-if type="dataset">\n        <text value="DS"/>\n      </else-if>\n      <else-if type="paper-conference">\n        <text value="C"/>\n      </else-if>\n      <else-if type="patent">\n        <text value="P"/>\n      </else-if>\n      <else-if type="post-weblog webpage" match="any">\n        <text value="EB"/>\n      </else-if>\n      <else-if type="report">\n        <text value="R"/>\n      </else-if>\n      <else-if type="thesis">\n        <text value="D"/>\n      </else-if>\n      <else>\n        <text value="Z"/>\n      </else>\n    </choose>\n  </macro>\n  <macro name="title">\n    <text variable="title"/>\n      <choose>\n         <if type="bill broadcast legal_case legislation patent report song" match="any">\n              <text variable="number" prefix=": "/>\n        </if>\n      </choose>\n    <group delimiter="/" prefix="[" suffix="]">\n      <text macro="type-code"/>\n      <choose>\n        <if variable="URL">\n          <text value="OL"/>\n        </if>\n      </choose>\n    </group>\n  </macro>\n  <macro name="bib-full" suffix=".">\n    <text macro="author" suffix=", "/>\n    <text macro="issue-date-year" suffix=". "/>\n    <text macro="title"/>\n    <choose>\n      <if type="book bill chapter legislation paper-conference report thesis" match="any">\n        <text macro="editor" prefix=". "/>\n        <choose>\n          <if variable="container-title">\n            <text value="//"/>\n            <text macro="container-author" suffix=". "/>\n            <text variable="container-title" suffix=". " text-case="title"/>\n          </if>\n          <else>\n            <text value=". "/>\n          </else>\n        </choose>\n        <text macro="edition" suffix=". "/>\n        <text macro="publishing"/>\n      </if>\n      <else-if type="article-journal article-magazine article-newspaper" match="any">\n        <group prefix=". ">\n          <choose>\n            <if variable="container-title">\n              <text variable="container-title" text-case="title"/>\n              <text macro="serial-information" prefix=""/>\n            </if>\n            <else>\n              <text macro="serial-information" suffix=". "/>\n              <text macro="publishing"/>\n            </else>\n          </choose>\n        </group>\n      </else-if>\n      <else-if type="patent">\n        <text macro="issued-date" prefix=". "/>\n      </else-if>\n      <else>\n        <text macro="publishing" prefix=". "/>\n        <text macro="issued-date" prefix="(" suffix=")"/>\n      </else>\n    </choose>\n    <text macro="accessed-date"/>\n</macro>\n  <citation et-al-min="2" et-al-use-first="1" disambiguate-add-year-suffix="true" collapse="year">\n    <sort>\n      <key macro="author-intext"/>\n      <key macro="issue-date-year" sort="ascending"/>\n    </sort>\n    \n    <layout prefix="\uFF08" suffix="\uFF09" delimiter="; ">\n      <group delimiter=", ">\n        <text macro="author-intext-long"/>\n        <text macro="issue-date-year"/>\n        <group>\n          <label variable="locator" form="short"/>\n          <text variable="locator"/>\n        </group>\n      </group>\n    </layout>\n  </citation>\n  <bibliography entry-spacing="0" et-al-min="4" et-al-use-first="3" line-spacing="1" hanging-indent="true">\n    <sort>\n      <key macro="author-intext"/>\n      <key macro="issue-date-year" sort="ascending"/>\n    </sort>\n    \n    <layout suffix=".">\n      <text macro="bib-full"/>\n    </layout>\n  </bibliography>\n</style>\n';
@@ -2392,21 +2525,21 @@ function resolveVaultPath(vaultRoot, rawPath, sourceDir) {
   }
   if (!value) return null;
   if (/^(https?:|data:|app:)/i.test(value)) return null;
-  const candidates = path3.isAbsolute(value) ? [value] : [
-    path3.join(vaultRoot, value),
-    path3.join(sourceDir, value)
+  const candidates = path4.isAbsolute(value) ? [value] : [
+    path4.join(vaultRoot, value),
+    path4.join(sourceDir, value)
   ];
   for (const candidate of candidates) {
     try {
-      const normalized = path3.normalize(candidate);
-      if (fs3.existsSync(normalized) && fs3.statSync(normalized).isFile()) return normalized;
+      const normalized = path4.normalize(candidate);
+      if (fs4.existsSync(normalized) && fs4.statSync(normalized).isFile()) return normalized;
     } catch {
     }
   }
   return null;
 }
 function resolvePreviewImages(doc, sourcePath, vaultRoot, makeResourceUrl) {
-  const sourceDir = path3.join(vaultRoot, path3.dirname(sourcePath));
+  const sourceDir = path4.join(vaultRoot, path4.dirname(sourcePath));
   const urls = /* @__PURE__ */ new Map();
   for (const image of Array.from(doc.images || doc.querySelectorAll("img"))) {
     const resolved = resolveVaultPath(vaultRoot, image.getAttribute("src"), sourceDir);
@@ -2704,15 +2837,15 @@ function resolveBibliographyConfig(frontmatter, vaultRoot) {
   let csl = typeof frontmatter.csl === "string" ? frontmatter.csl.trim() : "";
   if (!bibliography || !csl) {
     try {
-      const refListSettingsPath = path3.join(
+      const refListSettingsPath = path4.join(
         vaultRoot,
         ".obsidian",
         "plugins",
         "obsidian-pandoc-reference-list",
         "data.json"
       );
-      if (fs3.existsSync(refListSettingsPath)) {
-        const refSettings = JSON.parse(fs3.readFileSync(refListSettingsPath, "utf8"));
+      if (fs4.existsSync(refListSettingsPath)) {
+        const refSettings = JSON.parse(fs4.readFileSync(refListSettingsPath, "utf8"));
         if (!bibliography && typeof refSettings.pathToBibliography === "string" && refSettings.pathToBibliography.trim()) {
           bibliography = refSettings.pathToBibliography.trim();
         }
@@ -2725,23 +2858,23 @@ function resolveBibliographyConfig(frontmatter, vaultRoot) {
   }
   const absolute = (raw) => {
     if (!raw) return "";
-    const abs = path3.isAbsolute(raw) ? raw : path3.join(vaultRoot, raw);
-    return fs3.existsSync(abs) ? abs : "";
+    const abs = path4.isAbsolute(raw) ? raw : path4.join(vaultRoot, raw);
+    return fs4.existsSync(abs) ? abs : "";
   };
   return { bibliography: absolute(bibliography), csl: absolute(csl) };
 }
-function resolveStylePath(rawPath, vaultRoot, homedir3) {
+function resolveStylePath(rawPath, vaultRoot, homedir4) {
   const value = String(rawPath || "").trim();
   if (!value) return "";
   const base = value.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-  const home = homedir3 || (typeof os2.homedir === "function" ? os2.homedir() : "");
+  const home = homedir4 || (typeof os3.homedir === "function" ? os3.homedir() : "");
   const candidates = [];
-  if (path3.isAbsolute(value)) candidates.push(value);
-  else candidates.push(path3.join(String(vaultRoot || ""), value));
-  if (home) candidates.push(path3.join(home, "Zotero", "styles", base));
+  if (path4.isAbsolute(value)) candidates.push(value);
+  else candidates.push(path4.join(String(vaultRoot || ""), value));
+  if (home) candidates.push(path4.join(home, "Zotero", "styles", base));
   for (const candidate of candidates) {
     try {
-      if (candidate && fs3.existsSync(candidate)) return candidate;
+      if (candidate && fs4.existsSync(candidate)) return candidate;
     } catch {
     }
   }
@@ -2750,20 +2883,20 @@ function resolveStylePath(rawPath, vaultRoot, homedir3) {
 function pandocStyleFallback(stylePath) {
   const value = String(stylePath || "").trim();
   if (!value || /-pandoc\.csl$/i.test(value)) return "";
-  const dir = path3.dirname(value);
-  const base = path3.basename(value, path3.extname(value));
-  const candidate = path3.join(dir, base + "-pandoc.csl");
+  const dir = path4.dirname(value);
+  const base = path4.basename(value, path4.extname(value));
+  const candidate = path4.join(dir, base + "-pandoc.csl");
   try {
-    return fs3.existsSync(candidate) ? candidate : "";
+    return fs4.existsSync(candidate) ? candidate : "";
   } catch {
     return "";
   }
 }
 function ensureBundledPandocStyle(workDir) {
   try {
-    fs3.mkdirSync(workDir, { recursive: true });
-    const file = path3.join(workDir, "JM-Chinese-GB7714-2015-author-date-QN-both-pandoc.csl");
-    fs3.writeFileSync(file, BUNDLED_GBT_PANDOC_CSL, "utf8");
+    fs4.mkdirSync(workDir, { recursive: true });
+    const file = path4.join(workDir, "JM-Chinese-GB7714-2015-author-date-QN-both-pandoc.csl");
+    fs4.writeFileSync(file, BUNDLED_GBT_PANDOC_CSL, "utf8");
     return file;
   } catch {
     return "";
@@ -2981,6 +3114,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       if (this.sourceFile) void this.plugin.openPreviewFormat(this.sourceFile, {
         initialConfig: this.previewConfig,
         initialPreset: this.previewPreset,
+        initialPdfName: this.previewPdfName,
         initialCitationStyleId: this.previewCitationStyle?.id || ""
       });
     });
@@ -3040,39 +3174,42 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     );
     menu.showAtMouseEvent(event);
   }
-  // 导出 PDF：调起浏览器打印对话框。Obsidian 沙箱内没有直接生成 PDF
-  // 文件的接口，用户在打印对话框选择 Microsoft Print to PDF 即可保存。
   async exportPdf() {
+    if (this.pdfExporting) return;
+    this.pdfExporting = true;
     const t = this.plugin.t.bind(this.plugin);
-    const frame = this.frame;
-    if (!frame || !frame.contentWindow) return;
-    const ready = this.previewReady;
-    await ready;
-    if (this.frame !== frame || this.previewReady !== ready) return;
-    this.paginateFrame();
-    const guideKey = process.platform === "darwin" ? "preview.pdfGuideMac" : "preview.pdfGuide";
-    const guideNotice = new import_obsidian2.Notice(t(guideKey), 0);
-    setTimeout(() => guideNotice.hide(), 6e4);
-    const prevTitle = window.document.title;
-    const name = this.sourceName || prevTitle;
+    let progress;
     try {
-      window.document.title = name;
-    } catch {
-    }
-    try {
-      if (frame.contentDocument) frame.contentDocument.title = name;
-      frame.contentWindow.focus();
-      frame.contentWindow.print();
+      const frame = this.frame;
+      const ready = this.previewReady;
+      await ready;
+      if (!frame || this.frame !== frame || this.previewReady !== ready) return;
+      this.paginateFrame();
+      const doc = frame.contentDocument;
+      const pdfName = this.previewPdfName || this.sourceName || "preview";
+      const snapshot = doc && previewPdfSnapshot(doc, this.previewImageFiles, pdfName);
+      if (!snapshot) throw new Error(t("preview.pdfNotReady"));
+      const electron = previewPdfElectron();
+      if (!electron?.dialog || !electron?.BrowserWindow) throw new Error(t("preview.pdfUnavailable"));
+      const sourceFolder = this.sourceFile && this.previewVaultRoot ? path5.dirname(path5.join(this.previewVaultRoot, this.sourceFile.path)) : os4.homedir();
+      const { canceled, filePath } = await electron.dialog.showSaveDialog(electron.getCurrentWindow(), {
+        title: t("preview.pdf"),
+        defaultPath: path5.join(sourceFolder, pdfName + ".pdf"),
+        filters: [{ name: "PDF", extensions: ["pdf"] }]
+      });
+      if (canceled || !filePath) return;
+      progress = new import_obsidian2.Notice(t("preview.pdfWorking"), 0);
+      await writePreviewPdf(snapshot, filePath, electron, {
+        timeout: t("preview.pdfTimeout"),
+        missingImages: t("preview.pdfImagesFailed")
+      });
+      new import_obsidian2.Notice(t("preview.pdfSaved", { file: path5.basename(filePath) }));
     } catch (error) {
-      guideNotice.hide();
-      new import_obsidian2.Notice(t("preview.pdfFailed", { message: String(error?.message || error) }));
+      console.error("[md-export-word] PDF export failed", error);
+      new import_obsidian2.Notice(t("preview.pdfFailed", { message: String(error?.message || error) }), 1e4);
     } finally {
-      setTimeout(() => {
-        try {
-          window.document.title = prevTitle;
-        } catch {
-        }
-      }, 5e3);
+      progress?.hide();
+      this.pdfExporting = false;
     }
   }
   onClose() {
@@ -3086,8 +3223,10 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     }
     this.contentEl.empty();
     this.frame = null;
+    this.previewImageFiles = null;
   }
-  setPreviewContext(sourceFile, config, vaultRoot, citationStyle, preset) {
+  setPreviewContext(sourceFile, config, vaultRoot, citationStyle, preset, pdfName) {
+    this.previewPdfName = pdfName;
     this.previewPreset = preset;
     this.previewCitationStyle = citationStyle;
     this.previewVaultRoot = vaultRoot;
@@ -3113,6 +3252,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.renderController?.abort();
     const controller = new AbortController();
     this.renderController = controller;
+    const imageFiles = /* @__PURE__ */ new Map();
     try {
       if (this.sourceFile && this.previewVaultRoot) {
         const adapter = this.plugin.app.vault.adapter;
@@ -3121,15 +3261,18 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           for (const url of urls) URL.revokeObjectURL(url);
         }, { once: true });
         resolvePreviewImages(parsed, this.sourceFile.path, this.previewVaultRoot, (absolutePath) => {
-          const relative2 = path4.relative(this.previewVaultRoot, absolutePath);
-          if (relative2 !== ".." && !relative2.startsWith(".." + path4.sep) && !path4.isAbsolute(relative2) && typeof adapter.getResourcePath === "function") {
-            return adapter.getResourcePath(relative2.split(path4.sep).join("/"));
+          const relative2 = path5.relative(this.previewVaultRoot, absolutePath);
+          if (relative2 !== ".." && !relative2.startsWith(".." + path5.sep) && !path5.isAbsolute(relative2) && typeof adapter.getResourcePath === "function") {
+            const url = adapter.getResourcePath(relative2.split(path5.sep).join("/"));
+            imageFiles.set(url, absolutePath);
+            return url;
           }
-          const mime = IMAGE_MIME[path4.extname(absolutePath).toLowerCase()];
+          const mime = IMAGE_MIME[path5.extname(absolutePath).toLowerCase()];
           try {
-            const bytes = fs4.readFileSync(absolutePath);
+            const bytes = fs5.readFileSync(absolutePath);
             const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
             urls.push(url);
+            imageFiles.set(url, absolutePath);
             return url;
           } catch {
             return "";
@@ -3137,6 +3280,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         });
       }
       doc.replaceChild(doc.adoptNode(parsed.documentElement), doc.documentElement);
+      this.previewImageFiles = imageFiles;
     } catch (error) {
       controller.abort();
       throw error;
@@ -3189,7 +3333,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   }
   refresh() {
     if (!this.sourceFile) return;
-    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true, this.previewCitationStyle, this.previewPreset).catch(() => {
+    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true, this.previewCitationStyle, this.previewPreset, this.previewPdfName).catch(() => {
     });
   }
   // 预览内点击跳转：文献引用 → 文献表条目；图表/公式引用 → 对应位置。
@@ -3483,7 +3627,7 @@ function keyAtClickSegment(cite, clientX, clientY, doc, keys) {
 }
 var previewRequests = /* @__PURE__ */ new WeakMap();
 var nextPreviewRequest = 0;
-async function runExportPreview(plugin, file, config, silent = false, citationStyle = null, preset = "__default__") {
+async function runExportPreview(plugin, file, config, silent = false, citationStyle = null, preset = "__default__", pdfName = file?.basename) {
   const t = plugin.t.bind(plugin);
   if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
     new import_obsidian2.Notice(t("preview.needMarkdown"));
@@ -3501,7 +3645,7 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
   const runtimeRoot = plugin.getRuntimeRoot();
   const runtimePaths = runtimeRoot ? plugin.runtimePaths(runtimeRoot) : null;
   const pandocPath = runtimePaths && runtimePaths.pandoc;
-  if (!pandocPath || !fs4.existsSync(pandocPath)) {
+  if (!pandocPath || !fs5.existsSync(pandocPath)) {
     return Promise.reject(new Error(t("preview.pandocMissing")));
   }
   const adapter = plugin.app.vault.adapter;
@@ -3520,21 +3664,21 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
     }
     const targets = [];
     const text = replaceCrossReferences(source, targets);
-    const workDir = path4.join(os3.tmpdir(), "md-export-word-preview");
-    fs4.mkdirSync(workDir, { recursive: true });
+    const workDir = path5.join(os4.tmpdir(), "md-export-word-preview");
+    fs5.mkdirSync(workDir, { recursive: true });
     const stamp = process.pid + "-" + Date.now() + "-" + request3;
-    const sourcePath = path4.join(workDir, "preview-source-" + stamp + ".md");
-    const htmlPath = path4.join(workDir, "preview-output-" + stamp + ".html");
-    fs4.writeFileSync(sourcePath, text, "utf8");
+    const sourcePath = path5.join(workDir, "preview-source-" + stamp + ".md");
+    const htmlPath = path5.join(workDir, "preview-output-" + stamp + ".html");
+    fs5.writeFileSync(sourcePath, text, "utf8");
     const cache = plugin.app.metadataCache.getFileCache(file);
     const frontmatter = cache && cache.frontmatter || {};
     const { bibliography: bibliographyFromConfig, csl: cslConfigured } = resolveBibliographyConfig(frontmatter, vaultRoot);
     let bibliography = bibliographyFromConfig;
     if (!bibliography) {
       try {
-        const companion = path4.join(vaultRoot, file.path, "..", file.basename + ".bib");
-        const companionPath = path4.normalize(companion);
-        if (fs4.existsSync(companionPath)) bibliography = companionPath;
+        const companion = path5.join(vaultRoot, file.path, "..", file.basename + ".bib");
+        const companionPath = path5.normalize(companion);
+        if (fs5.existsSync(companionPath)) bibliography = companionPath;
       } catch {
       }
     }
@@ -3548,8 +3692,8 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
     let langMap = /* @__PURE__ */ new Map();
     if (bibliography) {
       try {
-        const bibPath = path4.isAbsolute(bibliography) ? bibliography : path4.join(vaultRoot, bibliography);
-        langMap = parseBibLanguages(fs4.readFileSync(bibPath, "utf8"));
+        const bibPath = path5.isAbsolute(bibliography) ? bibliography : path5.join(vaultRoot, bibliography);
+        langMap = parseBibLanguages(fs5.readFileSync(bibPath, "utf8"));
       } catch {
         langMap = /* @__PURE__ */ new Map();
       }
@@ -3573,9 +3717,9 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
         "--resource-path",
         vaultRoot
       ];
-      const scriptsDir = runtimeRoot ? path4.join(path4.dirname(runtimeRoot), "scripts") : "";
-      if (scriptsDir && fs4.existsSync(path4.join(scriptsDir, "true_scripts.lua"))) {
-        args.push("--lua-filter=" + path4.join(scriptsDir, "true_scripts.lua"));
+      const scriptsDir = runtimeRoot ? path5.join(path5.dirname(runtimeRoot), "scripts") : "";
+      if (scriptsDir && fs5.existsSync(path5.join(scriptsDir, "true_scripts.lua"))) {
+        args.push("--lua-filter=" + path5.join(scriptsDir, "true_scripts.lua"));
       }
       if (bibliography) args.push("--bibliography=" + bibliography);
       if (stylePath) args.push("--csl=" + stylePath);
@@ -3583,7 +3727,7 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
     };
     const cleanup = () => {
       try {
-        fs4.unlinkSync(sourcePath);
+        fs5.unlinkSync(sourcePath);
       } catch {
       }
     };
@@ -3606,9 +3750,9 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
       if (citationStyle) throw new Error(t("preview.citationStyleFailed", { style: citationStyle.title, message: primaryError.message }));
       throw primaryError;
     }).then(async () => {
-      let bodyHtml = fs4.readFileSync(htmlPath, "utf8");
+      let bodyHtml = fs5.readFileSync(htmlPath, "utf8");
       try {
-        fs4.unlinkSync(htmlPath);
+        fs5.unlinkSync(htmlPath);
       } catch {
       }
       const titles = {
@@ -3662,7 +3806,7 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
       plugin.app.workspace.revealLeaf(leaf);
       const view = leaf.view;
       if (view && view.setPreview) {
-        view.setPreviewContext(file, config, vaultRoot, citationStyle, preset);
+        view.setPreviewContext(file, config, vaultRoot, citationStyle, preset, pdfName);
         view.setPreview(page, file.basename, numbers, titles, langMap);
       } else if (!silent) {
         new import_obsidian2.Notice(t("preview.viewMissing"));
@@ -3938,13 +4082,13 @@ function localizedRuntimeDownloadError(plugin, error, version, asset) {
 function finalizeDownloadedArchive(workspace, expectedSize, t) {
   let descriptor = null;
   try {
-    const partialSize = fs5.statSync(workspace.partialZipPath).size;
+    const partialSize = fs6.statSync(workspace.partialZipPath).size;
     if (partialSize !== expectedSize) {
       throw new Error(t("runtime.install.archiveMissing"));
     }
-    descriptor = fs5.openSync(workspace.partialZipPath, "r");
+    descriptor = fs6.openSync(workspace.partialZipPath, "r");
     const header = Buffer.alloc(4);
-    const bytesRead = fs5.readSync(descriptor, header, 0, header.length, 0);
+    const bytesRead = fs6.readSync(descriptor, header, 0, header.length, 0);
     if (bytesRead < 4) {
       throw new Error(t("runtime.install.archiveEmpty"));
     }
@@ -3954,11 +4098,11 @@ function finalizeDownloadedArchive(workspace, expectedSize, t) {
     }
   } finally {
     if (descriptor !== null) {
-      fs5.closeSync(descriptor);
+      fs6.closeSync(descriptor);
     }
   }
-  fs5.renameSync(workspace.partialZipPath, workspace.zipPath);
-  if (fs5.statSync(workspace.zipPath).size !== expectedSize) {
+  fs6.renameSync(workspace.partialZipPath, workspace.zipPath);
+  if (fs6.statSync(workspace.zipPath).size !== expectedSize) {
     throw new Error(t("runtime.install.archiveMissing"));
   }
   return expectedSize;
@@ -4091,17 +4235,17 @@ function fileTimestamp(date = /* @__PURE__ */ new Date()) {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 function uniqueOutputPath(requestedPath) {
-  if (!fs5.existsSync(requestedPath)) {
+  if (!fs6.existsSync(requestedPath)) {
     return requestedPath;
   }
-  const directory = path5.dirname(requestedPath);
-  const extension = path5.extname(requestedPath) || ".docx";
-  const stem = path5.basename(requestedPath, extension);
+  const directory = path6.dirname(requestedPath);
+  const extension = path6.extname(requestedPath) || ".docx";
+  const stem = path6.basename(requestedPath, extension);
   const stampedStem = `${stem}-${fileTimestamp()}`;
-  let candidate = path5.join(directory, `${stampedStem}${extension}`);
+  let candidate = path6.join(directory, `${stampedStem}${extension}`);
   let sequence = 2;
-  while (fs5.existsSync(candidate)) {
-    candidate = path5.join(
+  while (fs6.existsSync(candidate)) {
+    candidate = path6.join(
       directory,
       `${stampedStem}-${sequence}${extension}`
     );
@@ -4269,7 +4413,12 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     }
     const config = useDefault ? this.defaultCommandFormat() : cloneFormat(this.config);
     if (preview) {
-      this.complete({ config, preview: true, citationStyle: chosenStyle, preset: this.selectedPreset });
+      const filename = this.previewOnly ? normalizeOutputBaseName(this.outputName.trim().replace(/\.pdf$/i, ""), t) : { value: safeDefaultOutputBaseName(this.outputName, "", t) };
+      if (!filename.value) {
+        new import_obsidian3.Notice(filename.error);
+        return;
+      }
+      this.complete({ config, preview: true, citationStyle: chosenStyle, preset: this.selectedPreset, pdfName: filename.value });
       return;
     }
     const normalizedOutput = normalizeOutputBaseName(this.outputName, t);
@@ -4336,13 +4485,9 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     contentEl.style.overflowY = "auto";
     contentEl.createEl("h2", { text: t(this.previewOnly ? "preview.formatTitle" : "format.title") });
     if (this.previewOnly) contentEl.createEl("p", { text: t("preview.formatDescription") });
-    if (!this.previewOnly) {
-      new import_obsidian3.Setting(contentEl).setClass("md-export-output-name").setName(t("format.outputName.name")).setDesc(t("format.outputName.desc")).addText((text) => {
-        text.setPlaceholder(t("format.outputName.placeholder")).setValue(this.outputName).onChange((value) => {
-          this.outputName = value;
-        });
-      });
-    }
+    new import_obsidian3.Setting(contentEl).setClass("md-export-output-name").setName(t(this.previewOnly ? "preview.pdfName" : "format.outputName.name")).setDesc(t(this.previewOnly ? "preview.pdfNameDescription" : "format.outputName.desc")).addText((text) => text.setPlaceholder(t(this.previewOnly ? "preview.pdfName" : "format.outputName.placeholder")).setValue(this.outputName).onChange((value) => {
+      this.outputName = value;
+    }));
     const summary = contentEl.createDiv({ cls: "md-export-format-summary" });
     summary.style.cssText = "position:sticky;top:0;z-index:2;padding:12px;background:var(--background-secondary);border:1px solid var(--background-modifier-border);border-radius:8px;white-space:pre-wrap;";
     const updateSummary = () => {
@@ -5161,9 +5306,9 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
   }
   async copyLogText(logPath = "") {
     let text = this.logLines.join("\n");
-    if (logPath && fs5.existsSync(logPath)) {
+    if (logPath && fs6.existsSync(logPath)) {
       try {
-        text = fs5.readFileSync(logPath, "utf8");
+        text = fs6.readFileSync(logPath, "utf8");
       } catch {
       }
     }
@@ -5173,7 +5318,7 @@ var ExportProgressModal = class extends import_obsidian3.Modal {
     );
   }
   openLogFile(logPath) {
-    if (!logPath || !fs5.existsSync(logPath)) {
+    if (!logPath || !fs6.existsSync(logPath)) {
       new import_obsidian3.Notice(this.plugin.t("progressModal.logNotFound"), 1e4);
       return;
     }
@@ -5344,10 +5489,10 @@ function appendFailureProcessOutput(logPath, output, language = "zh-CN") {
     return;
   }
   const section = "\nObsidian captured process output\n--------------------------------\n" + humanOutput + "\n";
-  if (fs5.existsSync(logPath)) {
-    fs5.appendFileSync(logPath, section, "utf8");
+  if (fs6.existsSync(logPath)) {
+    fs6.appendFileSync(logPath, section, "utf8");
   } else {
-    fs5.writeFileSync(
+    fs6.writeFileSync(
       logPath,
       "MD Export Word failure report\n" + section,
       "utf8"
@@ -5602,7 +5747,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     if (typeof adapter.getBasePath !== "function") {
       return null;
     }
-    return path5.join(
+    return path6.join(
       adapter.getBasePath(),
       this.app.vault.configDir,
       "plugins",
@@ -5611,11 +5756,11 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
   }
   getRuntimeRoot() {
     const pluginRoot = this.getPluginRoot();
-    return pluginRoot ? path5.join(pluginRoot, "runtime") : null;
+    return pluginRoot ? path6.join(pluginRoot, "runtime") : null;
   }
   getTemplateRoot() {
     const pluginRoot = this.getPluginRoot();
-    return pluginRoot ? path5.join(pluginRoot, "templates") : null;
+    return pluginRoot ? path6.join(pluginRoot, "templates") : null;
   }
   getRuntimeTarget() {
     const selected = String(
@@ -5654,18 +5799,18 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     if (!root || !target) {
       return null;
     }
-    const binaryRoot = path5.join(root, "Pandoc&pandoc-crossref");
+    const binaryRoot = path6.join(root, "Pandoc&pandoc-crossref");
     return {
       root,
       target,
-      manifest: path5.join(root, RUNTIME_MANIFEST),
-      exporter: path5.join(root, "scripts", "md_export_word_template.py"),
-      recolor: path5.join(root, "scripts", "recolor_zotero_citations.py"),
-      doctor: path5.join(root, "scripts", "doctor.py"),
-      pandoc: path5.join(binaryRoot, target.pandocFile),
-      crossref: path5.join(binaryRoot, target.crossrefFile),
-      python: path5.join(root, ...target.pythonParts),
-      template: path5.join(root, "Word-Template", DEFAULT_TEMPLATE_FILE)
+      manifest: path6.join(root, RUNTIME_MANIFEST),
+      exporter: path6.join(root, "scripts", "md_export_word_template.py"),
+      recolor: path6.join(root, "scripts", "recolor_zotero_citations.py"),
+      doctor: path6.join(root, "scripts", "doctor.py"),
+      pandoc: path6.join(binaryRoot, target.pandocFile),
+      crossref: path6.join(binaryRoot, target.crossrefFile),
+      python: path6.join(root, ...target.pythonParts),
+      template: path6.join(root, "Word-Template", DEFAULT_TEMPLATE_FILE)
     };
   }
   ensureTemplateLibrary() {
@@ -5674,16 +5819,16 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     if (!runtimeRoot || !templateRoot) {
       return null;
     }
-    const bundled = path5.join(runtimeRoot, "Word-Template");
-    fs5.mkdirSync(templateRoot, { recursive: true });
-    for (const name of fs5.readdirSync(bundled)) {
+    const bundled = path6.join(runtimeRoot, "Word-Template");
+    fs6.mkdirSync(templateRoot, { recursive: true });
+    for (const name of fs6.readdirSync(bundled)) {
       if (name.startsWith("~$") || !name.toLowerCase().endsWith(".docx")) {
         continue;
       }
-      const source = path5.join(bundled, name);
-      const destination = path5.join(templateRoot, name);
-      if (!fs5.existsSync(destination)) {
-        fs5.copyFileSync(source, destination);
+      const source = path6.join(bundled, name);
+      const destination = path6.join(templateRoot, name);
+      if (!fs6.existsSync(destination)) {
+        fs6.copyFileSync(source, destination);
       }
     }
     return templateRoot;
@@ -5726,7 +5871,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       runtimePaths.python,
       runtimePaths.template
     ];
-    const missing = required.filter((file) => !fs5.existsSync(file));
+    const missing = required.filter((file) => !fs6.existsSync(file));
     if (missing.length) {
       return {
         ready: false,
@@ -5739,7 +5884,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     }
     try {
       const manifest = JSON.parse(
-        fs5.readFileSync(runtimePaths.manifest, "utf8")
+        fs6.readFileSync(runtimePaths.manifest, "utf8")
       );
       if (manifest.version !== expectedVersion) {
         return {
@@ -5847,7 +5992,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     const version = this.manifest.version || PLUGIN_VERSION;
     const assetUrl = `https://github.com/${repository}/releases/download/${version}/${target.asset}`;
     const checksumUrl = `https://github.com/${repository}/releases/download/${version}/SHA256SUMS-${target.id}.txt`;
-    const runtimePath = path5.join(pluginRoot, "runtime");
+    const runtimePath = path6.join(pluginRoot, "runtime");
     let workspace = null;
     let installLock = null;
     let progressStageCode = "prepare";
@@ -5936,7 +6081,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         downloadResult.receivedBytes,
         t
       );
-      fs5.mkdirSync(workspace.stagePath, { recursive: true });
+      fs6.mkdirSync(workspace.stagePath, { recursive: true });
       setProgress(
         "extract",
         "runtime.install.stage.extract",
@@ -5968,16 +6113,16 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         "runtime.install.stage.validatePackage",
         "runtime.install.detail.validatePackage"
       );
-      const payloadPath = path5.join(workspace.stagePath, "runtime");
-      const payloadManifestPath = path5.join(
+      const payloadPath = path6.join(workspace.stagePath, "runtime");
+      const payloadManifestPath = path6.join(
         payloadPath,
         RUNTIME_MANIFEST
       );
-      if (!fs5.existsSync(payloadManifestPath)) {
+      if (!fs6.existsSync(payloadManifestPath)) {
         throw new Error(t("runtime.install.manifestMissing"));
       }
       const payloadManifest = JSON.parse(
-        fs5.readFileSync(payloadManifestPath, "utf8")
+        fs6.readFileSync(payloadManifestPath, "utf8")
       );
       if (payloadManifest.version !== version || payloadManifest.platform !== target.id) {
         throw new Error(
@@ -5992,11 +6137,11 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         "runtime.install.stage.replace",
         "runtime.install.detail.replace"
       );
-      if (fs5.existsSync(runtimePath)) {
-        fs5.renameSync(runtimePath, workspace.backupPath);
+      if (fs6.existsSync(runtimePath)) {
+        fs6.renameSync(runtimePath, workspace.backupPath);
         oldRuntimeBackedUp = true;
       }
-      fs5.renameSync(payloadPath, runtimePath);
+      fs6.renameSync(payloadPath, runtimePath);
       newRuntimeActivated = true;
       setProgress(
         "setup",
@@ -6005,7 +6150,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       );
       let setupResult;
       if (process.platform === "win32") {
-        const setupPath = path5.join(
+        const setupPath = path6.join(
           runtimePath,
           "scripts",
           "setup-runtime.ps1"
@@ -6023,28 +6168,28 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         );
       } else {
         const executablePaths = [
-          path5.join(runtimePath, "scripts", "setup-runtime.sh"),
-          path5.join(runtimePath, "scripts", "doctor.sh"),
-          path5.join(runtimePath, "scripts", "MD\u5BFC\u51FAWord\u6A21\u677F.command"),
-          path5.join(
+          path6.join(runtimePath, "scripts", "setup-runtime.sh"),
+          path6.join(runtimePath, "scripts", "doctor.sh"),
+          path6.join(runtimePath, "scripts", "MD\u5BFC\u51FAWord\u6A21\u677F.command"),
+          path6.join(
             runtimePath,
             "Pandoc&pandoc-crossref",
             target.pandocFile
           ),
-          path5.join(
+          path6.join(
             runtimePath,
             "Pandoc&pandoc-crossref",
             target.crossrefFile
           )
         ];
         for (const executablePath of executablePaths) {
-          if (fs5.existsSync(executablePath)) {
-            fs5.chmodSync(executablePath, 493);
+          if (fs6.existsSync(executablePath)) {
+            fs6.chmodSync(executablePath, 493);
           }
         }
         setupResult = await runProcess(
           "/bin/bash",
-          [path5.join(runtimePath, "scripts", "setup-runtime.sh")],
+          [path6.join(runtimePath, "scripts", "setup-runtime.sh")],
           { cwd: runtimePath }
         );
       }
@@ -6079,17 +6224,17 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       const failureMessage = error instanceof RuntimeDownloadError ? localizedRuntimeDownloadError(this, error, version, target.asset) : errorMessage2(error);
       let recoveryMessage = "";
       try {
-        if (newRuntimeActivated && fs5.existsSync(runtimePath)) {
-          fs5.rmSync(runtimePath, { recursive: true, force: true });
+        if (newRuntimeActivated && fs6.existsSync(runtimePath)) {
+          fs6.rmSync(runtimePath, { recursive: true, force: true });
         }
         if (oldRuntimeBackedUp) {
-          if (!workspace || !fs5.existsSync(workspace.backupPath)) {
+          if (!workspace || !fs6.existsSync(workspace.backupPath)) {
             throw new Error(t("runtime.install.backupMissing"));
           }
-          if (fs5.existsSync(runtimePath)) {
-            fs5.rmSync(runtimePath, { recursive: true, force: true });
+          if (fs6.existsSync(runtimePath)) {
+            fs6.rmSync(runtimePath, { recursive: true, force: true });
           }
-          fs5.renameSync(workspace.backupPath, runtimePath);
+          fs6.renameSync(workspace.backupPath, runtimePath);
         }
         rollbackSucceeded = true;
       } catch (rollbackError) {
@@ -6106,7 +6251,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       }
       const downloadFailure = ["checksum", "download", "validate-download"].includes(progressStageCode);
       const retryHint = downloadFailure ? t("runtime.install.networkHint") : t("runtime.install.retryHint");
-      const backupAvailable = !rollbackSucceeded && oldRuntimeBackedUp && workspace && fs5.existsSync(workspace.backupPath);
+      const backupAvailable = !rollbackSucceeded && oldRuntimeBackedUp && workspace && fs6.existsSync(workspace.backupPath);
       const backupHint = backupAvailable ? t("runtime.install.backupRetained", { path: workspace.backupPath }) : !rollbackSucceeded ? t("runtime.install.cleanupIncomplete") : "";
       if (!(error instanceof RuntimeDownloadError && error.code === "ABORTED")) {
         downloadModal?.fail(
@@ -6154,7 +6299,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       return false;
     }
     const runtimePaths = this.runtimePaths(root);
-    if (!runtimePaths || !fs5.existsSync(runtimePaths.doctor) || !fs5.existsSync(runtimePaths.python)) {
+    if (!runtimePaths || !fs6.existsSync(runtimePaths.doctor) || !fs6.existsSync(runtimePaths.python)) {
       new import_obsidian3.Notice(t("runtime.doctor.missing"));
       return false;
     }
@@ -6195,7 +6340,10 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     const t = this.t.bind(this);
     try {
       const source = await this.app.vault.cachedRead(file);
-      const selection = await this.selectFormatSettings([], file.basename, {
+      const metadataTitle = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
+      const title = typeof metadataTitle === "string" && metadataTitle.trim() ? visibleMarkdownHeading(metadataTitle) : markdownArticleTitle(source, file.basename);
+      const pdfName = options.initialPdfName ?? safeDefaultOutputBaseName(title, file.basename, t);
+      const selection = await this.selectFormatSettings([], pdfName, {
         ...await this.getFormatContext(file, source),
         ...options,
         previewOnly: true
@@ -6209,8 +6357,8 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
   async renderPreviewSelection(file, selection) {
     const root = this.getRuntimeRoot();
     const pandoc = root && this.runtimePaths(root)?.pandoc;
-    if ((!pandoc || !fs5.existsSync(pandoc)) && !await this.installRuntime()) return;
-    await runExportPreview(this, file, selection.config, false, selection.citationStyle, selection.preset);
+    if ((!pandoc || !fs6.existsSync(pandoc)) && !await this.installRuntime()) return;
+    await runExportPreview(this, file, selection.config, false, selection.citationStyle, selection.preset, selection.pdfName);
   }
   async selectFormatSettings(templateFiles, outputName, options = {}) {
     const zoteroStyles = options.zoteroStyles || await discoverZoteroStyles();
@@ -6262,19 +6410,19 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       }
     }
     const runtimePaths = this.runtimePaths(this.getRuntimeRoot());
-    if (!runtimePaths || !fs5.existsSync(runtimePaths.python) || !fs5.existsSync(runtimePaths.recolor)) {
+    if (!runtimePaths || !fs6.existsSync(runtimePaths.python) || !fs6.existsSync(runtimePaths.recolor)) {
       new import_obsidian3.Notice(t("recolor.toolMissing"));
       return;
     }
-    const markdownPath = path5.join(adapter.getBasePath(), file.path);
-    const directory = path5.dirname(markdownPath);
+    const markdownPath = path6.join(adapter.getBasePath(), file.path);
+    const directory = path6.dirname(markdownPath);
     let wordFiles = [];
     try {
-      wordFiles = fs5.readdirSync(directory, { withFileTypes: true }).filter(
+      wordFiles = fs6.readdirSync(directory, { withFileTypes: true }).filter(
         (entry) => entry.isFile() && !entry.name.startsWith("~$") && entry.name.toLowerCase().endsWith(".docx")
       ).map((entry) => {
-        const wordPath = path5.join(directory, entry.name);
-        const modified = fs5.statSync(wordPath).mtime;
+        const wordPath = path6.join(directory, entry.name);
+        const modified = fs6.statSync(wordPath).mtime;
         return {
           path: wordPath,
           modified,
@@ -6300,28 +6448,28 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       new import_obsidian3.Notice(t("recolor.cancelled"));
       return;
     }
-    if (!fs5.existsSync(selectedPath)) {
+    if (!fs6.existsSync(selectedPath)) {
       new import_obsidian3.Notice(t("recolor.fileMissing", { path: selectedPath }), 1e4);
       return;
     }
-    const requestedOutput = path5.join(
-      path5.dirname(selectedPath),
-      `${path5.basename(selectedPath, path5.extname(selectedPath))}-\u5F15\u6587\u84DD\u8272.docx`
+    const requestedOutput = path6.join(
+      path6.dirname(selectedPath),
+      `${path6.basename(selectedPath, path6.extname(selectedPath))}-\u5F15\u6587\u84DD\u8272.docx`
     );
     const outputPath = uniqueOutputPath(requestedOutput);
-    const failureLogPath = path5.join(
-      path5.dirname(selectedPath),
-      `${path5.basename(selectedPath, path5.extname(selectedPath))}-\u5F15\u6587\u7740\u8272\u5931\u8D25.log.txt`
+    const failureLogPath = path6.join(
+      path6.dirname(selectedPath),
+      `${path6.basename(selectedPath, path6.extname(selectedPath))}-\u5F15\u6587\u7740\u8272\u5931\u8D25.log.txt`
     );
-    if (fs5.existsSync(failureLogPath)) {
+    if (fs6.existsSync(failureLogPath)) {
       try {
-        fs5.unlinkSync(failureLogPath);
+        fs6.unlinkSync(failureLogPath);
       } catch {
       }
     }
     const progressModal = new ExportProgressModal(
       this,
-      path5.basename(selectedPath),
+      path6.basename(selectedPath),
       {
         titleKey: "progressModal.recolor.title",
         successKey: "progressModal.recolor.success",
@@ -6352,7 +6500,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
     let output = "";
     let failedToStart = false;
     const child = (0, import_node_child_process2.spawn)(runtimePaths.python, recolorArgs, {
-      cwd: path5.dirname(runtimePaths.recolor),
+      cwd: path6.dirname(runtimePaths.recolor),
       env: {
         ...process.env,
         PYTHONUTF8: "1",
@@ -6416,10 +6564,10 @@ ${launchError}
       }
       if (code === 0) {
         const wordMatch = output.match(/Word：([^\r\n]+)/);
-        const wordName = wordMatch ? path5.basename(wordMatch[1].trim()) : path5.basename(outputPath);
-        if (fs5.existsSync(failureLogPath)) {
+        const wordName = wordMatch ? path6.basename(wordMatch[1].trim()) : path6.basename(outputPath);
+        if (fs6.existsSync(failureLogPath)) {
           try {
-            fs5.unlinkSync(failureLogPath);
+            fs6.unlinkSync(failureLogPath);
           } catch {
           }
         }
@@ -6443,7 +6591,7 @@ ${launchError}
       );
       new import_obsidian3.Notice(failure, 12e3);
     });
-    new import_obsidian3.Notice(t("recolor.running", { file: path5.basename(outputPath) }), 8e3);
+    new import_obsidian3.Notice(t("recolor.running", { file: path6.basename(outputPath) }), 8e3);
   }
   // 随稿文献库：把当前笔记引用到的条目从源文献库抽成 <笔记名>.bib，放在
   // 笔记旁边。库同步到哪台机器，预览就能在那台机器渲染引用——不要求
@@ -6456,7 +6604,7 @@ ${launchError}
       return;
     }
     const vaultRoot = adapter.getBasePath();
-    const markdownPath = path5.join(vaultRoot, file.path);
+    const markdownPath = path6.join(vaultRoot, file.path);
     let source = "";
     try {
       source = await this.app.vault.cachedRead(file);
@@ -6475,8 +6623,8 @@ ${launchError}
     let sourceBib = bibliography;
     if (!sourceBib) {
       try {
-        const companion = path5.normalize(path5.join(vaultRoot, file.path, "..", file.basename + ".bib"));
-        if (fs5.existsSync(companion)) sourceBib = companion;
+        const companion = path6.normalize(path6.join(vaultRoot, file.path, "..", file.basename + ".bib"));
+        if (fs6.existsSync(companion)) sourceBib = companion;
       } catch {
       }
     }
@@ -6486,7 +6634,7 @@ ${launchError}
     }
     let bibText = "";
     try {
-      bibText = fs5.readFileSync(sourceBib, "utf8");
+      bibText = fs6.readFileSync(sourceBib, "utf8");
     } catch (error) {
       new import_obsidian3.Notice(t("preview.companionBib.readFailed", { message: errorMessage2(error) }), 12e3);
       return;
@@ -6496,8 +6644,8 @@ ${launchError}
       new import_obsidian3.Notice(t("preview.companionBib.noMatch", { source: sourceBib }), 12e3);
       return;
     }
-    const outPath = path5.join(path5.dirname(markdownPath), file.basename + ".bib");
-    fs5.writeFileSync(outPath, text + "\n", "utf8");
+    const outPath = path6.join(path6.dirname(markdownPath), file.basename + ".bib");
+    fs6.writeFileSync(outPath, text + "\n", "utf8");
     const missingPart = missing.length ? t("preview.companionBib.missingPart", { missing: missing.slice(0, 5).join(", "), count: missing.length }) : "";
     const hint = !frontmatter.bibliography ? t("preview.companionBib.frontmatterHint", { relative: file.basename + ".bib" }) : "";
     new import_obsidian3.Notice(
@@ -6522,7 +6670,7 @@ ${launchError}
       return;
     }
     const vaultPath = adapter.getBasePath();
-    const markdownPath = path5.join(vaultPath, file.path);
+    const markdownPath = path6.join(vaultPath, file.path);
     let markdownSource = "";
     try {
       markdownSource = await this.app.vault.cachedRead(file);
@@ -6559,13 +6707,13 @@ ${launchError}
       new import_obsidian3.Notice(t("export.templateDirectoryFailed"));
       return;
     }
-    if (!runtimePaths || !fs5.existsSync(runtimePaths.python) || !fs5.existsSync(runtimePaths.exporter)) {
+    if (!runtimePaths || !fs6.existsSync(runtimePaths.python) || !fs6.existsSync(runtimePaths.exporter)) {
       new import_obsidian3.Notice(t("export.pythonMissing"));
       return;
     }
     let templateFiles = [];
     try {
-      templateFiles = fs5.readdirSync(templateDir).filter(
+      templateFiles = fs6.readdirSync(templateDir).filter(
         (name) => !name.startsWith("~$") && name.toLowerCase().endsWith(".docx")
       ).sort((a, b) => a.localeCompare(b, "zh-CN"));
     } catch (error) {
@@ -6594,11 +6742,11 @@ ${launchError}
       }
       return;
     }
-    const templatePath = path5.join(
+    const templatePath = path6.join(
       templateDir,
       formatSelection.templateFile
     );
-    if (!fs5.existsSync(templatePath)) {
+    if (!fs6.existsSync(templatePath)) {
       new import_obsidian3.Notice(t("export.templateMissing", { path: templatePath }));
       return;
     }
@@ -6613,26 +6761,26 @@ ${launchError}
         t("export.presetSaved", { name: formatSelection.presetName })
       );
     }
-    const requestedOutputPath = path5.join(
-      path5.dirname(markdownPath),
+    const requestedOutputPath = path6.join(
+      path6.dirname(markdownPath),
       `${formatSelection.outputName}.docx`
     );
     const outputPath = uniqueOutputPath(requestedOutputPath);
     if (outputPath !== requestedOutputPath) {
       new import_obsidian3.Notice(
-        t("export.outputRenamed", { file: path5.basename(outputPath) }),
+        t("export.outputRenamed", { file: path6.basename(outputPath) }),
         1e4
       );
     }
     let output = "";
     let failedToStart = false;
-    const failureLogPath = path5.join(
-      path5.dirname(markdownPath),
+    const failureLogPath = path6.join(
+      path6.dirname(markdownPath),
       `${file.basename}-\u5BFC\u51FA\u5931\u8D25.log.txt`
     );
-    if (fs5.existsSync(failureLogPath)) {
+    if (fs6.existsSync(failureLogPath)) {
       try {
-        fs5.unlinkSync(failureLogPath);
+        fs6.unlinkSync(failureLogPath);
       } catch {
       }
     }
@@ -6671,7 +6819,7 @@ ${launchError}
       runtimePaths.python,
       exporterArgs,
       {
-        cwd: path5.dirname(runtimePaths.exporter),
+        cwd: path6.dirname(runtimePaths.exporter),
         env: {
           ...process.env,
           PYTHONUTF8: "1",
@@ -6747,10 +6895,10 @@ ${launchError}
       }
       if (code === 0) {
         const wordMatch = output.match(/Word：([^\r\n]+)/);
-        const wordName = wordMatch ? path5.basename(wordMatch[1].trim()) : path5.basename(outputPath);
-        if (fs5.existsSync(failureLogPath)) {
+        const wordName = wordMatch ? path6.basename(wordMatch[1].trim()) : path6.basename(outputPath);
+        if (fs6.existsSync(failureLogPath)) {
           try {
-            fs5.unlinkSync(failureLogPath);
+            fs6.unlinkSync(failureLogPath);
           } catch {
           }
         }
@@ -6779,7 +6927,7 @@ ${launchError}
       t("export.running", {
         mode: modeLabel,
         format: formatSelection.displayName,
-        file: path5.basename(outputPath)
+        file: path6.basename(outputPath)
       })
     );
   }

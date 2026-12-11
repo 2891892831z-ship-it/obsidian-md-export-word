@@ -695,7 +695,14 @@ class FormatSettingsModal extends Modal {
     }
     const config = useDefault ? this.defaultCommandFormat() : cloneFormat(this.config);
     if (preview) {
-      this.complete({ config, preview: true, citationStyle: chosenStyle, preset: this.selectedPreset });
+      const filename = this.previewOnly
+        ? normalizeOutputBaseName(this.outputName.trim().replace(/\.pdf$/i, ""), t)
+        : { value: safeDefaultOutputBaseName(this.outputName, "", t) };
+      if (!filename.value) {
+        new Notice(filename.error);
+        return;
+      }
+      this.complete({ config, preview: true, citationStyle: chosenStyle, preset: this.selectedPreset, pdfName: filename.value });
       return;
     }
     const normalizedOutput = normalizeOutputBaseName(this.outputName, t);
@@ -782,20 +789,14 @@ class FormatSettingsModal extends Modal {
     contentEl.style.overflowY = "auto";
     contentEl.createEl("h2", { text: t(this.previewOnly ? "preview.formatTitle" : "format.title") });
     if (this.previewOnly) contentEl.createEl("p", { text: t("preview.formatDescription") });
-    if (!this.previewOnly) {
-      new Setting(contentEl)
-        .setClass("md-export-output-name")
-        .setName(t("format.outputName.name"))
-        .setDesc(t("format.outputName.desc"))
-        .addText((text) => {
-          text
-            .setPlaceholder(t("format.outputName.placeholder"))
-            .setValue(this.outputName)
-            .onChange((value) => {
-              this.outputName = value;
-            });
-        });
-    }
+    new Setting(contentEl)
+      .setClass("md-export-output-name")
+      .setName(t(this.previewOnly ? "preview.pdfName" : "format.outputName.name"))
+      .setDesc(t(this.previewOnly ? "preview.pdfNameDescription" : "format.outputName.desc"))
+      .addText((text) => text
+        .setPlaceholder(t(this.previewOnly ? "preview.pdfName" : "format.outputName.placeholder"))
+        .setValue(this.outputName)
+        .onChange((value) => { this.outputName = value; }));
 
     const summary=contentEl.createDiv({cls:"md-export-format-summary"});
     summary.style.cssText="position:sticky;top:0;z-index:2;padding:12px;background:var(--background-secondary);border:1px solid var(--background-modifier-border);border-radius:8px;white-space:pre-wrap;";
@@ -3036,7 +3037,12 @@ export default class MdExportWordPlugin extends Plugin {
     const t = this.t.bind(this);
     try {
       const source = await this.app.vault.cachedRead(file);
-      const selection = await this.selectFormatSettings([], file.basename, {
+      const metadataTitle = this.app.metadataCache.getFileCache(file)?.frontmatter?.title;
+      const title = typeof metadataTitle === "string" && metadataTitle.trim()
+        ? visibleMarkdownHeading(metadataTitle)
+        : markdownArticleTitle(source, file.basename);
+      const pdfName = options.initialPdfName ?? safeDefaultOutputBaseName(title, file.basename, t);
+      const selection = await this.selectFormatSettings([], pdfName, {
         ...await this.getFormatContext(file, source),
         ...options,
         previewOnly: true
@@ -3052,7 +3058,7 @@ export default class MdExportWordPlugin extends Plugin {
     const root = this.getRuntimeRoot();
     const pandoc = root && this.runtimePaths(root)?.pandoc;
     if ((!pandoc || !fs.existsSync(pandoc)) && !await this.installRuntime()) return;
-    await runExportPreview(this, file, selection.config, false, selection.citationStyle, selection.preset);
+    await runExportPreview(this, file, selection.config, false, selection.citationStyle, selection.preset, selection.pdfName);
   }
 
   async selectFormatSettings(templateFiles, outputName, options = {}) {

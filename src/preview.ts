@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { previewPdfElectron, previewPdfSnapshot, writePreviewPdf } from "./preview-pdf";
 import {
   IMAGE_MIME,
   PLACEHOLDER_PATTERN,
@@ -112,6 +113,7 @@ export class ExportPreviewView extends ItemView {
       if (this.sourceFile) void this.plugin.openPreviewFormat(this.sourceFile, {
         initialConfig: this.previewConfig,
         initialPreset: this.previewPreset,
+        initialPdfName: this.previewPdfName,
         initialCitationStyleId: this.previewCitationStyle?.id || ""
       });
     });
@@ -182,40 +184,44 @@ export class ExportPreviewView extends ItemView {
     menu.showAtMouseEvent(event);
   }
 
-  // 导出 PDF：调起浏览器打印对话框。Obsidian 沙箱内没有直接生成 PDF
-  // 文件的接口，用户在打印对话框选择 Microsoft Print to PDF 即可保存。
   async exportPdf() {
+    if (this.pdfExporting) return;
+    this.pdfExporting = true;
     const t = this.plugin.t.bind(this.plugin);
-    const frame = this.frame;
-    if (!frame || !frame.contentWindow) return;
-    // 确保已完成分页
-    const ready = this.previewReady;
-    await ready;
-    if (this.frame !== frame || this.previewReady !== ready) return;
-    this.paginateFrame();
-    const guideKey = process.platform === "darwin" ? "preview.pdfGuideMac" : "preview.pdfGuide";
-    const guideNotice = new Notice(t(guideKey), 0);
-    setTimeout(() => guideNotice.hide(), 60000);
-    // 打印对话框的建议文件名取自"打印任务名"（Chromium 从文档标题生成）。
-    // 从沙箱 srcdoc iframe 发起打印时 Chromium 常拿不到 iframe 标题（文件名
-    // 变空白），故打印期间把顶层窗口标题与 iframe 标题同时临时设为笔记名，
-    // 结束后恢复（Obsidian 自身也会在切换文件时重写窗口标题，不受影响）。
-    const prevTitle = window.document.title;
-    const name = this.sourceName || prevTitle;
-    try { window.document.title = name; } catch { /* 标题不可写时跳过 */ }
+    let progress;
     try {
-      if (frame.contentDocument) frame.contentDocument.title = name;
-      frame.contentWindow.focus();
-      frame.contentWindow.print();
+      const frame = this.frame;
+      const ready = this.previewReady;
+      await ready;
+      if (!frame || this.frame !== frame || this.previewReady !== ready) return;
+      this.paginateFrame();
+      const doc = frame.contentDocument;
+      const pdfName = this.previewPdfName || this.sourceName || "preview";
+      const snapshot = doc && previewPdfSnapshot(doc, this.previewImageFiles, pdfName);
+      if (!snapshot) throw new Error(t("preview.pdfNotReady"));
+      const electron = previewPdfElectron();
+      if (!electron?.dialog || !electron?.BrowserWindow) throw new Error(t("preview.pdfUnavailable"));
+      const sourceFolder = this.sourceFile && this.previewVaultRoot
+        ? path.dirname(path.join(this.previewVaultRoot, this.sourceFile.path))
+        : os.homedir();
+      const { canceled, filePath } = await electron.dialog.showSaveDialog(electron.getCurrentWindow(), {
+        title: t("preview.pdf"),
+        defaultPath: path.join(sourceFolder, pdfName + ".pdf"),
+        filters: [{ name: "PDF", extensions: ["pdf"] }]
+      });
+      if (canceled || !filePath) return;
+      progress = new Notice(t("preview.pdfWorking"), 0);
+      await writePreviewPdf(snapshot, filePath, electron, {
+        timeout: t("preview.pdfTimeout"),
+        missingImages: t("preview.pdfImagesFailed")
+      });
+      new Notice(t("preview.pdfSaved", { file: path.basename(filePath) }));
     } catch (error) {
-      guideNotice.hide();
-      new Notice(t("preview.pdfFailed", { message: String(error?.message || error) }));
+      console.error("[md-export-word] PDF export failed", error);
+      new Notice(t("preview.pdfFailed", { message: String(error?.message || error) }), 10000);
     } finally {
-      // 若 print() 同步阻塞（Electron 内通常如此），返回即对话框已结束；
-      // 异步实现下 5 秒后兜底恢复，标题短暂停留为笔记名无实际影响。
-      setTimeout(() => {
-        try { window.document.title = prevTitle; } catch { /* 忽略 */ }
-      }, 5000);
+      progress?.hide();
+      this.pdfExporting = false;
     }
   }
 
@@ -230,9 +236,11 @@ export class ExportPreviewView extends ItemView {
     }
     this.contentEl.empty();
     this.frame = null;
+    this.previewImageFiles = null;
   }
 
-  setPreviewContext(sourceFile, config, vaultRoot, citationStyle, preset) {
+  setPreviewContext(sourceFile, config, vaultRoot, citationStyle, preset, pdfName) {
+    this.previewPdfName = pdfName;
     this.previewPreset = preset;
     this.previewCitationStyle = citationStyle;
     this.previewVaultRoot = vaultRoot;
@@ -260,6 +268,7 @@ export class ExportPreviewView extends ItemView {
     this.renderController?.abort();
     const controller = new AbortController();
     this.renderController = controller;
+    const imageFiles = new Map();
     try {
       if (this.sourceFile && this.previewVaultRoot) {
         const adapter = this.plugin.app.vault.adapter;
@@ -271,13 +280,16 @@ export class ExportPreviewView extends ItemView {
           const relative = path.relative(this.previewVaultRoot, absolutePath);
           if (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
               && typeof adapter.getResourcePath === "function") {
-            return adapter.getResourcePath(relative.split(path.sep).join("/"));
+            const url = adapter.getResourcePath(relative.split(path.sep).join("/"));
+            imageFiles.set(url, absolutePath);
+            return url;
           }
           const mime = IMAGE_MIME[path.extname(absolutePath).toLowerCase()];
           try {
             const bytes = fs.readFileSync(absolutePath);
             const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
             urls.push(url);
+            imageFiles.set(url, absolutePath);
             return url;
           } catch {
             return "";
@@ -285,6 +297,7 @@ export class ExportPreviewView extends ItemView {
         });
       }
       doc.replaceChild(doc.adoptNode(parsed.documentElement), doc.documentElement);
+      this.previewImageFiles = imageFiles;
     } catch (error) {
       controller.abort();
       throw error;
@@ -341,7 +354,7 @@ export class ExportPreviewView extends ItemView {
 
   refresh() {
     if (!this.sourceFile) return;
-    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true, this.previewCitationStyle, this.previewPreset).catch(() => {
+    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true, this.previewCitationStyle, this.previewPreset, this.previewPdfName).catch(() => {
       // 自动刷新失败保持上一次的预览内容，不打断写作。
     });
   }
@@ -654,7 +667,7 @@ function keyAtClickSegment(cite, clientX, clientY, doc, keys) {
 const previewRequests = new WeakMap();
 let nextPreviewRequest = 0;
 
-export async function runExportPreview(plugin, file, config, silent = false, citationStyle = null, preset = "__default__") {
+export async function runExportPreview(plugin, file, config, silent = false, citationStyle = null, preset = "__default__", pdfName = file?.basename) {
   const t = plugin.t.bind(plugin);
   if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
     new Notice(t("preview.needMarkdown"));
@@ -858,7 +871,7 @@ export async function runExportPreview(plugin, file, config, silent = false, cit
         plugin.app.workspace.revealLeaf(leaf);
         const view = leaf.view;
         if (view && view.setPreview) {
-          view.setPreviewContext(file, config, vaultRoot, citationStyle, preset);
+          view.setPreviewContext(file, config, vaultRoot, citationStyle, preset, pdfName);
           view.setPreview(page, file.basename, numbers, titles, langMap);
         } else if (!silent) {
           new Notice(t("preview.viewMissing"));
