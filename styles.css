@@ -113,6 +113,10 @@
 .mew-preview-save span {
   display: inline-flex;
 }
+.mew-preview-toolbar .mew-preview-bibliography[aria-pressed="true"] {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
 .mew-export-preview-frame {
   height: calc(100% - 29px);
 }

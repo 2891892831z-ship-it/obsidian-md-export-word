@@ -118,6 +118,7 @@ DEFAULT_FORMAT_CONFIG: dict[str, Any] = {
     # 使 language_aware_format_config 的英文文档分支（西文字体
     # 填满四个字体槽）得以按文档语言自动生效。
     "document_language": "",
+    "include_bibliography": True,
     "include_english_captions": True,
     "east_asia_font": "宋体",
     "western_font": "Times New Roman",
@@ -196,7 +197,7 @@ def load_format_config(raw_json: str | None) -> dict[str, Any]:
             raise ExportError("格式设置 document_language 必须是 zh-CN 或 en-US")
         config["document_language"] = language
 
-    for key in ("figure_reflow", "include_english_captions"):
+    for key in ("figure_reflow", "include_english_captions", "include_bibliography"):
         if key in supplied:
             value = supplied[key]
             if not isinstance(value, bool):
@@ -2026,30 +2027,6 @@ def normalize_markdown_range_tildes(text: str) -> tuple[str, int]:
     return newline.join(output) + (newline if text.endswith("\n") else ""), changes
 
 
-def strip_static_bibliography(text: str) -> tuple[str, bool]:
-    lines = text.splitlines()
-    in_frontmatter = bool(lines and lines[0].strip() == "---")
-    found = False
-    output: list[str] = []
-    for index, line in enumerate(lines):
-        if index == 0 and in_frontmatter:
-            output.append(line)
-            continue
-        if in_frontmatter:
-            output.append(line)
-            if line.strip() == "---":
-                in_frontmatter = False
-            continue
-        if re.match(r"^\s*##\s+参考文献\s*$", line):
-            output.append("## 参考文献")
-            found = True
-            break
-        output.append(line)
-    if not found:
-        output.extend(["", "## 参考文献"])
-    return "\n".join(output).rstrip() + "\n", found
-
-
 def previous_nonempty(lines: list[str], index: int) -> str:
     for cursor in range(index - 1, -1, -1):
         if lines[cursor].strip():
@@ -2151,10 +2128,8 @@ def prepare_markdown(
         prepared
     )
     prepared, range_tilde_changes = normalize_markdown_range_tildes(prepared)
-    prepared, removed_static_refs = strip_static_bibliography(prepared)
     prepared, equation_numbers = label_numbered_equations(prepared)
     return prepared, {
-        "static_references_removed": removed_static_refs,
         "equation_numbers": equation_numbers,
         "citation_space_changes": citation_space_changes,
         "image_space_changes": image_space_changes,
@@ -2713,6 +2688,62 @@ def stringify_metadata(node: Any) -> str:
     return stringify_inlines(node)
 
 
+def is_bibliography_heading(text: str) -> bool:
+    return bool(re.fullmatch(
+        r"(?:\d+(?:[.．-]\d+)*[.．、)]?\s*)?"
+        r"(?:参考文献|引用文献|参考书目|参考资料|references?|bibliography|works cited|literature cited)\s*[:：]?",
+        " ".join(text.split()), flags=re.IGNORECASE,
+    ))
+
+
+def prepare_bibliography(ast: dict[str, Any], format_config: dict[str, Any]) -> bool:
+    """Find the authored bibliography before rendering Word and preserve later sections."""
+    blocks = ast["blocks"]
+    include = format_config.get("include_bibliography", True)
+    heading_ranges = []
+    for index, block in enumerate(blocks):
+        if heading_ranges and index < heading_ranges[-1][1]:
+            continue
+        if block.get("t") != "Header" or not is_bibliography_heading(stringify_inlines(block["c"][2])):
+            continue
+        level = block["c"][0]
+        end = next((i for i in range(index + 1, len(blocks))
+                    if blocks[i].get("t") == "Header" and blocks[i]["c"][0] <= level), len(blocks))
+        heading_ranges.append((index, end))
+    if not include:
+        for index, end in reversed(heading_ranges):
+            del blocks[index:end]
+        blocks[:] = [block for block in blocks if block.get("t") != "Div" or block["c"][0][0] != "refs"]
+        return False
+
+    heading = {
+        "t": "Header",
+        "c": [1, ["", ["unnumbered"], []], [{
+            "t": "Str", "c": "Reference" if is_english_document_language(format_config.get("document_language")) else "参考文献"
+        }]],
+    }
+    manual = False
+    for index, end in reversed(heading_ranges):
+        entries = [block for block in blocks[index + 1:end]
+                   if block.get("t") != "Div" or block["c"][1]]
+        manual |= bool(entries)
+        blocks[index + 1:end] = [
+            {"t": "Div", "c": [["", [], [["custom-style", "Bibliography"]]], entries]}
+        ] if entries else []
+    if heading_ranges:
+        return not manual
+    for index, block in enumerate(blocks):
+        if block.get("t") == "Div" and block["c"][0][0] == "refs":
+            if not block["c"][1]:
+                blocks[index] = heading
+                return True
+            block["c"][0][2].append(["custom-style", "Bibliography"])
+            blocks.insert(index, heading)
+            return False
+    blocks.append(heading)
+    return True
+
+
 DEFAULT_CAPTION_TITLES = {
     "figure": ("图", "Fig.", "Figure"),
     "table": ("表", "Table"),
@@ -3171,25 +3202,6 @@ def patch_bibliography_indents(document, styles_root, *, format_config):
             )
 
 
-def is_heading_paragraph(paragraph: etree._Element) -> bool:
-    """Detect heading paragraphs regardless of the reference-doc style IDs.
-
-    Pandoc writes headings with Heading1–9 pStyle values; reference-doc
-    templates may rename the style but usually keep an outlineLvl. Both
-    signals are checked so downstream logic can treat any heading as a
-    structural boundary.
-    """
-    ppr = paragraph.find(W("pPr"))
-    if ppr is None:
-        return False
-    style = ppr.find(W("pStyle"))
-    if style is not None:
-        value = (style.get(W("val")) or "").strip().lower()
-        if value.startswith("heading"):
-            return True
-    return ppr.find(W("outlineLvl")) is not None
-
-
 def insert_bibliography_field(
     document_root: etree._Element,
     *,
@@ -3201,23 +3213,11 @@ def insert_bibliography_field(
         raise ExportError("输出 Word 缺少正文 body")
     reference_heading: etree._Element | None = None
     for child in list(body):
-        if child.tag == W("p") and paragraph_text(child) == "参考文献":
+        if child.tag == W("p") and is_bibliography_heading(paragraph_text(child)):
             reference_heading = child
             break
     if reference_heading is None:
         raise ExportError("输出 Word 中未找到“参考文献”标题")
-
-    children = list(body)
-    heading_index = children.index(reference_heading)
-    # 只清除“参考文献”标题下的静态文献段落；遇到下一个标题必须停止。
-    # 中文期刊稿件的参考文献之后通常还有英文标题、作者与摘要块
-    # （其上标、格式也随段落存在），旧逻辑会把这一整块误删。
-    for child in children[heading_index + 1 :]:
-        if child.tag == W("sectPr"):
-            continue
-        if is_heading_paragraph(child):
-            break
-        body.remove(child)
 
     paragraph = etree.Element(W("p"))
     ppr = etree.SubElement(paragraph, W("pPr"))
@@ -3258,7 +3258,7 @@ def insert_bibliography_field(
     text.text = "<Bibliography: Do Zotero Refresh>"
     end = etree.SubElement(paragraph, W("r"))
     etree.SubElement(end, W("fldChar")).set(W("fldCharType"), "end")
-    body.insert(heading_index + 1, paragraph)
+    reference_heading.addnext(paragraph)
     return True
 
 
@@ -4035,8 +4035,10 @@ def role_for_paragraph(
         style_id = pstyle.get(W("val")) if pstyle is not None else None
     name = style_names.get(style_id, "")
     text = paragraph_text(paragraph)
-    if text in {"参考文献", "References"}:
+    if is_bibliography_heading(text):
         return "reference_heading"
+    if name == "Bibliography":
+        return "bibliography"
     normalized_name = re.sub(r"\s+", "", name).lower()
     if normalized_name in {"title", "标题"}:
         return "title"
@@ -4602,8 +4604,8 @@ def format_body_paragraphs(
                 keep_lines=True,
             )
             size = float(format_config["note_size_pt"])
-        elif role in ("keywords", "highlight_item"):
-            set_paragraph_style(paragraph, ids["body"])
+        elif role in ("keywords", "highlight_item", "bibliography"):
+            set_paragraph_style(paragraph, ids["bibliography" if role == "bibliography" else "body"])
             set_paragraph_format(
                 paragraph,
                 alignment="both",
@@ -4770,7 +4772,7 @@ def looks_western_reference(reference: dict) -> bool:
     return isinstance(title, str) and bool(title.strip())
 
 
-def render_zotero_results(raw_docx, pandoc, csl_path, language, temp_dir):
+def render_zotero_results(raw_docx, pandoc, csl_path, language, temp_dir, *, require_bibliography=True):
     """Render initial field results from the embedded Zotero CSL records."""
     with ZipFile(raw_docx) as archive:
         document = etree.fromstring(archive.read("word/document.xml"))
@@ -4825,7 +4827,7 @@ def render_zotero_results(raw_docx, pandoc, csl_path, language, temp_dir):
                         entry_id = str(entry["c"][0][0])
                         key = entry_id[4:] if entry_id.startswith("ref-") else entry_id
                         bibliography.append((key, sum(paragraphs, [])))
-    if len(citations) != len(fields) or not bibliography:
+    if len(citations) != len(fields) or (require_bibliography and not bibliography):
         raise ExportError("作者—年份或参考文献渲染不完整，已停止导出")
     return {
         "citations": citations,
@@ -5059,10 +5061,11 @@ def apply_zotero_results(document, results, format_config):
     if len(fields) != len(results["citations"]):
         raise ExportError("Zotero 引文域在格式处理后发生变化")
     delimiter = str(results.get("delimiter") or "; ")
+    bib = next((f for f in field_inventory(document) if "ZOTERO_BIBL" in f["code"]), None)
     anchor_for = {
         key: citation_bookmark_name(key)
         for key, _ in results.get("bibliography", [])
-        if key
+        if key and bib
     }
     bookmark_id = _next_bookmark_id(document)
     for field, inlines in zip(fields, results["citations"]):
@@ -5081,7 +5084,6 @@ def apply_zotero_results(document, results, format_config):
         data["properties"]["plainCitation"] = stringify_inlines(inlines)
         field["code_nodes"][0].text = " ADDIN ZOTERO_ITEM CSL_CITATION " + json.dumps(data, ensure_ascii=False)
         for node in field["code_nodes"][1:]: node.text = ""
-    bib = next((f for f in field_inventory(document) if "ZOTERO_BIBL" in f["code"]), None)
     if bib and results["bibliography"]:
         original = bib["result_nodes"][0].getparent().getparent()
         body = original.getparent(); index = body.index(original)
@@ -5109,13 +5111,6 @@ def apply_zotero_results(document, results, format_config):
                 for child in after: paragraph.append(child)
             body.insert(index+i, paragraph)
         body.remove(original)
-    if is_english_document_language(format_config.get("document_language")):
-        for p in document.xpath("./w:body/w:p", namespaces=NS):
-            if paragraph_text(p) == "参考文献":
-                nodes = p.xpath(".//w:t", namespaces=NS)
-                nodes[0].text = "References"
-                for node in nodes[1:]: node.text = ""
-
 def reorder_bilingual_table_captions(document, *, styles):
     """Keep existing EN table captions above their table; retain notes below.
 
@@ -5230,7 +5225,7 @@ def patch_docx(
                 ),
             )
         )
-        inserted_bibliography = insert_bibliography_field(
+        inserted_bibliography = source_inventory.get("generate_bibliography", True) and insert_bibliography_field(
             document,
             bibliography_style_id=get_style_id(styles, "Bibliography"),
             format_config=format_config,
@@ -5793,9 +5788,10 @@ def validate_docx(
                 f"期望 {expected_zotero_fields}，"
                 f"实际 {fields['ZOTERO_ITEM']}"
             )
-        if fields["ZOTERO_BIBL"] != 1:
+        expected_bibliography = int(source_inventory.get("generate_bibliography", True))
+        if fields["ZOTERO_BIBL"] != expected_bibliography:
             errors.append(
-                f"Zotero Bibliography 域应为 1，实际 {fields['ZOTERO_BIBL']}"
+                f"Zotero Bibliography 域应为 {expected_bibliography}，实际 {fields['ZOTERO_BIBL']}"
             )
         missing_citekeys = list(
             source_inventory.get("missing_citekeys", [])
@@ -5941,6 +5937,10 @@ def validate_docx(
                 float(format_config["body_size_pt"]),
                 line_twips(float(format_config["body_line_spacing"])),
             ),
+            "bibliography": (
+                float(format_config["body_size_pt"]),
+                line_twips(float(format_config["body_line_spacing"])),
+            ),
             "body": (
                 float(format_config["body_size_pt"]),
                 line_twips(float(format_config["body_line_spacing"])),
@@ -6020,7 +6020,11 @@ def validate_docx(
                 errors.append(
                     f"段落 {paragraph_index}（{role}）行距不是设置值"
                 )
-            if role == "body" and style_name != "Bibliography":
+            if role == "bibliography":
+                expected_indent = "100" if paragraph_is_latin_only(paragraph) else "200"
+                if paragraph.xpath("string(w:pPr/w:ind/@w:hangingChars)", namespaces=NS) != expected_indent:
+                    errors.append(f"段落 {paragraph_index} 参考文献悬挂缩进不是设置值")
+            if role == "body":
                 english_document = is_english_document_language(
                     format_config.get("document_language")
                 )
@@ -6741,6 +6745,7 @@ def main() -> int:
         format_config = language_aware_format_config(
             format_config, stringify_metadata(ast.get("meta", {}).get("lang"))
         )
+        generate_bibliography = prepare_bibliography(ast, format_config)
         prepare_explicit_text_colors(ast)
         omit_export_horizontal_rules(ast)
         apply_caption_language_defaults(ast, format_config)
@@ -6753,6 +6758,7 @@ def main() -> int:
             inventory = ast_inventory(ast)
             inventory["citekey_aliases"] = used_citekey_aliases
         inventory["citation_style_selected"] = bool(selected_style_id)
+        inventory["generate_bibliography"] = generate_bibliography
         inventory["note_paragraphs"] = count_ast_note_paragraphs(ast)
         format_config = language_aware_format_config(
             format_config,
@@ -6942,7 +6948,8 @@ def main() -> int:
                     csl_path = override_path
             try:
                 inventory["citation_results"] = render_zotero_results(
-                    raw_docx, pandoc, csl_path, str(format_config.get("document_language", "zh-CN")), temp_dir
+                    raw_docx, pandoc, csl_path, str(format_config.get("document_language", "zh-CN")), temp_dir,
+                    require_bibliography=generate_bibliography,
                 )
             except ExportError as error:
                 # Zotero's multilingual CSL extensions are not all supported

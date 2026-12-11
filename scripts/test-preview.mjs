@@ -299,6 +299,44 @@ check("续表切点保留跨行单元格和行组", () => {
   assert.deepEqual(lib.tableRowCuts(document.querySelector("table")), [2, 3, 5]);
 });
 
+check("参考文献默认按语言补一级标题，混排条目分别设置悬挂缩进", () => {
+  for (const [language, title] of [["zh-CN", "参考文献"], ["en-US", "Reference"]]) {
+    const { document } = parseHTML('<html lang="' + language + '"><body><h1>Body</h1>' +
+      '<div id="refs"><div id="ref-A" class="csl-entry">中文作者。中文题名。</div>' +
+      '<div id="ref-B" class="csl-entry">Doe J. English reference.</div></div></body></html>');
+    lib.preparePreviewBibliography(document);
+    const refs = document.getElementById("refs");
+    assert.equal(refs.previousElementSibling.tagName, "H1");
+    assert.equal(refs.previousElementSibling.textContent, title);
+    assert.ok(refs.children[0].matches(".mew-bibliography-entry:not(.mew-bibliography-latin)"));
+    assert.ok(refs.children[1].matches(".mew-bibliography-latin"));
+  }
+});
+
+check("沿用已有参考文献标题和手写文献，关闭文末列表时保留正文引文与附录", () => {
+  const body = '<html lang="en-US"><body><p>See <span class="citation"><a href="#ref-A">Doe 2020</a></span>.</p>' +
+    '<h2 id="heading">References</h2><p>Manual reference.</p><h1 id="appendix">Appendix</h1><p>Keep me.</p>' +
+    '<div id="refs"><div id="ref-A" class="csl-entry">Generated reference.</div></div></body></html>';
+  const { document } = parseHTML(body);
+  lib.preparePreviewBibliography(document);
+  assert.equal(document.getElementById("heading").textContent, "References");
+  assert.equal(document.getElementById("heading").nextElementSibling.textContent, "Manual reference.");
+  assert.equal(document.getElementById("refs"), null);
+  assert.equal(document.getElementById("appendix").nextElementSibling.textContent, "Keep me.");
+  const disabled = parseHTML(body).document;
+  lib.preparePreviewBibliography(disabled, false);
+  assert.equal(disabled.getElementById("refs"), null);
+  assert.equal(disabled.getElementById("heading"), null);
+  assert.equal(disabled.querySelector(".citation").textContent, "Doe 2020");
+  assert.equal(disabled.querySelector(".citation a"), null);
+  assert.equal(disabled.getElementById("appendix").nextElementSibling.textContent, "Keep me.");
+  assert.ok(!disabled.body.textContent.includes("Manual reference."));
+  const bare = parseHTML(body.replace("<p>Manual reference.</p>", "")).document;
+  lib.preparePreviewBibliography(bare);
+  assert.equal(bare.getElementById("refs").previousElementSibling.id, "heading");
+  assert.ok(bare.querySelector('.citation a[href="#ref-A"]'));
+});
+
 check("参考文献可按条目分页且保留唯一锚点", () => {
   const { document } = parseHTML('<html><body><div id="refs" role="doc-bibliography"><div id="ref-A" class="csl-entry">A</div><div id="ref-B" class="csl-entry">B</div></div></body></html>');
   const source = document.getElementById("refs");

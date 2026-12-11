@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { publishPreviewFile, uniqueOutputPath } from "./output-path";
 import { previewPdfElectron, previewPdfSnapshot, writePreviewPdf } from "./preview-pdf";
 import { previewWordSnapshot, writePreviewWord } from "./preview-docx";
+import { preparePreviewBibliography } from "./preview-bibliography";
 import { optimizePreviewTable, setTableColumns, splitPreviewTable } from "./preview-tables";
 import { PreviewTableEditor } from "./preview-table-editor";
 import {
@@ -124,6 +125,22 @@ export class ExportPreviewView extends ItemView {
         initialPdfName: this.previewPdfName,
         initialCitationStyleId: this.previewCitationStyle?.id || ""
       });
+    });
+    this.bibliographyButton = toolbar.createEl("button", {
+      cls: "mew-preview-save mew-preview-bibliography",
+      text: t("preview.bibliography"),
+      attr: { "aria-label": t("format.includeBibliography.name") }
+    });
+    setIcon(this.bibliographyButton.createSpan(), "book-open");
+    this.updateBibliographyButton();
+    this.registerDomEvent(this.bibliographyButton, "click", () => {
+      if (!this.sourceFile) return;
+      this.previewConfig = {
+        ...this.previewConfig,
+        include_bibliography: this.previewConfig?.include_bibliography === false
+      };
+      this.updateBibliographyButton();
+      this.applyHtml({ scrollTop: this.frame?.contentDocument?.scrollingElement?.scrollTop || 0 });
     });
     for (const [format, label, icon] of [["pdf", "PDF", "file-down"], ["word", "Word", "file-text"]]) {
       const button = toolbar.createEl("button", {
@@ -385,6 +402,12 @@ export class ExportPreviewView extends ItemView {
     this.previewImageFiles = null;
   }
 
+  updateBibliographyButton() {
+    if (!this.bibliographyButton) return;
+    this.bibliographyButton.disabled = !this.sourceFile;
+    this.bibliographyButton.setAttribute("aria-pressed", String(this.previewConfig?.include_bibliography !== false));
+  }
+
   setPreviewContext(sourceFile, config, vaultRoot, citationStyle, preset, pdfName) {
     this.previewPdfName = pdfName;
     this.previewPreset = preset;
@@ -392,6 +415,7 @@ export class ExportPreviewView extends ItemView {
     this.previewVaultRoot = vaultRoot;
     this.sourceFile = sourceFile instanceof TFile ? sourceFile : null;
     this.previewConfig = config || null;
+    this.updateBibliographyButton();
   }
 
   setPreview(html, sourceName, labelNumbers, titles, langMap) {
@@ -476,7 +500,7 @@ export class ExportPreviewView extends ItemView {
           scroller.scrollTop += table.getBoundingClientRect().top - imageAnchor.top;
           this.selectPreviewTable(table);
         }
-      } else if (imageAnchor) {
+      } else if (imageAnchor?.key) {
         const image = Array.from(doc.images).find(item => item.dataset.mewImageKey === imageAnchor.key);
         if (image) {
           if (imageAnchor.reveal) {
@@ -487,7 +511,7 @@ export class ExportPreviewView extends ItemView {
           if (imageAnchor.focus) image.focus({ preventScroll: true });
         }
       } else {
-        scroller.scrollTop = 0;
+        scroller.scrollTop = imageAnchor?.scrollTop || 0;
       }
     }).catch((error) => {
       if (isCurrent()) console.error("[md-export-word] Preview preparation failed", error);
@@ -499,6 +523,7 @@ export class ExportPreviewView extends ItemView {
     }
     this.fixResidualCrossrefs(doc);
     this.fixCitationLanguage(doc);
+    preparePreviewBibliography(doc, this.previewConfig?.include_bibliography !== false);
     this.smartTableColumns(doc);
     const widths = this.tableWidthsBySource?.get(this.sourceFile?.path);
     Array.from(doc.body.querySelectorAll(":scope > table")).forEach((table, index) => {
@@ -1008,6 +1033,7 @@ export async function runExportPreview(plugin, file, config, silent = false, cit
         //（<a href="#ref-KEY">）。GB/T 等样式会按引用编号重排簇内条目，
         // 渲染顺序与源顺序不一致，只有 citeproc 自己的锚点能做到点哪条跳哪条。
         "-M", "link-citations=true",
+        "-M", "reference-section-title=",
         "--resource-path", vaultRoot
       ];
       // 注意：这里刻意不加载 pandoc-crossref——实测该过滤器与本版 Pandoc 的

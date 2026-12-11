@@ -99,6 +99,7 @@ const DEFAULT_TEMPLATE_FILE = "导出格式模板.docx";
 const DEFAULT_FORMAT = Object.freeze({
   preset_name: "当前期刊模板",
   document_language: "zh-CN",
+  include_bibliography: true,
   include_english_captions: true,
   east_asia_font: "宋体",
   western_font: "Times New Roman",
@@ -796,6 +797,12 @@ class FormatSettingsModal extends Modal {
     updateSummary();
     contentEl.oninput=()=>queueMicrotask(updateSummary);
     contentEl.onchange=()=>queueMicrotask(updateSummary);
+    new Setting(contentEl)
+      .setClass("md-export-include-bibliography")
+      .setName(t("format.includeBibliography.name"))
+      .setDesc(t("format.includeBibliography.desc"))
+      .addToggle(toggle => toggle.setValue(this.config.include_bibliography !== false)
+        .onChange(value => { this.config.include_bibliography = value; }));
     addLanguageSetting(contentEl, this.plugin);
     new Setting(contentEl)
       .setName(t("format.citationStyle.name"))

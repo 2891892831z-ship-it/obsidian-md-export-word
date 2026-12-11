@@ -100,6 +100,25 @@ assert indents[0].get(m.W('hanging')) == str(int(round(12 * 1 * 20)))
 assert indents[2].get(m.W('hanging')) == str(int(round(12 * 2 * 20)))
 assert indents[4].get(m.W('hanging')) == str(int(round(12 * 2 * 20)))
 
+body_text = {"t": "Para", "c": [{"t": "Str", "c": "Main text"}]}
+appendix = {"t": "Header", "c": [1, ["appendix", [], []], [{"t": "Str", "c": "Appendix"}]]}
+existing = {"t": "Header", "c": [2, ["refs-heading", [], []], [{"t": "Str", "c": "References"}]]}
+entry = {"t": "Para", "c": [{"t": "Str", "c": "Manual reference"}]}
+for language, label in (("zh-CN", "参考文献"), ("en-US", "Reference")):
+    ast = {"blocks": [copy.deepcopy(body_text)]}
+    assert m.prepare_bibliography(ast, {"document_language": language})
+    assert ast["blocks"][-1]["c"][0] == 1
+    assert m.stringify_inlines(ast["blocks"][-1]["c"][2]) == label
+ast = {"blocks": [body_text, existing, appendix]}
+assert m.prepare_bibliography(ast, {"document_language": "en-US"})
+assert ast["blocks"] == [body_text, existing, appendix]
+ast = {"blocks": [body_text, existing, entry, appendix]}
+assert not m.prepare_bibliography(ast, {"document_language": "en-US"})
+assert ast["blocks"][2]["c"][1] == [entry] and ast["blocks"][-1] == appendix
+ast = {"blocks": [body_text, existing, entry, appendix]}
+assert not m.prepare_bibliography(ast, {"include_bibliography": False})
+assert ast["blocks"] == [body_text, appendix]
+
 cases = [
     ('---\ntitle: Article\n---\n# Article\n\n# Background\n\n# Methods\n', 'Article', True),
     ('---\ntitle: Thesis\n---\n# 第1章 绪论\n\n# 第2章 方法\n', 'Thesis', False),

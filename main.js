@@ -1406,6 +1406,7 @@ var en = {
   "preview.pandocFailed": "Preview failed: {message}",
   "preview.viewMissing": "Preview pane not ready; please retry.",
   "preview.pdf": "Save PDF",
+  "preview.bibliography": "Bibliography",
   "preview.word": "Save Word",
   "preview.wordWorking": "Saving the current preview as a Word document\u2026",
   "preview.wordSaved": "Saved Word document: {file}",
@@ -1492,6 +1493,8 @@ var en = {
   "format.preset.customName": "Custom for this export",
   "format.template.name": "Reference Word template",
   "format.template.default": "Default: {file}",
+  "format.includeBibliography.name": "Include bibliography",
+  "format.includeBibliography.desc": "Add a heading when missing. Turn off to keep in-text citations only.",
   "format.section.body": "Body text and fonts",
   "format.eastAsiaFont.name": "East Asian font",
   "format.eastAsiaFont.default": "Default: {font}",
@@ -1793,6 +1796,7 @@ var zhCN = {
   "preview.pandocFailed": "\u9884\u89C8\u5931\u8D25\uFF1A{message}",
   "preview.viewMissing": "\u9884\u89C8\u9762\u677F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "preview.pdf": "\u4FDD\u5B58 PDF",
+  "preview.bibliography": "\u6587\u732E\u8868",
   "preview.word": "\u4FDD\u5B58 Word",
   "preview.wordWorking": "\u6B63\u5728\u5C06\u5F53\u524D\u9884\u89C8\u4FDD\u5B58\u4E3A Word\u2026",
   "preview.wordSaved": "\u5DF2\u4FDD\u5B58 Word\uFF1A{file}",
@@ -1879,6 +1883,8 @@ var zhCN = {
   "format.preset.customName": "\u672C\u6B21\u81EA\u5B9A\u4E49",
   "format.template.name": "\u53C2\u8003 Word \u6A21\u677F",
   "format.template.default": "\u9ED8\u8BA4\uFF1A{file}",
+  "format.includeBibliography.name": "\u8F93\u51FA\u6587\u672B\u53C2\u8003\u6587\u732E",
+  "format.includeBibliography.desc": "\u7F3A\u5C11\u6807\u9898\u65F6\u81EA\u52A8\u6DFB\u52A0\u3002\u5173\u95ED\u540E\u53EA\u4FDD\u7559\u6B63\u6587\u5F15\u6587\u3002",
   "format.section.body": "\u6B63\u6587\u4E0E\u5B57\u4F53",
   "format.eastAsiaFont.name": "\u4E2D\u6587\u5B57\u4F53",
   "format.eastAsiaFont.default": "\u9ED8\u8BA4\uFF1A{font}",
@@ -2974,7 +2980,7 @@ function previewWordSnapshot(source, imageFiles, config = {}) {
     const contentWidth = page.getBoundingClientRect().width;
     if (!(contentWidth > 0)) return null;
     const copy = snapshot.importNode(page, true);
-    const formats = "p, h1, h2, h3, h4, h5, h6, figure, figcaption, caption, th, td, .csl-entry, .mew-eq-row";
+    const formats = "p, h1, h2, h3, h4, h5, h6, figure, figcaption, caption, th, td, li.mew-bibliography-entry, .csl-entry, .mew-eq-row";
     const before = Array.from(page.querySelectorAll(formats));
     const after = Array.from(copy.querySelectorAll(formats));
     for (const [index, original] of before.entries()) {
@@ -2993,12 +2999,25 @@ function previewWordSnapshot(source, imageFiles, config = {}) {
           layout.numberedEquations++;
           paragraphStyle("Preview Equation", win.getComputedStyle(original.querySelector(".mew-eq-body")), { align: "left" });
         }
-      } else if (original.classList.contains("csl-entry")) {
-        paragraphStyle("Preview References", style);
+      } else if (original.classList.contains("mew-bibliography-entry") && tag === "P") {
+        const name = original.classList.contains("mew-bibliography-latin") ? "Preview References Latin" : "Preview References";
+        paragraphStyle(name, style);
+        styleBlock(node, name);
+      } else if (original.classList.contains("csl-entry") || tag === "LI") {
+        const name = original.classList.contains("mew-bibliography-latin") ? "Preview References Latin" : "Preview References";
+        paragraphStyle(name, style);
         const paragraph = snapshot.createElement("p");
-        paragraph.append(...Array.from(node.childNodes));
-        node.append(paragraph);
-        node.setAttribute("custom-style", "Preview References");
+        if (tag === "LI") {
+          const children = Array.from(node.childNodes);
+          const list = children.find((child) => child.nodeType === 1 && child.matches("ol, ul"));
+          node.prepend(paragraph);
+          paragraph.append(...list ? children.slice(0, children.indexOf(list)) : children);
+          styleBlock(paragraph, name);
+        } else {
+          paragraph.append(...Array.from(node.childNodes));
+          node.append(paragraph);
+          node.setAttribute("custom-style", name);
+        }
       } else if (tag === "FIGURE") {
         const container = snapshot.createElement("div");
         if (node.id) container.id = node.id;
@@ -3115,6 +3134,66 @@ async function writePreviewWord(snapshot, destination, runtime, missingImages) {
     await import_node_fs3.promises.rm(workDir, { recursive: true, force: true, maxRetries: 3 }).catch((error) => {
       console.warn("[md-export-word] Could not clean up Word temporary files", error);
     });
+  }
+}
+
+// src/preview-bibliography.ts
+var HEADING_NAME = /^(?:\d+(?:[.．-]\d+)*[.．、)]?\s*)?(?:参考文献|引用文献|参考书目|参考资料|references?|bibliography|works cited|literature cited)\s*[:：]?$/iu;
+var HEADING_SELECTOR = "h1, h2, h3, h4, h5, h6";
+function markIndent(element, english) {
+  const letters = (element.textContent || "").match(/\p{L}/gu) || [];
+  const han = letters.filter((letter) => /\p{Script=Han}/u.test(letter)).length;
+  element.classList.add("mew-bibliography-entry");
+  element.classList.toggle("mew-bibliography-latin", letters.length ? han / letters.length < 0.08 : english);
+}
+function preparePreviewBibliography(doc, include = true) {
+  const english = /^en(?:[-_]|$)/i.test(doc.documentElement.lang);
+  const references = doc.getElementById("refs");
+  const headings = Array.from(doc.body.querySelectorAll(HEADING_SELECTOR)).filter(
+    (heading) => !heading.classList.contains("title") && !heading.closest("table, figure, #refs") && HEADING_NAME.test((heading.textContent || "").replace(/\s+/gu, " ").trim())
+  );
+  let manual = false;
+  for (const heading of headings) {
+    const level = Number(heading.tagName[1]);
+    const blocks = [];
+    for (let sibling = heading.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+      if (sibling.matches(HEADING_SELECTOR) && Number(sibling.tagName[1]) <= level) break;
+      if (sibling !== references) blocks.push(sibling);
+    }
+    if (include) {
+      for (const block of blocks) {
+        const selector = "p, li:not(:has(> p))";
+        if (block.matches(selector)) markIndent(block, english);
+        for (const entry of Array.from(block.querySelectorAll(selector))) markIndent(entry, english);
+      }
+      manual ||= blocks.some((block) => (block.textContent || "").trim() || block.matches("img, table, math") || block.querySelector("img, table, math"));
+    } else {
+      for (const block of blocks) block.remove();
+      heading.remove();
+    }
+  }
+  if (!include || manual) references?.remove();
+  else if (references?.textContent?.trim()) {
+    let heading = headings[0];
+    if (!heading) {
+      heading = doc.createElement("h1");
+      heading.textContent = english ? "Reference" : "\u53C2\u8003\u6587\u732E";
+      references.before(heading);
+    } else if (heading.nextElementSibling !== references) {
+      heading.after(references);
+    }
+    for (const entry of Array.from(references.querySelectorAll(".csl-entry"))) markIndent(entry, english);
+  }
+  if (!include || manual) {
+    for (const link of Array.from(doc.querySelectorAll('.citation a[href^="#ref-"]'))) {
+      const target = link.getAttribute("href").slice(1);
+      let id = target;
+      try {
+        id = decodeURIComponent(target);
+      } catch {
+      }
+      if (!doc.getElementById(id)) link.replaceWith(...Array.from(link.childNodes));
+    }
   }
 }
 
@@ -3854,7 +3933,8 @@ function buildPreviewCss(config = {}) {
     ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:#888;}",
     ".mew-flash{background:#fff3a3;outline:2px solid #f59e0b;outline-offset:2px;transition:background .8s ease,outline-color .8s ease;}",
     "div#refs{text-indent:0;}",
-    "div#refs p,div#refs .csl-entry,.mew-reference-section p,.mew-reference-section .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}",
+    ".mew-page .mew-bibliography-entry{--mew-hanging-indent:2em;padding-left:var(--mew-hanging-indent);text-indent:calc(0px - var(--mew-hanging-indent));margin:0 0 .3em;text-align:justify;overflow-wrap:anywhere;}",
+    ".mew-page .mew-bibliography-latin{--mew-hanging-indent:1em;}",
     // 打印 / 导出 PDF：隐藏界面元素、每张 A4 纸独占一页。打印页高必须用
     // 297mm 与 @page 精确相等——用 1123px 会让每页多出约 0.5px，逐页累积
     // 后 PDF 分割线漂移、出现窄条空白页。末页取消 break-after，避免多出
@@ -4163,6 +4243,22 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         initialCitationStyleId: this.previewCitationStyle?.id || ""
       });
     });
+    this.bibliographyButton = toolbar.createEl("button", {
+      cls: "mew-preview-save mew-preview-bibliography",
+      text: t("preview.bibliography"),
+      attr: { "aria-label": t("format.includeBibliography.name") }
+    });
+    (0, import_obsidian2.setIcon)(this.bibliographyButton.createSpan(), "book-open");
+    this.updateBibliographyButton();
+    this.registerDomEvent(this.bibliographyButton, "click", () => {
+      if (!this.sourceFile) return;
+      this.previewConfig = {
+        ...this.previewConfig,
+        include_bibliography: this.previewConfig?.include_bibliography === false
+      };
+      this.updateBibliographyButton();
+      this.applyHtml({ scrollTop: this.frame?.contentDocument?.scrollingElement?.scrollTop || 0 });
+    });
     for (const [format, label, icon] of [["pdf", "PDF", "file-down"], ["word", "Word", "file-text"]]) {
       const button = toolbar.createEl("button", {
         cls: "mew-preview-save",
@@ -4400,6 +4496,11 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.renderedBody = null;
     this.previewImageFiles = null;
   }
+  updateBibliographyButton() {
+    if (!this.bibliographyButton) return;
+    this.bibliographyButton.disabled = !this.sourceFile;
+    this.bibliographyButton.setAttribute("aria-pressed", String(this.previewConfig?.include_bibliography !== false));
+  }
   setPreviewContext(sourceFile, config, vaultRoot, citationStyle, preset, pdfName) {
     this.previewPdfName = pdfName;
     this.previewPreset = preset;
@@ -4407,6 +4508,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.previewVaultRoot = vaultRoot;
     this.sourceFile = sourceFile instanceof import_obsidian2.TFile ? sourceFile : null;
     this.previewConfig = config || null;
+    this.updateBibliographyButton();
   }
   setPreview(html, sourceName, labelNumbers, titles, langMap) {
     this.html = html;
@@ -4487,7 +4589,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           scroller.scrollTop += table.getBoundingClientRect().top - imageAnchor.top;
           this.selectPreviewTable(table);
         }
-      } else if (imageAnchor) {
+      } else if (imageAnchor?.key) {
         const image = Array.from(doc.images).find((item) => item.dataset.mewImageKey === imageAnchor.key);
         if (image) {
           if (imageAnchor.reveal) {
@@ -4498,7 +4600,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           if (imageAnchor.focus) image.focus({ preventScroll: true });
         }
       } else {
-        scroller.scrollTop = 0;
+        scroller.scrollTop = imageAnchor?.scrollTop || 0;
       }
     }).catch((error) => {
       if (isCurrent()) console.error("[md-export-word] Preview preparation failed", error);
@@ -4510,6 +4612,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     }
     this.fixResidualCrossrefs(doc);
     this.fixCitationLanguage(doc);
+    preparePreviewBibliography(doc, this.previewConfig?.include_bibliography !== false);
     this.smartTableColumns(doc);
     const widths = this.tableWidthsBySource?.get(this.sourceFile?.path);
     Array.from(doc.body.querySelectorAll(":scope > table")).forEach((table, index) => {
@@ -4987,6 +5090,8 @@ async function runExportPreview(plugin, file, config, silent = false, citationSt
         // 渲染顺序与源顺序不一致，只有 citeproc 自己的锚点能做到点哪条跳哪条。
         "-M",
         "link-citations=true",
+        "-M",
+        "reference-section-title=",
         "--resource-path",
         vaultRoot
       ];
@@ -5260,6 +5365,7 @@ DEFAULT_FORMAT_CONFIG: dict[str, Any] = {
     # \u4F7F language_aware_format_config \u7684\u82F1\u6587\u6587\u6863\u5206\u652F\uFF08\u897F\u6587\u5B57\u4F53
     # \u586B\u6EE1\u56DB\u4E2A\u5B57\u4F53\u69FD\uFF09\u5F97\u4EE5\u6309\u6587\u6863\u8BED\u8A00\u81EA\u52A8\u751F\u6548\u3002
     "document_language": "",
+    "include_bibliography": True,
     "include_english_captions": True,
     "east_asia_font": "\u5B8B\u4F53",
     "western_font": "Times New Roman",
@@ -5338,7 +5444,7 @@ def load_format_config(raw_json: str | None) -> dict[str, Any]:
             raise ExportError("\u683C\u5F0F\u8BBE\u7F6E document_language \u5FC5\u987B\u662F zh-CN \u6216 en-US")
         config["document_language"] = language
 
-    for key in ("figure_reflow", "include_english_captions"):
+    for key in ("figure_reflow", "include_english_captions", "include_bibliography"):
         if key in supplied:
             value = supplied[key]
             if not isinstance(value, bool):
@@ -7168,30 +7274,6 @@ def normalize_markdown_range_tildes(text: str) -> tuple[str, int]:
     return newline.join(output) + (newline if text.endswith("\\n") else ""), changes
 
 
-def strip_static_bibliography(text: str) -> tuple[str, bool]:
-    lines = text.splitlines()
-    in_frontmatter = bool(lines and lines[0].strip() == "---")
-    found = False
-    output: list[str] = []
-    for index, line in enumerate(lines):
-        if index == 0 and in_frontmatter:
-            output.append(line)
-            continue
-        if in_frontmatter:
-            output.append(line)
-            if line.strip() == "---":
-                in_frontmatter = False
-            continue
-        if re.match(r"^\\s*##\\s+\u53C2\u8003\u6587\u732E\\s*$", line):
-            output.append("## \u53C2\u8003\u6587\u732E")
-            found = True
-            break
-        output.append(line)
-    if not found:
-        output.extend(["", "## \u53C2\u8003\u6587\u732E"])
-    return "\\n".join(output).rstrip() + "\\n", found
-
-
 def previous_nonempty(lines: list[str], index: int) -> str:
     for cursor in range(index - 1, -1, -1):
         if lines[cursor].strip():
@@ -7293,10 +7375,8 @@ def prepare_markdown(
         prepared
     )
     prepared, range_tilde_changes = normalize_markdown_range_tildes(prepared)
-    prepared, removed_static_refs = strip_static_bibliography(prepared)
     prepared, equation_numbers = label_numbered_equations(prepared)
     return prepared, {
-        "static_references_removed": removed_static_refs,
         "equation_numbers": equation_numbers,
         "citation_space_changes": citation_space_changes,
         "image_space_changes": image_space_changes,
@@ -7855,6 +7935,62 @@ def stringify_metadata(node: Any) -> str:
     return stringify_inlines(node)
 
 
+def is_bibliography_heading(text: str) -> bool:
+    return bool(re.fullmatch(
+        r"(?:\\d+(?:[.\uFF0E-]\\d+)*[.\uFF0E\u3001)]?\\s*)?"
+        r"(?:\u53C2\u8003\u6587\u732E|\u5F15\u7528\u6587\u732E|\u53C2\u8003\u4E66\u76EE|\u53C2\u8003\u8D44\u6599|references?|bibliography|works cited|literature cited)\\s*[:\uFF1A]?",
+        " ".join(text.split()), flags=re.IGNORECASE,
+    ))
+
+
+def prepare_bibliography(ast: dict[str, Any], format_config: dict[str, Any]) -> bool:
+    """Find the authored bibliography before rendering Word and preserve later sections."""
+    blocks = ast["blocks"]
+    include = format_config.get("include_bibliography", True)
+    heading_ranges = []
+    for index, block in enumerate(blocks):
+        if heading_ranges and index < heading_ranges[-1][1]:
+            continue
+        if block.get("t") != "Header" or not is_bibliography_heading(stringify_inlines(block["c"][2])):
+            continue
+        level = block["c"][0]
+        end = next((i for i in range(index + 1, len(blocks))
+                    if blocks[i].get("t") == "Header" and blocks[i]["c"][0] <= level), len(blocks))
+        heading_ranges.append((index, end))
+    if not include:
+        for index, end in reversed(heading_ranges):
+            del blocks[index:end]
+        blocks[:] = [block for block in blocks if block.get("t") != "Div" or block["c"][0][0] != "refs"]
+        return False
+
+    heading = {
+        "t": "Header",
+        "c": [1, ["", ["unnumbered"], []], [{
+            "t": "Str", "c": "Reference" if is_english_document_language(format_config.get("document_language")) else "\u53C2\u8003\u6587\u732E"
+        }]],
+    }
+    manual = False
+    for index, end in reversed(heading_ranges):
+        entries = [block for block in blocks[index + 1:end]
+                   if block.get("t") != "Div" or block["c"][1]]
+        manual |= bool(entries)
+        blocks[index + 1:end] = [
+            {"t": "Div", "c": [["", [], [["custom-style", "Bibliography"]]], entries]}
+        ] if entries else []
+    if heading_ranges:
+        return not manual
+    for index, block in enumerate(blocks):
+        if block.get("t") == "Div" and block["c"][0][0] == "refs":
+            if not block["c"][1]:
+                blocks[index] = heading
+                return True
+            block["c"][0][2].append(["custom-style", "Bibliography"])
+            blocks.insert(index, heading)
+            return False
+    blocks.append(heading)
+    return True
+
+
 DEFAULT_CAPTION_TITLES = {
     "figure": ("\u56FE", "Fig.", "Figure"),
     "table": ("\u8868", "Table"),
@@ -8313,25 +8449,6 @@ def patch_bibliography_indents(document, styles_root, *, format_config):
             )
 
 
-def is_heading_paragraph(paragraph: etree._Element) -> bool:
-    """Detect heading paragraphs regardless of the reference-doc style IDs.
-
-    Pandoc writes headings with Heading1\u20139 pStyle values; reference-doc
-    templates may rename the style but usually keep an outlineLvl. Both
-    signals are checked so downstream logic can treat any heading as a
-    structural boundary.
-    """
-    ppr = paragraph.find(W("pPr"))
-    if ppr is None:
-        return False
-    style = ppr.find(W("pStyle"))
-    if style is not None:
-        value = (style.get(W("val")) or "").strip().lower()
-        if value.startswith("heading"):
-            return True
-    return ppr.find(W("outlineLvl")) is not None
-
-
 def insert_bibliography_field(
     document_root: etree._Element,
     *,
@@ -8343,23 +8460,11 @@ def insert_bibliography_field(
         raise ExportError("\u8F93\u51FA Word \u7F3A\u5C11\u6B63\u6587 body")
     reference_heading: etree._Element | None = None
     for child in list(body):
-        if child.tag == W("p") and paragraph_text(child) == "\u53C2\u8003\u6587\u732E":
+        if child.tag == W("p") and is_bibliography_heading(paragraph_text(child)):
             reference_heading = child
             break
     if reference_heading is None:
         raise ExportError("\u8F93\u51FA Word \u4E2D\u672A\u627E\u5230\u201C\u53C2\u8003\u6587\u732E\u201D\u6807\u9898")
-
-    children = list(body)
-    heading_index = children.index(reference_heading)
-    # \u53EA\u6E05\u9664\u201C\u53C2\u8003\u6587\u732E\u201D\u6807\u9898\u4E0B\u7684\u9759\u6001\u6587\u732E\u6BB5\u843D\uFF1B\u9047\u5230\u4E0B\u4E00\u4E2A\u6807\u9898\u5FC5\u987B\u505C\u6B62\u3002
-    # \u4E2D\u6587\u671F\u520A\u7A3F\u4EF6\u7684\u53C2\u8003\u6587\u732E\u4E4B\u540E\u901A\u5E38\u8FD8\u6709\u82F1\u6587\u6807\u9898\u3001\u4F5C\u8005\u4E0E\u6458\u8981\u5757
-    # \uFF08\u5176\u4E0A\u6807\u3001\u683C\u5F0F\u4E5F\u968F\u6BB5\u843D\u5B58\u5728\uFF09\uFF0C\u65E7\u903B\u8F91\u4F1A\u628A\u8FD9\u4E00\u6574\u5757\u8BEF\u5220\u3002
-    for child in children[heading_index + 1 :]:
-        if child.tag == W("sectPr"):
-            continue
-        if is_heading_paragraph(child):
-            break
-        body.remove(child)
 
     paragraph = etree.Element(W("p"))
     ppr = etree.SubElement(paragraph, W("pPr"))
@@ -8400,7 +8505,7 @@ def insert_bibliography_field(
     text.text = "<Bibliography: Do Zotero Refresh>"
     end = etree.SubElement(paragraph, W("r"))
     etree.SubElement(end, W("fldChar")).set(W("fldCharType"), "end")
-    body.insert(heading_index + 1, paragraph)
+    reference_heading.addnext(paragraph)
     return True
 
 
@@ -9177,8 +9282,10 @@ def role_for_paragraph(
         style_id = pstyle.get(W("val")) if pstyle is not None else None
     name = style_names.get(style_id, "")
     text = paragraph_text(paragraph)
-    if text in {"\u53C2\u8003\u6587\u732E", "References"}:
+    if is_bibliography_heading(text):
         return "reference_heading"
+    if name == "Bibliography":
+        return "bibliography"
     normalized_name = re.sub(r"\\s+", "", name).lower()
     if normalized_name in {"title", "\u6807\u9898"}:
         return "title"
@@ -9744,8 +9851,8 @@ def format_body_paragraphs(
                 keep_lines=True,
             )
             size = float(format_config["note_size_pt"])
-        elif role in ("keywords", "highlight_item"):
-            set_paragraph_style(paragraph, ids["body"])
+        elif role in ("keywords", "highlight_item", "bibliography"):
+            set_paragraph_style(paragraph, ids["bibliography" if role == "bibliography" else "body"])
             set_paragraph_format(
                 paragraph,
                 alignment="both",
@@ -9912,7 +10019,7 @@ def looks_western_reference(reference: dict) -> bool:
     return isinstance(title, str) and bool(title.strip())
 
 
-def render_zotero_results(raw_docx, pandoc, csl_path, language, temp_dir):
+def render_zotero_results(raw_docx, pandoc, csl_path, language, temp_dir, *, require_bibliography=True):
     """Render initial field results from the embedded Zotero CSL records."""
     with ZipFile(raw_docx) as archive:
         document = etree.fromstring(archive.read("word/document.xml"))
@@ -9967,7 +10074,7 @@ def render_zotero_results(raw_docx, pandoc, csl_path, language, temp_dir):
                         entry_id = str(entry["c"][0][0])
                         key = entry_id[4:] if entry_id.startswith("ref-") else entry_id
                         bibliography.append((key, sum(paragraphs, [])))
-    if len(citations) != len(fields) or not bibliography:
+    if len(citations) != len(fields) or (require_bibliography and not bibliography):
         raise ExportError("\u4F5C\u8005\u2014\u5E74\u4EFD\u6216\u53C2\u8003\u6587\u732E\u6E32\u67D3\u4E0D\u5B8C\u6574\uFF0C\u5DF2\u505C\u6B62\u5BFC\u51FA")
     return {
         "citations": citations,
@@ -10201,10 +10308,11 @@ def apply_zotero_results(document, results, format_config):
     if len(fields) != len(results["citations"]):
         raise ExportError("Zotero \u5F15\u6587\u57DF\u5728\u683C\u5F0F\u5904\u7406\u540E\u53D1\u751F\u53D8\u5316")
     delimiter = str(results.get("delimiter") or "; ")
+    bib = next((f for f in field_inventory(document) if "ZOTERO_BIBL" in f["code"]), None)
     anchor_for = {
         key: citation_bookmark_name(key)
         for key, _ in results.get("bibliography", [])
-        if key
+        if key and bib
     }
     bookmark_id = _next_bookmark_id(document)
     for field, inlines in zip(fields, results["citations"]):
@@ -10223,7 +10331,6 @@ def apply_zotero_results(document, results, format_config):
         data["properties"]["plainCitation"] = stringify_inlines(inlines)
         field["code_nodes"][0].text = " ADDIN ZOTERO_ITEM CSL_CITATION " + json.dumps(data, ensure_ascii=False)
         for node in field["code_nodes"][1:]: node.text = ""
-    bib = next((f for f in field_inventory(document) if "ZOTERO_BIBL" in f["code"]), None)
     if bib and results["bibliography"]:
         original = bib["result_nodes"][0].getparent().getparent()
         body = original.getparent(); index = body.index(original)
@@ -10251,13 +10358,6 @@ def apply_zotero_results(document, results, format_config):
                 for child in after: paragraph.append(child)
             body.insert(index+i, paragraph)
         body.remove(original)
-    if is_english_document_language(format_config.get("document_language")):
-        for p in document.xpath("./w:body/w:p", namespaces=NS):
-            if paragraph_text(p) == "\u53C2\u8003\u6587\u732E":
-                nodes = p.xpath(".//w:t", namespaces=NS)
-                nodes[0].text = "References"
-                for node in nodes[1:]: node.text = ""
-
 def reorder_bilingual_table_captions(document, *, styles):
     """Keep existing EN table captions above their table; retain notes below.
 
@@ -10372,7 +10472,7 @@ def patch_docx(
                 ),
             )
         )
-        inserted_bibliography = insert_bibliography_field(
+        inserted_bibliography = source_inventory.get("generate_bibliography", True) and insert_bibliography_field(
             document,
             bibliography_style_id=get_style_id(styles, "Bibliography"),
             format_config=format_config,
@@ -10935,9 +11035,10 @@ def validate_docx(
                 f"\u671F\u671B {expected_zotero_fields}\uFF0C"
                 f"\u5B9E\u9645 {fields['ZOTERO_ITEM']}"
             )
-        if fields["ZOTERO_BIBL"] != 1:
+        expected_bibliography = int(source_inventory.get("generate_bibliography", True))
+        if fields["ZOTERO_BIBL"] != expected_bibliography:
             errors.append(
-                f"Zotero Bibliography \u57DF\u5E94\u4E3A 1\uFF0C\u5B9E\u9645 {fields['ZOTERO_BIBL']}"
+                f"Zotero Bibliography \u57DF\u5E94\u4E3A {expected_bibliography}\uFF0C\u5B9E\u9645 {fields['ZOTERO_BIBL']}"
             )
         missing_citekeys = list(
             source_inventory.get("missing_citekeys", [])
@@ -11083,6 +11184,10 @@ def validate_docx(
                 float(format_config["body_size_pt"]),
                 line_twips(float(format_config["body_line_spacing"])),
             ),
+            "bibliography": (
+                float(format_config["body_size_pt"]),
+                line_twips(float(format_config["body_line_spacing"])),
+            ),
             "body": (
                 float(format_config["body_size_pt"]),
                 line_twips(float(format_config["body_line_spacing"])),
@@ -11162,7 +11267,11 @@ def validate_docx(
                 errors.append(
                     f"\u6BB5\u843D {paragraph_index}\uFF08{role}\uFF09\u884C\u8DDD\u4E0D\u662F\u8BBE\u7F6E\u503C"
                 )
-            if role == "body" and style_name != "Bibliography":
+            if role == "bibliography":
+                expected_indent = "100" if paragraph_is_latin_only(paragraph) else "200"
+                if paragraph.xpath("string(w:pPr/w:ind/@w:hangingChars)", namespaces=NS) != expected_indent:
+                    errors.append(f"\u6BB5\u843D {paragraph_index} \u53C2\u8003\u6587\u732E\u60AC\u6302\u7F29\u8FDB\u4E0D\u662F\u8BBE\u7F6E\u503C")
+            if role == "body":
                 english_document = is_english_document_language(
                     format_config.get("document_language")
                 )
@@ -11883,6 +11992,7 @@ def main() -> int:
         format_config = language_aware_format_config(
             format_config, stringify_metadata(ast.get("meta", {}).get("lang"))
         )
+        generate_bibliography = prepare_bibliography(ast, format_config)
         prepare_explicit_text_colors(ast)
         omit_export_horizontal_rules(ast)
         apply_caption_language_defaults(ast, format_config)
@@ -11895,6 +12005,7 @@ def main() -> int:
             inventory = ast_inventory(ast)
             inventory["citekey_aliases"] = used_citekey_aliases
         inventory["citation_style_selected"] = bool(selected_style_id)
+        inventory["generate_bibliography"] = generate_bibliography
         inventory["note_paragraphs"] = count_ast_note_paragraphs(ast)
         format_config = language_aware_format_config(
             format_config,
@@ -12084,7 +12195,8 @@ def main() -> int:
                     csl_path = override_path
             try:
                 inventory["citation_results"] = render_zotero_results(
-                    raw_docx, pandoc, csl_path, str(format_config.get("document_language", "zh-CN")), temp_dir
+                    raw_docx, pandoc, csl_path, str(format_config.get("document_language", "zh-CN")), temp_dir,
+                    require_bibliography=generate_bibliography,
                 )
             except ExportError as error:
                 # Zotero's multilingual CSL extensions are not all supported
@@ -12270,6 +12382,7 @@ var DEFAULT_TEMPLATE_FILE = "\u5BFC\u51FA\u683C\u5F0F\u6A21\u677F.docx";
 var DEFAULT_FORMAT = Object.freeze({
   preset_name: "\u5F53\u524D\u671F\u520A\u6A21\u677F",
   document_language: "zh-CN",
+  include_bibliography: true,
   include_english_captions: true,
   east_asia_font: "\u5B8B\u4F53",
   western_font: "Times New Roman",
@@ -12823,6 +12936,9 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     updateSummary();
     contentEl.oninput = () => queueMicrotask(updateSummary);
     contentEl.onchange = () => queueMicrotask(updateSummary);
+    new import_obsidian3.Setting(contentEl).setClass("md-export-include-bibliography").setName(t("format.includeBibliography.name")).setDesc(t("format.includeBibliography.desc")).addToggle((toggle) => toggle.setValue(this.config.include_bibliography !== false).onChange((value) => {
+      this.config.include_bibliography = value;
+    }));
     addLanguageSetting(contentEl, this.plugin);
     new import_obsidian3.Setting(contentEl).setName(t("format.citationStyle.name")).setDesc(t(this.zoteroStyles.styles.length ? this.previewOnly ? "preview.citationStyleDescription" : "format.citationStyle.desc" : "format.citationStyle.empty")).addDropdown((dropdown) => {
       dropdown.addOption("", t("format.citationStyle.follow"));

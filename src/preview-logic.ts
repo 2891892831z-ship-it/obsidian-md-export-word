@@ -690,7 +690,8 @@ export function buildPreviewCss(config = {}) {
     ".mew-page .mew-xref:hover{text-decoration:underline;text-decoration-color:#888;}",
     ".mew-flash{background:#fff3a3;outline:2px solid #f59e0b;outline-offset:2px;transition:background .8s ease,outline-color .8s ease;}",
     "div#refs{text-indent:0;}",
-    "div#refs p,div#refs .csl-entry,.mew-reference-section p,.mew-reference-section .csl-entry{padding-left:2em;text-indent:-2em;margin:0 0 .3em;text-align:justify;}",
+    ".mew-page .mew-bibliography-entry{--mew-hanging-indent:2em;padding-left:var(--mew-hanging-indent);text-indent:calc(0px - var(--mew-hanging-indent));margin:0 0 .3em;text-align:justify;overflow-wrap:anywhere;}",
+    ".mew-page .mew-bibliography-latin{--mew-hanging-indent:1em;}",
     // 打印 / 导出 PDF：隐藏界面元素、每张 A4 纸独占一页。打印页高必须用
     // 297mm 与 @page 精确相等——用 1123px 会让每页多出约 0.5px，逐页累积
     // 后 PDF 分割线漂移、出现窄条空白页。末页取消 break-after，避免多出

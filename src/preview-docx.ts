@@ -66,7 +66,7 @@ export function previewWordSnapshot(source: Document, imageFiles: Map<string, st
     const contentWidth = page.getBoundingClientRect().width;
     if (!(contentWidth > 0)) return null;
     const copy = snapshot.importNode(page, true);
-    const formats = "p, h1, h2, h3, h4, h5, h6, figure, figcaption, caption, th, td, .csl-entry, .mew-eq-row";
+    const formats = "p, h1, h2, h3, h4, h5, h6, figure, figcaption, caption, th, td, li.mew-bibliography-entry, .csl-entry, .mew-eq-row";
     const before = Array.from(page.querySelectorAll<HTMLElement>(formats));
     const after = Array.from(copy.querySelectorAll<HTMLElement>(formats));
     for (const [index, original] of before.entries()) {
@@ -85,12 +85,25 @@ export function previewWordSnapshot(source: Document, imageFiles: Map<string, st
           layout.numberedEquations++;
           paragraphStyle("Preview Equation", win.getComputedStyle(original.querySelector(".mew-eq-body")!), { align: "left" });
         }
-      } else if (original.classList.contains("csl-entry")) {
-        paragraphStyle("Preview References", style);
+      } else if (original.classList.contains("mew-bibliography-entry") && tag === "P") {
+        const name = original.classList.contains("mew-bibliography-latin") ? "Preview References Latin" : "Preview References";
+        paragraphStyle(name, style);
+        styleBlock(node, name);
+      } else if (original.classList.contains("csl-entry") || tag === "LI") {
+        const name = original.classList.contains("mew-bibliography-latin") ? "Preview References Latin" : "Preview References";
+        paragraphStyle(name, style);
         const paragraph = snapshot.createElement("p");
-        paragraph.append(...Array.from(node.childNodes));
-        node.append(paragraph);
-        node.setAttribute("custom-style", "Preview References");
+        if (tag === "LI") {
+          const children = Array.from(node.childNodes);
+          const list = children.find(child => child.nodeType === 1 && (child as Element).matches("ol, ul"));
+          node.prepend(paragraph);
+          paragraph.append(...(list ? children.slice(0, children.indexOf(list)) : children));
+          styleBlock(paragraph, name);
+        } else {
+          paragraph.append(...Array.from(node.childNodes));
+          node.append(paragraph);
+          node.setAttribute("custom-style", name);
+        }
       } else if (tag === "FIGURE") {
         const container = snapshot.createElement("div");
         if (node.id) container.id = node.id;
