@@ -103,6 +103,18 @@ export class ExportPreviewView extends ItemView {
     setIcon(refreshButton, "refresh-cw");
     refreshButton.addEventListener("click", () => this.refresh());
     this.registerDomEvent(refreshButton, "contextmenu", (event) => this.showContextMenu(event));
+    const formatButton = toolbar.createEl("button", {
+      cls: "clickable-icon mew-preview-format",
+      attr: { "aria-label": t("preview.modifyFormat") }
+    });
+    setIcon(formatButton, "sliders-horizontal");
+    this.registerDomEvent(formatButton, "click", () => {
+      if (this.sourceFile) void this.plugin.openPreviewFormat(this.sourceFile, {
+        initialConfig: this.previewConfig,
+        initialPreset: this.previewPreset,
+        initialCitationStyleId: this.previewCitationStyle?.id || ""
+      });
+    });
     const pdfButton = toolbar.createEl("button", {
       cls: "clickable-icon mew-preview-pdf",
       attr: { "aria-label": t("preview.pdf") }
@@ -220,7 +232,9 @@ export class ExportPreviewView extends ItemView {
     this.frame = null;
   }
 
-  setPreviewContext(sourceFile, config, vaultRoot) {
+  setPreviewContext(sourceFile, config, vaultRoot, citationStyle, preset) {
+    this.previewPreset = preset;
+    this.previewCitationStyle = citationStyle;
     this.previewVaultRoot = vaultRoot;
     this.sourceFile = sourceFile instanceof TFile ? sourceFile : null;
     this.previewConfig = config || null;
@@ -286,6 +300,9 @@ export class ExportPreviewView extends ItemView {
     });
   }
   async preparePreview(doc, signal) {
+    if (this.previewConfig?.include_english_captions === false && this.previewConfig.document_language !== "en-US") {
+      for (const caption of doc.querySelectorAll('[data-custom-style="Figure Caption EN"], [custom-style="Figure Caption EN"]')) caption.remove();
+    }
     this.fixResidualCrossrefs(doc);
     this.fixCitationLanguage(doc);
     this.smartTableColumns(doc);
@@ -324,7 +341,7 @@ export class ExportPreviewView extends ItemView {
 
   refresh() {
     if (!this.sourceFile) return;
-    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true).catch(() => {
+    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true, this.previewCitationStyle, this.previewPreset).catch(() => {
       // 自动刷新失败保持上一次的预览内容，不打断写作。
     });
   }
@@ -637,13 +654,13 @@ function keyAtClickSegment(cite, clientX, clientY, doc, keys) {
 const previewRequests = new WeakMap();
 let nextPreviewRequest = 0;
 
-export async function runExportPreview(plugin, file, config, silent = false) {
+export async function runExportPreview(plugin, file, config, silent = false, citationStyle = null, preset = "__default__") {
   const t = plugin.t.bind(plugin);
   if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
     new Notice(t("preview.needMarkdown"));
     return Promise.resolve();
   }
-  // 未显式指定格式时（命令/右键入口），使用上次导出的格式方案。
+  // 兼容未传入格式的调用。
   if (!config) {
     config = plugin.exportSettings?.lastUsedFormat || null;
   }
@@ -707,7 +724,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
     // 样式路径跨机器回退解析：frontmatter 写死的绝对路径（如别人的
     // Zotero 目录）在本机不存在时，依次尝试库内同名文件与本机
     // ~/Zotero/styles/；都没有则降级为不带 --csl 渲染（不再整体失败）。
-    const csl = resolveStylePath(cslConfigured, vaultRoot);
+    const csl = citationStyle?.renderPath || resolveStylePath(cslConfigured, vaultRoot);
     if (cslConfigured && !csl) {
       new Notice(t("preview.cslMissing", { path: cslConfigured }), 12000);
     }
@@ -752,7 +769,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         // ① 同目录存在 "<名字>-pandoc.csl" 兼容版（作者机器上的常见形态）；
         // ② 插件内置的 pandoc 兼容 GB/T 样式（其他机器的保底，任何机器可用）。
         const sibling = pandocStyleFallback(csl);
-        const bundled = ensureBundledPandocStyle(workDir);
+        const bundled = citationStyle ? "" : ensureBundledPandocStyle(workDir);
         if (sibling) {
           return runPandoc(pandocPath, buildArgs(sibling), vaultRoot, t)
             .catch((siblingError) => {
@@ -769,6 +786,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
               throw primaryError;
             });
         }
+        if (citationStyle) throw new Error(t("preview.citationStyleFailed", { style: citationStyle.title, message: primaryError.message }));
         throw primaryError;
       })
       .then(async () => {
@@ -803,7 +821,8 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         bodyHtml = applyTableNoteStyle(bodyHtml);
         bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
         const en = collectEnTableCaptions(bodyHtml);
-        bodyHtml = applyTableCaptions(en.html, numbers, titles, en.captions, tableCaptions);
+        const includeEnglishCaptions = config?.include_english_captions !== false || config?.document_language === "en-US";
+        bodyHtml = applyTableCaptions(en.html, numbers, titles, includeEnglishCaptions ? en.captions : [], tableCaptions);
         bodyHtml = stripCellAlignment(bodyHtml);
         bodyHtml = applyEqRowLayout(bodyHtml);
         if (!isLatest()) return;
@@ -817,7 +836,9 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         const banner =
           t("preview.banner") + " · v" + pluginVersion + " · " + hh + ":" + mm;
         // 英文稿首行缩进按半角字符（与正式导出一致）
-        const docLang = detectDocumentLanguage(source, frontmatter);
+        const docLang = config?.document_language
+          ? (/^en(?:[-_]|$)/i.test(config.document_language) ? "en" : "zh")
+          : detectDocumentLanguage(source, frontmatter);
         // frontmatter 标题注入为文档大标题（正文已有同名标题时跳过）
         const withTitle = buildDocTitleHtml(frontmatter, bodyHtml);
         const page = buildPreviewDocument(
@@ -837,7 +858,7 @@ export async function runExportPreview(plugin, file, config, silent = false) {
         plugin.app.workspace.revealLeaf(leaf);
         const view = leaf.view;
         if (view && view.setPreview) {
-          view.setPreviewContext(file, config, vaultRoot);
+          view.setPreviewContext(file, config, vaultRoot, citationStyle, preset);
           view.setPreview(page, file.basename, numbers, titles, langMap);
         } else if (!silent) {
           new Notice(t("preview.viewMissing"));

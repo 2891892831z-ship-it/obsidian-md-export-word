@@ -35,7 +35,7 @@ import {
 import { obsidianBufferedRequest } from "./obsidian-buffered-request";
 import { discoverZoteroStyles } from "./zotero-styles";
 import { ExportPreviewView, PREVIEW_VIEW_TYPE, runExportPreview } from "./preview";
-import { extractBibEntries, extractCitedKeys, resolveBibliographyConfig } from "./preview-logic";
+import { detectDocumentLanguage, extractBibEntries, extractCitedKeys, resolveBibliographyConfig } from "./preview-logic";
 
 declare const __GITHUB_REPOSITORY__: string;
 
@@ -527,19 +527,7 @@ class ExportModeModal extends Modal {
       .addButton((button) =>
         button
           .setButtonText(t("exportMode.preview.action"))
-          .onClick(() => {
-            const file = this.plugin.app.workspace.getActiveFile();
-            this.resolved = true;
-            this.close();
-            this.resolve(null);
-            if (!file || file.extension?.toLowerCase() !== "md") {
-              new Notice(t("preview.needMarkdown"));
-              return;
-            }
-            void runExportPreview(this.plugin, file, null).catch((error) => {
-              new Notice(error?.message || String(error));
-            });
-          })
+          .onClick(() => this.choose("preview"))
       );
 
     new Setting(contentEl).addButton((button) =>
@@ -645,6 +633,7 @@ class FormatSettingsModal extends Modal {
     this.resolve = resolve;
     this.resolved = false;
     this.presets = options.presets || {};
+    this.previewOnly = options.previewOnly === true;
     this.templateFiles = options.templateFiles.length
       ? options.templateFiles
       : [DEFAULT_TEMPLATE_FILE];
@@ -652,11 +641,14 @@ class FormatSettingsModal extends Modal {
     this.documentLanguage = /^en(?:[-_]|$)/i.test(String(options.documentLanguage || "")) ? "en-US" : "zh-CN";
     this.citationReport=options.citationReport || {};
     this.zoteroStyles=options.zoteroStyles || {styles:[],directories:[]};
-    const defaultCitationStyleId=plugin.exportSettings?.defaultCitationStyleId || "";
-    this.citationStyleId=this.zoteroStyles.styles.some(style=>style.id===defaultCitationStyleId) ? defaultCitationStyleId : "";
+    this.defaultCitationStyleId = plugin.exportSettings?.defaultCitationStyleId || "";
+    const initialCitationStyleId = options.initialCitationStyleId ?? this.defaultCitationStyleId;
+    this.citationStyleId = this.zoteroStyles.styles.some(style => style.id === initialCitationStyleId) ? initialCitationStyleId : "";
     this.citationDisplay="rendered";
-    this.selectedPreset = "__default__";
-    this.config = this.defaultCommandFormat();
+    this.selectedPreset = Object.prototype.hasOwnProperty.call(this.presets, options.initialPreset)
+      ? options.initialPreset
+      : "__default__";
+    this.config = options.initialConfig ? cloneFormat(options.initialConfig) : this.defaultCommandFormat();
     this.templateFile = this.templateFiles.includes(DEFAULT_TEMPLATE_FILE)
       ? DEFAULT_TEMPLATE_FILE
       : this.templateFiles[0];
@@ -694,27 +686,29 @@ class FormatSettingsModal extends Modal {
     this.render();
   }
 
-  finish({ useDefault = false, savePreset = false } = {}) {
+  finish({ useDefault = false, savePreset = false, preview = this.previewOnly } = {}) {
     const t = this.plugin.t.bind(this.plugin);
+    const chosenStyle = this.zoteroStyles.styles.find(style => style.id === this.citationStyleId) || null;
+    if ((preview || this.citationDisplay === "rendered") && chosenStyle && !chosenStyle.renderPath) {
+      new Notice(t(preview ? "preview.citationStyleParentMissing" : "format.citationStyle.parentMissing"));
+      return;
+    }
+    const config = useDefault ? this.defaultCommandFormat() : cloneFormat(this.config);
+    if (preview) {
+      this.complete({ config, preview: true, citationStyle: chosenStyle, preset: this.selectedPreset });
+      return;
+    }
     const normalizedOutput = normalizeOutputBaseName(this.outputName, t);
     if (!normalizedOutput.value) {
       new Notice(normalizedOutput.error);
       return;
     }
-    const config = useDefault
-      ? this.defaultCommandFormat()
-      : cloneFormat(this.config);
     const templateFile = useDefault
       ? this.templateFiles.includes(DEFAULT_TEMPLATE_FILE)
         ? DEFAULT_TEMPLATE_FILE
         : this.templateFiles[0]
       : this.templateFile;
     const requestedName = this.presetName.trim();
-    const chosenStyle=this.zoteroStyles.styles.find(style=>style.id===this.citationStyleId);
-    if(this.citationDisplay==="rendered" && chosenStyle && !chosenStyle.renderPath) {
-      new Notice(t("format.citationStyle.parentMissing"));
-      return;
-    }
     if (savePreset && !requestedName) {
       new Notice(t("format.saveName.required"));
       return;
@@ -734,21 +728,26 @@ class FormatSettingsModal extends Modal {
             ? t("format.preset.customName")
             : t("format.preset.defaultName");
     config.preset_name = displayName;
-    // 记忆本次使用的格式：命令/右键入口的演练预览按它渲染。
     this.plugin.exportSettings.lastUsedFormat = cloneFormat(config);
-    void this.plugin.saveData(this.exportSettings);
-    this.resolved = true;
-    this.close();
-    this.resolve({
+    void this.plugin.saveData(this.plugin.exportSettings).catch(error => {
+      console.error("[md-export-word] Could not save export settings", error);
+    });
+    this.complete({
       config,
       templateFile,
       savePreset,
       presetName: requestedName,
       displayName,
       outputName: normalizedOutput.value,
-      citationStyle: this.zoteroStyles.styles.find(style=>style.id===this.citationStyleId) || null,
+      citationStyle: chosenStyle,
       citationDisplay: this.citationDisplay
     });
+  }
+
+  complete(result) {
+    this.resolved = true;
+    this.close();
+    this.resolve(result);
   }
 
   addDropdown(container, name, desc, key, options) {
@@ -781,19 +780,23 @@ class FormatSettingsModal extends Modal {
     this.modalEl.style.width = "min(760px, 92vw)";
     contentEl.style.maxHeight = "80vh";
     contentEl.style.overflowY = "auto";
-    contentEl.createEl("h2", { text: t("format.title") });
-    new Setting(contentEl)
-      .setClass("md-export-output-name")
-      .setName(t("format.outputName.name"))
-      .setDesc(t("format.outputName.desc"))
-      .addText((text) => {
-        text
-          .setPlaceholder(t("format.outputName.placeholder"))
-          .setValue(this.outputName)
-          .onChange((value) => {
-            this.outputName = value;
-          });
-      });
+    contentEl.createEl("h2", { text: t(this.previewOnly ? "preview.formatTitle" : "format.title") });
+    if (this.previewOnly) contentEl.createEl("p", { text: t("preview.formatDescription") });
+    if (!this.previewOnly) {
+      new Setting(contentEl)
+        .setClass("md-export-output-name")
+        .setName(t("format.outputName.name"))
+        .setDesc(t("format.outputName.desc"))
+        .addText((text) => {
+          text
+            .setPlaceholder(t("format.outputName.placeholder"))
+            .setValue(this.outputName)
+            .onChange((value) => {
+              this.outputName = value;
+            });
+        });
+    }
+
     const summary=contentEl.createDiv({cls:"md-export-format-summary"});
     summary.style.cssText="position:sticky;top:0;z-index:2;padding:12px;background:var(--background-secondary);border:1px solid var(--background-modifier-border);border-radius:8px;white-space:pre-wrap;";
     const updateSummary=()=>{
@@ -805,6 +808,7 @@ class FormatSettingsModal extends Modal {
         ["本次实际导出格式",`稿件：${english?"英文":"中文"}`,`字体：${english?this.config.western_font:this.config.east_asia_font+" / "+this.config.western_font}`,`正文：${this.config.body_size_pt} pt；行距 ${this.config.body_line_spacing} 倍`,`首行缩进：${indent} em；正文两端对齐`,`引用样式：${this.citationReport.style || "全局／默认 CSL"}`];
       lines[lines.length-1]=(uiEnglish?"Citation style: ":"引用样式：")+(styleLabel || t("format.citationStyle.follow"));
       if(!selectedStyle && this.citationReport.issues?.length)lines.push((uiEnglish?"Check: ":"需核实：")+this.citationReport.issues.join("\n"));
+      if (this.previewOnly) lines[0] = t("preview.formatSummary");
       summary.setText(lines.join("\n"));
     };
     updateSummary();
@@ -813,7 +817,9 @@ class FormatSettingsModal extends Modal {
     addLanguageSetting(contentEl, this.plugin);
     new Setting(contentEl)
       .setName(t("format.citationStyle.name"))
-      .setDesc(t(this.zoteroStyles.styles.length ? "format.citationStyle.desc" : "format.citationStyle.empty"))
+      .setDesc(t(this.zoteroStyles.styles.length
+        ? (this.previewOnly ? "preview.citationStyleDescription" : "format.citationStyle.desc")
+        : "format.citationStyle.empty"))
       .addDropdown(dropdown=>{
         dropdown.addOption("",t("format.citationStyle.follow"));
         for(const style of this.zoteroStyles.styles) dropdown.addOption(style.id,style.title);
@@ -828,13 +834,16 @@ class FormatSettingsModal extends Modal {
           this.render();
         } finally {button.setDisabled(false);}
       }));
-    new Setting(contentEl)
-      .setName(t("format.citationDisplay.name"))
-      .setDesc(t("format.citationDisplay.desc"))
-      .addDropdown(dropdown=>dropdown
-        .addOption("manual",t("format.citationDisplay.manual"))
-        .addOption("rendered",t("format.citationDisplay.rendered"))
-        .setValue(this.citationDisplay).onChange(value=>{this.citationDisplay=value;}));
+    if (!this.previewOnly) {
+      new Setting(contentEl)
+        .setName(t("format.citationDisplay.name"))
+        .setDesc(t("format.citationDisplay.desc"))
+        .addDropdown(dropdown=>dropdown
+          .addOption("manual",t("format.citationDisplay.manual"))
+          .addOption("rendered",t("format.citationDisplay.rendered"))
+          .setValue(this.citationDisplay).onChange(value=>{this.citationDisplay=value;}));
+    }
+
     new Setting(contentEl)
       .setName(t("format.documentLanguage.name"))
       .setDesc(t("format.documentLanguage.desc"))
@@ -871,30 +880,32 @@ class FormatSettingsModal extends Modal {
       })
     });
 
-    const reflowEnabled = this.config.figure_reflow === true;
-    new Setting(contentEl)
-      .setName(t("format.figureFlow.name"))
-      .setDesc(t("format.figureFlow.desc"))
-      .addButton((button) => {
-        button
-          .setButtonText(t("format.figureFlow.keep"))
-          .onClick(() => {
-            this.config.figure_reflow = false;
+    if (!this.previewOnly) {
+      const reflowEnabled = this.config.figure_reflow === true;
+      new Setting(contentEl)
+        .setName(t("format.figureFlow.name"))
+        .setDesc(t("format.figureFlow.desc"))
+        .addButton((button) => {
+          button
+            .setButtonText(t("format.figureFlow.keep"))
+            .onClick(() => {
+              this.config.figure_reflow = false;
+              this.render();
+            });
+          if (!reflowEnabled) {
+            button.setCta();
+          }
+        })
+        .addButton((button) => {
+          button.setButtonText(t("format.figureFlow.reflow")).onClick(() => {
+            this.config.figure_reflow = true;
             this.render();
           });
-        if (!reflowEnabled) {
-          button.setCta();
-        }
-      })
-      .addButton((button) => {
-        button.setButtonText(t("format.figureFlow.reflow")).onClick(() => {
-          this.config.figure_reflow = true;
-          this.render();
+          if (reflowEnabled) {
+            button.setCta();
+          }
         });
-        if (reflowEnabled) {
-          button.setCta();
-        }
-      });
+    }
 
     new Setting(contentEl)
       .setName(t("format.preset.name"))
@@ -909,19 +920,21 @@ class FormatSettingsModal extends Modal {
         });
       });
 
-    new Setting(contentEl)
-      .setName(t("format.template.name"))
-      .setDesc(
-        t("format.template.default", { file: DEFAULT_TEMPLATE_FILE })
-      )
-      .addDropdown((dropdown) => {
-        for (const file of this.templateFiles) {
-          dropdown.addOption(file, file);
-        }
-        dropdown.setValue(this.templateFile).onChange((value) => {
-          this.templateFile = value;
+    if (!this.previewOnly) {
+      new Setting(contentEl)
+        .setName(t("format.template.name"))
+        .setDesc(
+          t("format.template.default", { file: DEFAULT_TEMPLATE_FILE })
+        )
+        .addDropdown((dropdown) => {
+          for (const file of this.templateFiles) {
+            dropdown.addOption(file, file);
+          }
+          dropdown.setValue(this.templateFile).onChange((value) => {
+            this.templateFile = value;
+          });
         });
-      });
+    }
 
     contentEl.createEl("h3", { text: t("format.section.body") });
 
@@ -1087,55 +1100,45 @@ class FormatSettingsModal extends Modal {
       "margin_cm",
       formatOptions.margins
     );
-    new Setting(contentEl)
-      .setName(t("format.saveName.name"))
-      .setDesc(t("format.saveName.desc"))
-      .addText((text) =>
-        text
+    if (!this.previewOnly) {
+      new Setting(contentEl)
+        .setName(t("format.saveName.name"))
+        .setDesc(t("format.saveName.desc"))
+        .addText((text) => text
           .setPlaceholder(t("format.saveName.placeholder"))
           .setValue(this.presetName)
-          .onChange((value) => {
-            this.presetName = value;
-          })
-      );
+          .onChange((value) => { this.presetName = value; }));
+    }
 
-    new Setting(contentEl)
-      .addButton((button) =>
-        button
-          .setButtonText(t("format.action.useDefault"))
-          .onClick(() => this.finish({ useDefault: true }))
-      )
-      .addButton((button) =>
-        button
-          .setButtonText(t("format.action.preview"))
-          .onClick(() => {
-            const file = this.plugin.app.workspace.getActiveFile();
-            if (!file || file.extension?.toLowerCase() !== "md") {
-              new Notice(t("preview.needMarkdown"));
-              return;
-            }
-            this.close();
-            void runExportPreview(this.plugin, file, this.config).catch((error) => {
-              new Notice(error?.message || String(error));
-            });
-          })
-      )
-      .addButton((button) =>
-        button
-          .setButtonText(t("format.action.saveAndExport"))
-          .onClick(() => this.finish({ savePreset: true }))
-      )
-      .addButton((button) =>
-        button
-          .setButtonText(t("format.action.export"))
-          .setCta()
-          .onClick(() => this.finish())
-      )
-      .addButton((button) =>
-        button
-          .setButtonText(t("common.cancel"))
-          .onClick(() => this.close())
-      );
+    const actions = new Setting(contentEl);
+    if (this.previewOnly) {
+      actions.addButton((button) => button
+        .setButtonText(t("preview.resetFormat"))
+        .onClick(() => {
+          this.citationStyleId = this.zoteroStyles.styles.some(style => style.id === this.defaultCitationStyleId)
+            ? this.defaultCitationStyleId
+            : "";
+          this.usePreset("__default__");
+        }));
+    } else {
+      actions.addButton((button) => button
+        .setButtonText(t("format.action.useDefault"))
+        .onClick(() => this.finish({ useDefault: true })));
+    }
+    actions.addButton((button) => {
+      button.setButtonText(t("format.action.preview")).onClick(() => this.finish({ preview: true }));
+      if (this.previewOnly) button.setCta();
+    });
+    if (!this.previewOnly) {
+      actions.addButton((button) => button
+        .setButtonText(t("format.action.saveAndExport"))
+        .onClick(() => this.finish({ savePreset: true })));
+      actions.addButton((button) => button
+        .setButtonText(t("format.action.export"))
+        .setCta()
+        .onClick(() => this.finish()));
+    }
+    actions.addButton((button) => button.setButtonText(t("common.cancel")).onClick(() => this.close()));
   }
 
   onOpen() {
@@ -2162,9 +2165,7 @@ export default class MdExportWordPlugin extends Plugin {
             .setTitle(t("preview.editorMenu.name"))
             .setIcon("eye")
             .onClick(() => {
-              void runExportPreview(this, file, null).catch((error) => {
-                new Notice(error?.message || String(error));
-              });
+              void this.openPreviewFormat(file);
             })
         );
       })
@@ -2281,9 +2282,7 @@ export default class MdExportWordPlugin extends Plugin {
           file.extension.toLowerCase() === "md"
         );
         if (canPreview && !checking) {
-          void runExportPreview(this, file, null).catch((error) => {
-            new Notice(error?.message || String(error));
-          });
+          void this.openPreviewFormat(file);
         }
         return canPreview;
       }
@@ -3021,6 +3020,41 @@ export default class MdExportWordPlugin extends Plugin {
     });
   }
 
+  async getFormatContext(file, source) {
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter || {};
+    const plugins = this.app.plugins.plugins;
+    const citationView = plugins["paper-caption-preview"];
+    const fallbackStyle = frontmatter.csl || plugins["obsidian-pandoc-reference-list"]?.settings?.cslStylePath || "";
+    const documentLanguage = (citationView?.languageFor?.(file, source) ?? detectDocumentLanguage(source, frontmatter)) === "en" ? "en-US" : "zh-CN";
+    const citationReport = citationView?.citationLanguageReport
+      ? await citationView.citationLanguageReport(file, source)
+      : { style: fallbackStyle };
+    return { documentLanguage, citationReport };
+  }
+
+  async openPreviewFormat(file, options = {}) {
+    const t = this.t.bind(this);
+    try {
+      const source = await this.app.vault.cachedRead(file);
+      const selection = await this.selectFormatSettings([], file.basename, {
+        ...await this.getFormatContext(file, source),
+        ...options,
+        previewOnly: true
+      });
+      if (!selection) return;
+      await this.renderPreviewSelection(file, selection);
+    } catch (error) {
+      new Notice(errorMessage(error));
+    }
+  }
+
+  async renderPreviewSelection(file, selection) {
+    const root = this.getRuntimeRoot();
+    const pandoc = root && this.runtimePaths(root)?.pandoc;
+    if ((!pandoc || !fs.existsSync(pandoc)) && !await this.installRuntime()) return;
+    await runExportPreview(this, file, selection.config, false, selection.citationStyle, selection.preset);
+  }
+
   async selectFormatSettings(templateFiles, outputName, options = {}) {
     const zoteroStyles=options.zoteroStyles || await discoverZoteroStyles();
     return new Promise((resolve) => {
@@ -3033,6 +3067,10 @@ export default class MdExportWordPlugin extends Plugin {
           figureReflowDefault: options.figureReflowDefault === true,
           documentLanguage: options.documentLanguage,
           citationReport: options.citationReport,
+          previewOnly: options.previewOnly,
+          initialConfig: options.initialConfig,
+          initialPreset: options.initialPreset,
+          initialCitationStyleId: options.initialCitationStyleId,
           zoteroStyles
         },
         resolve
@@ -3360,6 +3398,11 @@ export default class MdExportWordPlugin extends Plugin {
       return;
     }
 
+    if (exportMode === "preview") {
+      await this.openPreviewFormat(file, { figureReflowDefault: options.figureReflowDefault === true });
+      return;
+    }
+
     const adapter = this.app.vault.adapter;
     if (typeof adapter.getBasePath !== "function") {
       new Notice(t("export.noLocalFs"));
@@ -3435,32 +3478,21 @@ export default class MdExportWordPlugin extends Plugin {
       return;
     }
 
-    const citationViewPlugin=this.app.plugins.plugins["paper-caption-preview"];
-    const citationSource=fs.readFileSync(markdownPath,"utf8");
-    const citationReport=citationViewPlugin?.citationLanguageReport ? await citationViewPlugin.citationLanguageReport(file,citationSource) :
-      {style:this.app.metadataCache.getFileCache(file)?.frontmatter?.csl || this.app.plugins.plugins["obsidian-pandoc-reference-list"]?.settings?.cslStylePath || ""};
-    const formatSelection = await this.selectFormatSettings(
-      templateFiles,
-      defaultOutputName,
-      {
-        figureReflowDefault: options.figureReflowDefault === true,
-        citationReport,
-        documentLanguage: (() => {
-          const source=fs.readFileSync(markdownPath,"utf8");
-          const viewPlugin=this.app.plugins.plugins["paper-caption-preview"];
-          if(viewPlugin?.languageFor)return viewPlugin.languageFor(file,source)==="en"?"en-US":"zh-CN";
-          const fm=this.app.metadataCache.getFileCache(file)?.frontmatter || {};
-          if(fm.lang)return fm.lang;
-          if(fm.cssclasses?.includes("en-doc"))return "en-US";
-          const body=source.replace(/^---\r?\n[\s\S]*?\r?\n---/,"").replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g,"")
-            .replace(/!\[[^\r\n]*|\[@[^\]]*\]|https?:\/\/\S+|<[^>]*>/g,"").slice(0,30000);
-          const han=(body.match(/[\p{Script=Han}]/gu)||[]).length,latin=(body.match(/[A-Za-z]/g)||[]).length;
-          return latin>=40 && han/(han+latin)<0.15?"en-US":"zh-CN";
-        })()
-      }
-    );
+    const formatSelection = await this.selectFormatSettings(templateFiles, defaultOutputName, {
+      ...await this.getFormatContext(file, markdownSource),
+      figureReflowDefault: options.figureReflowDefault === true
+    });
     if (!formatSelection) {
       new Notice(t("export.cancelled"));
+      return;
+    }
+
+    if (formatSelection.preview) {
+      try {
+        await this.renderPreviewSelection(file, formatSelection);
+      } catch (error) {
+        new Notice(errorMessage(error));
+      }
       return;
     }
 

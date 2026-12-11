@@ -1322,7 +1322,7 @@ var en = {
   "command.installRuntime": "Install or repair Word export runtime",
   "command.checkRuntime": "Check Word export runtime",
   "preview.view.title": "Export preview",
-  "preview.banner": "<b>Dry-run preview</b>: rendered through the export pipeline (citations from the local library; no pagination, page numbers approximate). <b>Ctrl+click</b> a citation or cross-reference number to jump to its target. Run the export when the result looks right.",
+  "preview.banner": "<b>Export preview</b> \xB7 Page numbers are approximate. <b>Ctrl+click</b> a citation or cross-reference to jump to its target.",
   "preview.working": "Building the dry-run preview\u2026",
   "preview.needMarkdown": "Open a Markdown note first, then preview.",
   "preview.orderSafetyFallback": "Preview pagination integrity check failed; fell back to safe pagination (content intact, paragraph page-splitting disabled for this run).",
@@ -1337,6 +1337,14 @@ var en = {
   "preview.pdfGuideMac": "The system print dialog is open: click the PDF menu at the bottom left and choose Save as PDF to save the file (no printer needed on macOS).",
   "preview.pdfGuide": "Print job running in background: large documents take 1-2 minutes, no progress display; this notice stays 60s. Opening the PDF before writing completes shows a file-in-use error. Check the printer icon in the taskbar tray for queue status.",
   "preview.pdfFailed": "PDF export failed: {message}",
+  "preview.modifyFormat": "Change preview formatting",
+  "preview.formatTitle": "Configure export preview formatting",
+  "preview.formatDescription": "The preview starts with the strict-mode layout. Set the Word template, figure reflow, and Word citation refresh during export.",
+  "preview.formatSummary": "Current preview format",
+  "preview.resetFormat": "Reset formatting",
+  "preview.citationStyleDescription": "Choose a Zotero citation style. The preview uses the manuscript's local bibliography.",
+  "preview.citationStyleParentMissing": "This style is missing its local parent. Reinstall it in Zotero or use the manuscript settings.",
+  "preview.citationStyleFailed": 'The preview could not render "{style}": {message}',
   "preview.refresh": "Refresh preview",
   "settings.title": "MD Export Word",
   "settings.language.name": "Interface language / \u754C\u9762\u8BED\u8A00",
@@ -1370,7 +1378,7 @@ var en = {
   "exportMode.compatible.desc": "For imported Markdown: keep missing citekeys as red, yellow-highlighted placeholders and write them to the log.",
   "exportMode.compatible.action": "Use compatible mode",
   "exportMode.preview.name": "See the export result first",
-  "exportMode.preview.desc": "No Word file: renders the current note into the side panel using your last export format; no pagination.",
+  "exportMode.preview.desc": "Choose citation and layout settings, then open the paginated preview in the side panel.",
   "exportMode.preview.action": "Preview (no export)",
   "wordSelect.title": "Restore blue Zotero citations in Word",
   "wordSelect.desc": "Refresh Zotero fields in Word and save the document first, preferably with the document closed. A new copy will be created without overwriting the source. In-text citations become blue while the bibliography remains black.",
@@ -1684,7 +1692,7 @@ var zhCN = {
   "command.installRuntime": "\u5B89\u88C5\u6216\u4FEE\u590D Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "command.checkRuntime": "\u68C0\u67E5 Word \u5BFC\u51FA\u8FD0\u884C\u65F6",
   "preview.view.title": "\u5BFC\u51FA\u9884\u89C8",
-  "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b>\uFF1A\u6309\u5BFC\u51FA\u7BA1\u7EBF\u8FD1\u4F3C\u6E32\u67D3\uFF08\u5F15\u7528\u7531\u672C\u5730\u6587\u732E\u5E93\u6E32\u67D3\uFF0C\u65E0\u5206\u9875\uFF0C\u9875\u7801\u4E3A\u8FD1\u4F3C\u9875\u5E8F\uFF09\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u7528\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u5230\u5BF9\u5E94\u4F4D\u7F6E\uFF1B\u786E\u8BA4\u6548\u679C\u540E\u518D\u6267\u884C\u5BFC\u51FA\u3002",
+  "preview.banner": "<b>\u6F14\u7EC3\u9884\u89C8</b> \xB7 \u9875\u7801\u4E3A\u4F30\u7B97\u503C\u3002<b>\u6309\u4F4F Ctrl \u70B9\u51FB</b>\u5F15\u6587\u6216\u56FE\u8868\u7F16\u53F7\u53EF\u8DF3\u8F6C\u3002",
   "preview.working": "\u6B63\u5728\u751F\u6210\u6F14\u7EC3\u9884\u89C8\u2026",
   "preview.needMarkdown": "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A Markdown \u7B14\u8BB0\u518D\u9884\u89C8\u3002",
   "preview.orderSafetyFallback": "\u9884\u89C8\u5206\u9875\u5B8C\u6574\u6027\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u5DF2\u81EA\u52A8\u56DE\u9000\u5230\u5B89\u5168\u5206\u9875\u6A21\u5F0F\uFF08\u5185\u5BB9\u5B8C\u6574\uFF0C\u4F46\u672C\u9875\u4E0D\u518D\u505A\u6BB5\u843D\u8DE8\u9875\u5207\u5206\uFF09\u3002",
@@ -1699,6 +1707,14 @@ var zhCN = {
   "preview.pdfGuideMac": "\u5DF2\u8C03\u8D77\u7CFB\u7EDF\u6253\u5370\u5BF9\u8BDD\u6846\uFF1A\u70B9\u51FB\u5DE6\u4E0B\u89D2\u7684\u300CPDF\u300D\u83DC\u5355\uFF0C\u9009\u62E9\u300C\u5B58\u50A8\u4E3A PDF\u300D\uFF0C\u5373\u53EF\u4FDD\u5B58\u4E3A PDF \u6587\u4EF6\uFF08macOS \u65E0\u9700\u6253\u5370\u673A\uFF09\u3002",
   "preview.pdfGuide": "\u6253\u5370\u4F5C\u4E1A\u5DF2\u5728\u540E\u53F0\u8FDB\u884C\uFF1A\u5927\u6587\u6863\u7EA6\u9700 1\uFF5E2 \u5206\u949F\uFF0C\u5199\u5165\u671F\u95F4\u65E0\u8FDB\u5EA6\u663E\u793A\uFF0C\u6B64\u63D0\u793A\u4FDD\u7559 60 \u79D2\uFF1B\u5B8C\u6210\u524D\u6253\u5F00 PDF \u4F1A\u63D0\u793A\u300C\u88AB\u5360\u7528\u300D\u3002\u4EFB\u52A1\u680F\u53F3\u4E0B\u89D2\u901A\u77E5\u533A\u57DF\u7684\u6253\u5370\u673A\u56FE\u6807\u53EF\u67E5\u770B\u5199\u5165\u8FDB\u5EA6\u3002",
   "preview.pdfFailed": "\u5BFC\u51FA PDF \u5931\u8D25\uFF1A{message}",
+  "preview.modifyFormat": "\u4FEE\u6539\u9884\u89C8\u683C\u5F0F",
+  "preview.formatTitle": "\u8BBE\u7F6E\u5BFC\u51FA\u9884\u89C8\u683C\u5F0F",
+  "preview.formatDescription": "\u9ED8\u8BA4\u4F7F\u7528\u4E25\u683C\u6A21\u5F0F\u7684\u7248\u5F0F\u3002Word \u6A21\u677F\u3001\u56FE\u7247\u56DE\u586B\u548C Word \u5F15\u7528\u5237\u65B0\u5728\u6B63\u5F0F\u5BFC\u51FA\u65F6\u8BBE\u7F6E\u3002",
+  "preview.formatSummary": "\u5F53\u524D\u9884\u89C8\u683C\u5F0F",
+  "preview.resetFormat": "\u6062\u590D\u9ED8\u8BA4\u683C\u5F0F",
+  "preview.citationStyleDescription": "\u9009\u62E9 Zotero \u5F15\u7528\u6837\u5F0F\u3002\u9884\u89C8\u4F7F\u7528\u7A3F\u4EF6\u7684\u672C\u5730\u6587\u732E\u5E93\u3002",
+  "preview.citationStyleParentMissing": "\u6B64\u6837\u5F0F\u7F3A\u5C11\u672C\u673A\u7236\u6837\u5F0F\u3002\u8BF7\u5728 Zotero \u4E2D\u91CD\u88C5\u6837\u5F0F\uFF0C\u6216\u6CBF\u7528\u7A3F\u4EF6\u8BBE\u7F6E\u3002",
+  "preview.citationStyleFailed": "\u65E0\u6CD5\u5728\u9884\u89C8\u4E2D\u6E32\u67D3\u6837\u5F0F\u300C{style}\u300D\uFF1A{message}",
   "preview.refresh": "\u5237\u65B0\u9884\u89C8",
   "settings.title": "MD Export Word",
   "settings.language.name": "\u754C\u9762\u8BED\u8A00 / Interface language",
@@ -1732,7 +1748,7 @@ var zhCN = {
   "exportMode.compatible.desc": "\u7528\u4E8E\u5916\u6765 Markdown\uFF1A\u7F3A\u5931 citekey \u4FDD\u7559\u4E3A\u7EA2\u5B57\u9EC4\u5E95\u5360\u4F4D\u7B26\uFF0C\u5E76\u5199\u5165\u65E5\u5FD7\u3002",
   "exportMode.compatible.action": "\u4F7F\u7528\u517C\u5BB9\u6A21\u5F0F",
   "exportMode.preview.name": "\u5148\u770B\u770B\u5BFC\u51FA\u6548\u679C",
-  "exportMode.preview.desc": "\u4E0D\u751F\u6210 Word \u6587\u4EF6\uFF1A\u6309\u4E0A\u6B21\u5BFC\u51FA\u683C\u5F0F\u6E32\u67D3\u5F53\u524D\u7B14\u8BB0\u5230\u53F3\u4FA7\u9762\u677F\uFF0C\u65E0\u5206\u9875\u3002",
+  "exportMode.preview.desc": "\u5148\u9009\u62E9\u6837\u5F0F\u548C\u7248\u5F0F\uFF0C\u518D\u5728\u53F3\u4FA7\u67E5\u770B\u5206\u9875\u9884\u89C8\u3002",
   "exportMode.preview.action": "\u9884\u89C8\uFF08\u4E0D\u5BFC\u51FA\uFF09",
   "wordSelect.title": "\u6062\u590D Word \u4E2D\u7684\u84DD\u8272 Zotero \u5F15\u6587",
   "wordSelect.desc": "\u8BF7\u5148\u5728 Word \u4E2D\u5B8C\u6210 Zotero Refresh \u5E76\u4FDD\u5B58\u6587\u6863\uFF0C\u6700\u597D\u5173\u95ED\u8BE5\u6587\u6863\u3002\u7A0B\u5E8F\u4F1A\u751F\u6210\u65B0\u526F\u672C\uFF0C\u4E0D\u8986\u76D6\u6E90 Word\uFF1B\u6B63\u6587\u5F15\u6587\u8BBE\u4E3A\u84DD\u8272\uFF0C\u6587\u672B\u53C2\u8003\u6587\u732E\u4FDD\u6301\u9ED1\u8272\u3002",
@@ -2611,7 +2627,8 @@ function buildPreviewCss(config = {}) {
   };
   const indent = Number(f.body_first_line_chars);
   const pagePad = Math.round(Number(f.margin_cm || 2.54) * 37.795);
-  const textIndent = String(f.doc_language) === "en" ? "1em" : (Number.isFinite(indent) && indent > 0 ? indent : 2) + "em";
+  const indentChars = Number.isFinite(indent) && indent >= 0 ? indent : 2;
+  const textIndent = (f.doc_language === "en" ? indentChars / 2 : indentChars) + "em";
   const lineFactor = 1.3;
   const L = (value, dflt) => {
     const multiple = Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : dflt;
@@ -2955,6 +2972,18 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     (0, import_obsidian2.setIcon)(refreshButton, "refresh-cw");
     refreshButton.addEventListener("click", () => this.refresh());
     this.registerDomEvent(refreshButton, "contextmenu", (event) => this.showContextMenu(event));
+    const formatButton = toolbar.createEl("button", {
+      cls: "clickable-icon mew-preview-format",
+      attr: { "aria-label": t("preview.modifyFormat") }
+    });
+    (0, import_obsidian2.setIcon)(formatButton, "sliders-horizontal");
+    this.registerDomEvent(formatButton, "click", () => {
+      if (this.sourceFile) void this.plugin.openPreviewFormat(this.sourceFile, {
+        initialConfig: this.previewConfig,
+        initialPreset: this.previewPreset,
+        initialCitationStyleId: this.previewCitationStyle?.id || ""
+      });
+    });
     const pdfButton = toolbar.createEl("button", {
       cls: "clickable-icon mew-preview-pdf",
       attr: { "aria-label": t("preview.pdf") }
@@ -3058,7 +3087,9 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     this.contentEl.empty();
     this.frame = null;
   }
-  setPreviewContext(sourceFile, config, vaultRoot) {
+  setPreviewContext(sourceFile, config, vaultRoot, citationStyle, preset) {
+    this.previewPreset = preset;
+    this.previewCitationStyle = citationStyle;
     this.previewVaultRoot = vaultRoot;
     this.sourceFile = sourceFile instanceof import_obsidian2.TFile ? sourceFile : null;
     this.previewConfig = config || null;
@@ -3121,6 +3152,9 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     });
   }
   async preparePreview(doc, signal) {
+    if (this.previewConfig?.include_english_captions === false && this.previewConfig.document_language !== "en-US") {
+      for (const caption of doc.querySelectorAll('[data-custom-style="Figure Caption EN"], [custom-style="Figure Caption EN"]')) caption.remove();
+    }
     this.fixResidualCrossrefs(doc);
     this.fixCitationLanguage(doc);
     this.smartTableColumns(doc);
@@ -3155,7 +3189,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   }
   refresh() {
     if (!this.sourceFile) return;
-    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true).catch(() => {
+    void runExportPreview(this.plugin, this.sourceFile, this.previewConfig, true, this.previewCitationStyle, this.previewPreset).catch(() => {
     });
   }
   // 预览内点击跳转：文献引用 → 文献表条目；图表/公式引用 → 对应位置。
@@ -3449,7 +3483,7 @@ function keyAtClickSegment(cite, clientX, clientY, doc, keys) {
 }
 var previewRequests = /* @__PURE__ */ new WeakMap();
 var nextPreviewRequest = 0;
-async function runExportPreview(plugin, file, config, silent = false) {
+async function runExportPreview(plugin, file, config, silent = false, citationStyle = null, preset = "__default__") {
   const t = plugin.t.bind(plugin);
   if (!(file && typeof file.extension === "string" && file.extension.toLowerCase() === "md")) {
     new import_obsidian2.Notice(t("preview.needMarkdown"));
@@ -3507,7 +3541,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
     if (!bibliography) {
       new import_obsidian2.Notice(t("preview.bibMissing"));
     }
-    const csl = resolveStylePath(cslConfigured, vaultRoot);
+    const csl = citationStyle?.renderPath || resolveStylePath(cslConfigured, vaultRoot);
     if (cslConfigured && !csl) {
       new import_obsidian2.Notice(t("preview.cslMissing", { path: cslConfigured }), 12e3);
     }
@@ -3555,7 +3589,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
     };
     return runPandoc(pandocPath, buildArgs(csl), vaultRoot, t).catch((primaryError) => {
       const sibling = pandocStyleFallback(csl);
-      const bundled = ensureBundledPandocStyle(workDir);
+      const bundled = citationStyle ? "" : ensureBundledPandocStyle(workDir);
       if (sibling) {
         return runPandoc(pandocPath, buildArgs(sibling), vaultRoot, t).catch((siblingError) => {
           if (!bundled) throw siblingError;
@@ -3569,6 +3603,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
           throw primaryError;
         });
       }
+      if (citationStyle) throw new Error(t("preview.citationStyleFailed", { style: citationStyle.title, message: primaryError.message }));
       throw primaryError;
     }).then(async () => {
       let bodyHtml = fs4.readFileSync(htmlPath, "utf8");
@@ -3599,7 +3634,8 @@ async function runExportPreview(plugin, file, config, silent = false) {
       bodyHtml = applyTableNoteStyle(bodyHtml);
       bodyHtml = applyFigureCaptionNumbers(bodyHtml, numbers, titles);
       const en2 = collectEnTableCaptions(bodyHtml);
-      bodyHtml = applyTableCaptions(en2.html, numbers, titles, en2.captions, tableCaptions);
+      const includeEnglishCaptions = config?.include_english_captions !== false || config?.document_language === "en-US";
+      bodyHtml = applyTableCaptions(en2.html, numbers, titles, includeEnglishCaptions ? en2.captions : [], tableCaptions);
       bodyHtml = stripCellAlignment(bodyHtml);
       bodyHtml = applyEqRowLayout(bodyHtml);
       if (!isLatest()) return;
@@ -3608,7 +3644,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
       const mm = String(renderedAt.getMinutes()).padStart(2, "0");
       const pluginVersion = plugin.manifest?.version || "";
       const banner = t("preview.banner") + " \xB7 v" + pluginVersion + " \xB7 " + hh + ":" + mm;
-      const docLang = detectDocumentLanguage(source, frontmatter);
+      const docLang = config?.document_language ? /^en(?:[-_]|$)/i.test(config.document_language) ? "en" : "zh" : detectDocumentLanguage(source, frontmatter);
       const withTitle = buildDocTitleHtml(frontmatter, bodyHtml);
       const page = buildPreviewDocument(
         withTitle,
@@ -3626,7 +3662,7 @@ async function runExportPreview(plugin, file, config, silent = false) {
       plugin.app.workspace.revealLeaf(leaf);
       const view = leaf.view;
       if (view && view.setPreview) {
-        view.setPreviewContext(file, config, vaultRoot);
+        view.setPreviewContext(file, config, vaultRoot, citationStyle, preset);
         view.setPreview(page, file.basename, numbers, titles, langMap);
       } else if (!silent) {
         new import_obsidian2.Notice(t("preview.viewMissing"));
@@ -4101,19 +4137,7 @@ var ExportModeModal = class extends import_obsidian3.Modal {
       (button) => button.setButtonText(t("exportMode.compatible.action")).onClick(() => this.choose("compatible"))
     );
     new import_obsidian3.Setting(contentEl).setName(t("exportMode.preview.name")).setDesc(t("exportMode.preview.desc")).addButton(
-      (button) => button.setButtonText(t("exportMode.preview.action")).onClick(() => {
-        const file = this.plugin.app.workspace.getActiveFile();
-        this.resolved = true;
-        this.close();
-        this.resolve(null);
-        if (!file || file.extension?.toLowerCase() !== "md") {
-          new import_obsidian3.Notice(t("preview.needMarkdown"));
-          return;
-        }
-        void runExportPreview(this.plugin, file, null).catch((error) => {
-          new import_obsidian3.Notice(error?.message || String(error));
-        });
-      })
+      (button) => button.setButtonText(t("exportMode.preview.action")).onClick(() => this.choose("preview"))
     );
     new import_obsidian3.Setting(contentEl).addButton(
       (button) => button.setButtonText(t("common.cancel")).onClick(() => this.close())
@@ -4198,16 +4222,18 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     this.resolve = resolve2;
     this.resolved = false;
     this.presets = options.presets || {};
+    this.previewOnly = options.previewOnly === true;
     this.templateFiles = options.templateFiles.length ? options.templateFiles : [DEFAULT_TEMPLATE_FILE];
     this.figureReflowDefault = options.figureReflowDefault === true;
     this.documentLanguage = /^en(?:[-_]|$)/i.test(String(options.documentLanguage || "")) ? "en-US" : "zh-CN";
     this.citationReport = options.citationReport || {};
     this.zoteroStyles = options.zoteroStyles || { styles: [], directories: [] };
-    const defaultCitationStyleId = plugin.exportSettings?.defaultCitationStyleId || "";
-    this.citationStyleId = this.zoteroStyles.styles.some((style) => style.id === defaultCitationStyleId) ? defaultCitationStyleId : "";
+    this.defaultCitationStyleId = plugin.exportSettings?.defaultCitationStyleId || "";
+    const initialCitationStyleId = options.initialCitationStyleId ?? this.defaultCitationStyleId;
+    this.citationStyleId = this.zoteroStyles.styles.some((style) => style.id === initialCitationStyleId) ? initialCitationStyleId : "";
     this.citationDisplay = "rendered";
-    this.selectedPreset = "__default__";
-    this.config = this.defaultCommandFormat();
+    this.selectedPreset = Object.prototype.hasOwnProperty.call(this.presets, options.initialPreset) ? options.initialPreset : "__default__";
+    this.config = options.initialConfig ? cloneFormat(options.initialConfig) : this.defaultCommandFormat();
     this.templateFile = this.templateFiles.includes(DEFAULT_TEMPLATE_FILE) ? DEFAULT_TEMPLATE_FILE : this.templateFiles[0];
     this.presetName = "";
     this.outputName = options.outputName || plugin.t("format.defaultOutputName");
@@ -4234,21 +4260,25 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     }
     this.render();
   }
-  finish({ useDefault = false, savePreset = false } = {}) {
+  finish({ useDefault = false, savePreset = false, preview = this.previewOnly } = {}) {
     const t = this.plugin.t.bind(this.plugin);
+    const chosenStyle = this.zoteroStyles.styles.find((style) => style.id === this.citationStyleId) || null;
+    if ((preview || this.citationDisplay === "rendered") && chosenStyle && !chosenStyle.renderPath) {
+      new import_obsidian3.Notice(t(preview ? "preview.citationStyleParentMissing" : "format.citationStyle.parentMissing"));
+      return;
+    }
+    const config = useDefault ? this.defaultCommandFormat() : cloneFormat(this.config);
+    if (preview) {
+      this.complete({ config, preview: true, citationStyle: chosenStyle, preset: this.selectedPreset });
+      return;
+    }
     const normalizedOutput = normalizeOutputBaseName(this.outputName, t);
     if (!normalizedOutput.value) {
       new import_obsidian3.Notice(normalizedOutput.error);
       return;
     }
-    const config = useDefault ? this.defaultCommandFormat() : cloneFormat(this.config);
     const templateFile = useDefault ? this.templateFiles.includes(DEFAULT_TEMPLATE_FILE) ? DEFAULT_TEMPLATE_FILE : this.templateFiles[0] : this.templateFile;
     const requestedName = this.presetName.trim();
-    const chosenStyle = this.zoteroStyles.styles.find((style) => style.id === this.citationStyleId);
-    if (this.citationDisplay === "rendered" && chosenStyle && !chosenStyle.renderPath) {
-      new import_obsidian3.Notice(t("format.citationStyle.parentMissing"));
-      return;
-    }
     if (savePreset && !requestedName) {
       new import_obsidian3.Notice(t("format.saveName.required"));
       return;
@@ -4259,19 +4289,24 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     const displayName = savePreset ? requestedName : useDefault ? t("format.preset.defaultName") : this.selectedPreset !== "__default__" ? config.preset_name : differsFromDefault ? t("format.preset.customName") : t("format.preset.defaultName");
     config.preset_name = displayName;
     this.plugin.exportSettings.lastUsedFormat = cloneFormat(config);
-    void this.plugin.saveData(this.exportSettings);
-    this.resolved = true;
-    this.close();
-    this.resolve({
+    void this.plugin.saveData(this.plugin.exportSettings).catch((error) => {
+      console.error("[md-export-word] Could not save export settings", error);
+    });
+    this.complete({
       config,
       templateFile,
       savePreset,
       presetName: requestedName,
       displayName,
       outputName: normalizedOutput.value,
-      citationStyle: this.zoteroStyles.styles.find((style) => style.id === this.citationStyleId) || null,
+      citationStyle: chosenStyle,
       citationDisplay: this.citationDisplay
     });
+  }
+  complete(result) {
+    this.resolved = true;
+    this.close();
+    this.resolve(result);
   }
   addDropdown(container, name, desc, key, options) {
     const t = this.plugin.t.bind(this.plugin);
@@ -4299,12 +4334,15 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
     this.modalEl.style.width = "min(760px, 92vw)";
     contentEl.style.maxHeight = "80vh";
     contentEl.style.overflowY = "auto";
-    contentEl.createEl("h2", { text: t("format.title") });
-    new import_obsidian3.Setting(contentEl).setClass("md-export-output-name").setName(t("format.outputName.name")).setDesc(t("format.outputName.desc")).addText((text) => {
-      text.setPlaceholder(t("format.outputName.placeholder")).setValue(this.outputName).onChange((value) => {
-        this.outputName = value;
+    contentEl.createEl("h2", { text: t(this.previewOnly ? "preview.formatTitle" : "format.title") });
+    if (this.previewOnly) contentEl.createEl("p", { text: t("preview.formatDescription") });
+    if (!this.previewOnly) {
+      new import_obsidian3.Setting(contentEl).setClass("md-export-output-name").setName(t("format.outputName.name")).setDesc(t("format.outputName.desc")).addText((text) => {
+        text.setPlaceholder(t("format.outputName.placeholder")).setValue(this.outputName).onChange((value) => {
+          this.outputName = value;
+        });
       });
-    });
+    }
     const summary = contentEl.createDiv({ cls: "md-export-format-summary" });
     summary.style.cssText = "position:sticky;top:0;z-index:2;padding:12px;background:var(--background-secondary);border:1px solid var(--background-modifier-border);border-radius:8px;white-space:pre-wrap;";
     const updateSummary = () => {
@@ -4315,13 +4353,14 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       const lines = uiEnglish ? ["Current export format", `Manuscript: ${english ? "English" : "Chinese"}`, `Font: ${english ? this.config.western_font : this.config.east_asia_font + " / " + this.config.western_font}`, `Body: ${this.config.body_size_pt} pt; line spacing ${this.config.body_line_spacing}`, `First-line indent: ${indent} em; alignment: justified`, `CSL: ${this.citationReport.style || "Global/default citation style"}`] : ["\u672C\u6B21\u5B9E\u9645\u5BFC\u51FA\u683C\u5F0F", `\u7A3F\u4EF6\uFF1A${english ? "\u82F1\u6587" : "\u4E2D\u6587"}`, `\u5B57\u4F53\uFF1A${english ? this.config.western_font : this.config.east_asia_font + " / " + this.config.western_font}`, `\u6B63\u6587\uFF1A${this.config.body_size_pt} pt\uFF1B\u884C\u8DDD ${this.config.body_line_spacing} \u500D`, `\u9996\u884C\u7F29\u8FDB\uFF1A${indent} em\uFF1B\u6B63\u6587\u4E24\u7AEF\u5BF9\u9F50`, `\u5F15\u7528\u6837\u5F0F\uFF1A${this.citationReport.style || "\u5168\u5C40\uFF0F\u9ED8\u8BA4 CSL"}`];
       lines[lines.length - 1] = (uiEnglish ? "Citation style: " : "\u5F15\u7528\u6837\u5F0F\uFF1A") + (styleLabel || t("format.citationStyle.follow"));
       if (!selectedStyle && this.citationReport.issues?.length) lines.push((uiEnglish ? "Check: " : "\u9700\u6838\u5B9E\uFF1A") + this.citationReport.issues.join("\n"));
+      if (this.previewOnly) lines[0] = t("preview.formatSummary");
       summary.setText(lines.join("\n"));
     };
     updateSummary();
     contentEl.oninput = () => queueMicrotask(updateSummary);
     contentEl.onchange = () => queueMicrotask(updateSummary);
     addLanguageSetting(contentEl, this.plugin);
-    new import_obsidian3.Setting(contentEl).setName(t("format.citationStyle.name")).setDesc(t(this.zoteroStyles.styles.length ? "format.citationStyle.desc" : "format.citationStyle.empty")).addDropdown((dropdown) => {
+    new import_obsidian3.Setting(contentEl).setName(t("format.citationStyle.name")).setDesc(t(this.zoteroStyles.styles.length ? this.previewOnly ? "preview.citationStyleDescription" : "format.citationStyle.desc" : "format.citationStyle.empty")).addDropdown((dropdown) => {
       dropdown.addOption("", t("format.citationStyle.follow"));
       for (const style of this.zoteroStyles.styles) dropdown.addOption(style.id, style.title);
       dropdown.setValue(this.citationStyleId).onChange((value) => {
@@ -4339,9 +4378,11 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         button.setDisabled(false);
       }
     }));
-    new import_obsidian3.Setting(contentEl).setName(t("format.citationDisplay.name")).setDesc(t("format.citationDisplay.desc")).addDropdown((dropdown) => dropdown.addOption("manual", t("format.citationDisplay.manual")).addOption("rendered", t("format.citationDisplay.rendered")).setValue(this.citationDisplay).onChange((value) => {
-      this.citationDisplay = value;
-    }));
+    if (!this.previewOnly) {
+      new import_obsidian3.Setting(contentEl).setName(t("format.citationDisplay.name")).setDesc(t("format.citationDisplay.desc")).addDropdown((dropdown) => dropdown.addOption("manual", t("format.citationDisplay.manual")).addOption("rendered", t("format.citationDisplay.rendered")).setValue(this.citationDisplay).onChange((value) => {
+        this.citationDisplay = value;
+      }));
+    }
     new import_obsidian3.Setting(contentEl).setName(t("format.documentLanguage.name")).setDesc(t("format.documentLanguage.desc")).addButton((button) => {
       button.setButtonText(t("format.documentLanguage.zhCN")).onClick(() => {
         this.config.document_language = "zh-CN";
@@ -4367,24 +4408,26 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         summary: formatSummary(this.defaultCommandFormat(), t)
       })
     });
-    const reflowEnabled = this.config.figure_reflow === true;
-    new import_obsidian3.Setting(contentEl).setName(t("format.figureFlow.name")).setDesc(t("format.figureFlow.desc")).addButton((button) => {
-      button.setButtonText(t("format.figureFlow.keep")).onClick(() => {
-        this.config.figure_reflow = false;
-        this.render();
+    if (!this.previewOnly) {
+      const reflowEnabled = this.config.figure_reflow === true;
+      new import_obsidian3.Setting(contentEl).setName(t("format.figureFlow.name")).setDesc(t("format.figureFlow.desc")).addButton((button) => {
+        button.setButtonText(t("format.figureFlow.keep")).onClick(() => {
+          this.config.figure_reflow = false;
+          this.render();
+        });
+        if (!reflowEnabled) {
+          button.setCta();
+        }
+      }).addButton((button) => {
+        button.setButtonText(t("format.figureFlow.reflow")).onClick(() => {
+          this.config.figure_reflow = true;
+          this.render();
+        });
+        if (reflowEnabled) {
+          button.setCta();
+        }
       });
-      if (!reflowEnabled) {
-        button.setCta();
-      }
-    }).addButton((button) => {
-      button.setButtonText(t("format.figureFlow.reflow")).onClick(() => {
-        this.config.figure_reflow = true;
-        this.render();
-      });
-      if (reflowEnabled) {
-        button.setCta();
-      }
-    });
+    }
     new import_obsidian3.Setting(contentEl).setName(t("format.preset.name")).setDesc(t("format.preset.desc")).addDropdown((dropdown) => {
       dropdown.addOption("__default__", t("format.preset.default"));
       for (const [key, preset] of Object.entries(this.presets)) {
@@ -4394,16 +4437,18 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
         this.usePreset(value);
       });
     });
-    new import_obsidian3.Setting(contentEl).setName(t("format.template.name")).setDesc(
-      t("format.template.default", { file: DEFAULT_TEMPLATE_FILE })
-    ).addDropdown((dropdown) => {
-      for (const file of this.templateFiles) {
-        dropdown.addOption(file, file);
-      }
-      dropdown.setValue(this.templateFile).onChange((value) => {
-        this.templateFile = value;
+    if (!this.previewOnly) {
+      new import_obsidian3.Setting(contentEl).setName(t("format.template.name")).setDesc(
+        t("format.template.default", { file: DEFAULT_TEMPLATE_FILE })
+      ).addDropdown((dropdown) => {
+        for (const file of this.templateFiles) {
+          dropdown.addOption(file, file);
+        }
+        dropdown.setValue(this.templateFile).onChange((value) => {
+          this.templateFile = value;
+        });
       });
-    });
+    }
     contentEl.createEl("h3", { text: t("format.section.body") });
     new import_obsidian3.Setting(contentEl).setName(t("format.eastAsiaFont.name")).setDesc(
       t("format.eastAsiaFont.default", {
@@ -4554,32 +4599,29 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       "margin_cm",
       formatOptions.margins
     );
-    new import_obsidian3.Setting(contentEl).setName(t("format.saveName.name")).setDesc(t("format.saveName.desc")).addText(
-      (text) => text.setPlaceholder(t("format.saveName.placeholder")).setValue(this.presetName).onChange((value) => {
+    if (!this.previewOnly) {
+      new import_obsidian3.Setting(contentEl).setName(t("format.saveName.name")).setDesc(t("format.saveName.desc")).addText((text) => text.setPlaceholder(t("format.saveName.placeholder")).setValue(this.presetName).onChange((value) => {
         this.presetName = value;
-      })
-    );
-    new import_obsidian3.Setting(contentEl).addButton(
-      (button) => button.setButtonText(t("format.action.useDefault")).onClick(() => this.finish({ useDefault: true }))
-    ).addButton(
-      (button) => button.setButtonText(t("format.action.preview")).onClick(() => {
-        const file = this.plugin.app.workspace.getActiveFile();
-        if (!file || file.extension?.toLowerCase() !== "md") {
-          new import_obsidian3.Notice(t("preview.needMarkdown"));
-          return;
-        }
-        this.close();
-        void runExportPreview(this.plugin, file, this.config).catch((error) => {
-          new import_obsidian3.Notice(error?.message || String(error));
-        });
-      })
-    ).addButton(
-      (button) => button.setButtonText(t("format.action.saveAndExport")).onClick(() => this.finish({ savePreset: true }))
-    ).addButton(
-      (button) => button.setButtonText(t("format.action.export")).setCta().onClick(() => this.finish())
-    ).addButton(
-      (button) => button.setButtonText(t("common.cancel")).onClick(() => this.close())
-    );
+      }));
+    }
+    const actions = new import_obsidian3.Setting(contentEl);
+    if (this.previewOnly) {
+      actions.addButton((button) => button.setButtonText(t("preview.resetFormat")).onClick(() => {
+        this.citationStyleId = this.zoteroStyles.styles.some((style) => style.id === this.defaultCitationStyleId) ? this.defaultCitationStyleId : "";
+        this.usePreset("__default__");
+      }));
+    } else {
+      actions.addButton((button) => button.setButtonText(t("format.action.useDefault")).onClick(() => this.finish({ useDefault: true })));
+    }
+    actions.addButton((button) => {
+      button.setButtonText(t("format.action.preview")).onClick(() => this.finish({ preview: true }));
+      if (this.previewOnly) button.setCta();
+    });
+    if (!this.previewOnly) {
+      actions.addButton((button) => button.setButtonText(t("format.action.saveAndExport")).onClick(() => this.finish({ savePreset: true })));
+      actions.addButton((button) => button.setButtonText(t("format.action.export")).setCta().onClick(() => this.finish()));
+    }
+    actions.addButton((button) => button.setButtonText(t("common.cancel")).onClick(() => this.close()));
   }
   onOpen() {
     this.removeLanguageListener = this.plugin.onLanguageChange(
@@ -5411,9 +5453,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
         const t = this.t.bind(this);
         menu.addItem(
           (item) => item.setTitle(t("preview.editorMenu.name")).setIcon("eye").onClick(() => {
-            void runExportPreview(this, file, null).catch((error) => {
-              new import_obsidian3.Notice(error?.message || String(error));
-            });
+            void this.openPreviewFormat(file);
           })
         );
       })
@@ -5508,9 +5548,7 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
           file && typeof file.extension === "string" && file.extension.toLowerCase() === "md"
         );
         if (canPreview && !checking) {
-          void runExportPreview(this, file, null).catch((error) => {
-            new import_obsidian3.Notice(error?.message || String(error));
-          });
+          void this.openPreviewFormat(file);
         }
         return canPreview;
       }
@@ -6144,6 +6182,36 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
       new ExportModeModal(this, resolve2).open();
     });
   }
+  async getFormatContext(file, source) {
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter || {};
+    const plugins = this.app.plugins.plugins;
+    const citationView = plugins["paper-caption-preview"];
+    const fallbackStyle = frontmatter.csl || plugins["obsidian-pandoc-reference-list"]?.settings?.cslStylePath || "";
+    const documentLanguage = (citationView?.languageFor?.(file, source) ?? detectDocumentLanguage(source, frontmatter)) === "en" ? "en-US" : "zh-CN";
+    const citationReport = citationView?.citationLanguageReport ? await citationView.citationLanguageReport(file, source) : { style: fallbackStyle };
+    return { documentLanguage, citationReport };
+  }
+  async openPreviewFormat(file, options = {}) {
+    const t = this.t.bind(this);
+    try {
+      const source = await this.app.vault.cachedRead(file);
+      const selection = await this.selectFormatSettings([], file.basename, {
+        ...await this.getFormatContext(file, source),
+        ...options,
+        previewOnly: true
+      });
+      if (!selection) return;
+      await this.renderPreviewSelection(file, selection);
+    } catch (error) {
+      new import_obsidian3.Notice(errorMessage2(error));
+    }
+  }
+  async renderPreviewSelection(file, selection) {
+    const root = this.getRuntimeRoot();
+    const pandoc = root && this.runtimePaths(root)?.pandoc;
+    if ((!pandoc || !fs5.existsSync(pandoc)) && !await this.installRuntime()) return;
+    await runExportPreview(this, file, selection.config, false, selection.citationStyle, selection.preset);
+  }
   async selectFormatSettings(templateFiles, outputName, options = {}) {
     const zoteroStyles = options.zoteroStyles || await discoverZoteroStyles();
     return new Promise((resolve2) => {
@@ -6156,6 +6224,10 @@ var MdExportWordPlugin = class extends import_obsidian3.Plugin {
           figureReflowDefault: options.figureReflowDefault === true,
           documentLanguage: options.documentLanguage,
           citationReport: options.citationReport,
+          previewOnly: options.previewOnly,
+          initialConfig: options.initialConfig,
+          initialPreset: options.initialPreset,
+          initialCitationStyleId: options.initialCitationStyleId,
           zoteroStyles
         },
         resolve2
@@ -6440,6 +6512,10 @@ ${launchError}
       new import_obsidian3.Notice(t("export.cancelled"));
       return;
     }
+    if (exportMode === "preview") {
+      await this.openPreviewFormat(file, { figureReflowDefault: options.figureReflowDefault === true });
+      return;
+    }
     const adapter = this.app.vault.adapter;
     if (typeof adapter.getBasePath !== "function") {
       new import_obsidian3.Notice(t("export.noLocalFs"));
@@ -6502,30 +6578,20 @@ ${launchError}
       new import_obsidian3.Notice(t("export.noTemplates", { path: templateDir }));
       return;
     }
-    const citationViewPlugin = this.app.plugins.plugins["paper-caption-preview"];
-    const citationSource = fs5.readFileSync(markdownPath, "utf8");
-    const citationReport = citationViewPlugin?.citationLanguageReport ? await citationViewPlugin.citationLanguageReport(file, citationSource) : { style: this.app.metadataCache.getFileCache(file)?.frontmatter?.csl || this.app.plugins.plugins["obsidian-pandoc-reference-list"]?.settings?.cslStylePath || "" };
-    const formatSelection = await this.selectFormatSettings(
-      templateFiles,
-      defaultOutputName,
-      {
-        figureReflowDefault: options.figureReflowDefault === true,
-        citationReport,
-        documentLanguage: (() => {
-          const source = fs5.readFileSync(markdownPath, "utf8");
-          const viewPlugin = this.app.plugins.plugins["paper-caption-preview"];
-          if (viewPlugin?.languageFor) return viewPlugin.languageFor(file, source) === "en" ? "en-US" : "zh-CN";
-          const fm = this.app.metadataCache.getFileCache(file)?.frontmatter || {};
-          if (fm.lang) return fm.lang;
-          if (fm.cssclasses?.includes("en-doc")) return "en-US";
-          const body = source.replace(/^---\r?\n[\s\S]*?\r?\n---/, "").replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, "").replace(/!\[[^\r\n]*|\[@[^\]]*\]|https?:\/\/\S+|<[^>]*>/g, "").slice(0, 3e4);
-          const han = (body.match(/[\p{Script=Han}]/gu) || []).length, latin = (body.match(/[A-Za-z]/g) || []).length;
-          return latin >= 40 && han / (han + latin) < 0.15 ? "en-US" : "zh-CN";
-        })()
-      }
-    );
+    const formatSelection = await this.selectFormatSettings(templateFiles, defaultOutputName, {
+      ...await this.getFormatContext(file, markdownSource),
+      figureReflowDefault: options.figureReflowDefault === true
+    });
     if (!formatSelection) {
       new import_obsidian3.Notice(t("export.cancelled"));
+      return;
+    }
+    if (formatSelection.preview) {
+      try {
+        await this.renderPreviewSelection(file, formatSelection);
+      } catch (error) {
+        new import_obsidian3.Notice(errorMessage2(error));
+      }
       return;
     }
     const templatePath = path5.join(

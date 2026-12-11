@@ -397,6 +397,10 @@ check("㉚ 英文稿首行缩进减半（两个半角字符回归）", () => {
   const enCss = lib.buildPreviewCss({ doc_language: "en" });
   assert.ok(enCss.includes("text-indent:1em;"), "英文稿应为 1em（两个半角字符，与正式导出一致）");
   assert.ok(!enCss.includes("text-indent:2em;"), "英文稿不应残留 2em");
+  assert.match(lib.buildPreviewCss({ doc_language: "en", body_first_line_chars: 1 }), /text-indent:0\.5em;/);
+  for (const doc_language of ["zh", "en"]) {
+    assert.match(lib.buildPreviewCss({ doc_language, body_first_line_chars: 0 }), /\.mew-page p\{[^}]*text-indent:0em;/);
+  }
   // 语言判定：frontmatter lang 优先
   assert.equal(lib.detectDocumentLanguage("正文", { lang: "en-US" }), "en");
   assert.equal(lib.detectDocumentLanguage("正文", { lang: "zh-CN" }), "zh");

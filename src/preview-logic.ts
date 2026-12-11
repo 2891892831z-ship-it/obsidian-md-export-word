@@ -521,9 +521,8 @@ export function buildPreviewCss(config = {}) {
   const pagePad = Math.round(Number(f.margin_cm || 2.54) * 37.795);
   // 英文稿首行缩进按两个半角字符（1em，与正式导出 1.5.4 行为一致），
   // 中文稿两个全角汉字（2em）。
-  const textIndent = String(f.doc_language) === "en"
-    ? "1em"
-    : (Number.isFinite(indent) && indent > 0 ? indent : 2) + "em";
+  const indentChars = Number.isFinite(indent) && indent >= 0 ? indent : 2;
+  const textIndent = (f.doc_language === "en" ? indentChars / 2 : indentChars) + "em";
   // Word 的"N 倍行距"按字体的单倍行高计算（宋体/Times 淮 12pt 实测 15.6pt，
   // ≈1.3 倍字号），而浏览器 line-height:N 直接按字号计算。预览的倍数须乘
   // 1.3 才与 Word 行距一致（1.docx 导出 PDF 实测正文行距 23.4pt @12pt/1.5 倍），
