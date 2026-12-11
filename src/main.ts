@@ -124,6 +124,7 @@ const DEFAULT_FORMAT = Object.freeze({
   margin_right_cm: DEFAULT_MARGIN_CM,
   margin_bottom_cm: DEFAULT_MARGIN_CM,
   margin_left_cm: DEFAULT_MARGIN_CM,
+  thesis_chapter_page_breaks: false,
   figure_reflow: false
 });
 
@@ -1080,6 +1081,11 @@ class FormatSettingsModal extends Modal {
     );
 
     contentEl.createEl("h3", { text: t("format.section.page") });
+    new Setting(contentEl)
+      .setName(t("format.thesisChapterPageBreaks.name"))
+      .setDesc(t("format.thesisChapterPageBreaks.desc"))
+      .addToggle(toggle => toggle.setValue(this.config.thesis_chapter_page_breaks === true)
+        .onChange(value => { this.config.thesis_chapter_page_breaks = value; }));
     for (const side of ["top", "bottom", "left", "right"]) {
       const key = pageMarginKey(side);
       new Setting(contentEl)

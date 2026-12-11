@@ -816,7 +816,13 @@ export function buildDocTitleHtml(frontmatter, bodyHtml) {
 export function isArticleSectionHeading(title: string): boolean {
   return /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*\d+|chapter\s+[ivxlcdm]+\b)/i.test(title)
     || /^\d{1,3}(?:\.\d+)*(?:\s+|[.．、)）]\s*)(?=\p{L})/u.test(title)
-    || /^(?:摘要|abstract|引言|introduction|绪论|背景|background|方法|methods|结果|results|讨论|discussion|结论|conclusions?|目录|contents|致谢|acknowledg(?:e)?ments|参考文献|references?|bibliography)$/i.test(title);
+    || isChineseAbstractHeading(title)
+    || /^(?:英文\s*摘\s*要|(?:english\s+)?abstract)\s*[:：]?$/i.test(title.trim())
+    || /^(?:引言|introduction|绪论|背景|background|方法|methods|结果|results|讨论|discussion|结论|conclusions?|目录|contents|致谢|acknowledg(?:e)?ments|参考文献|references?|bibliography)$/i.test(title);
+}
+
+export function isChineseAbstractHeading(title: string): boolean {
+  return /^(?:中文\s*)?摘\s*要\s*[:：]?$/.test(title.trim());
 }
 
 // 文档语言判定（与正式导出口径一致：frontmatter lang → en-doc 类 →

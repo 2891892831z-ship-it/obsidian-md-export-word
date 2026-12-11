@@ -176,6 +176,8 @@ export const zhCN = {
   "format.noteLineSpacing.name": "图注、表注行距",
   "format.formulaSize.name": "正文公式字号",
   "format.section.page": "页面",
+  "format.thesisChapterPageBreaks.name": "论文分章分页",
+  "format.thesisChapterPageBreaks.desc": "适用于学位论文。英文摘要和各一级章节另起一页。",
   "format.margin.top": "A4 上边距（cm）",
   "format.margin.bottom": "A4 下边距（cm）",
   "format.margin.left": "A4 左边距（cm）",

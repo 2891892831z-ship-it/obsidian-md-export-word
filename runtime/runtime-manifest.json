@@ -9,6 +9,6 @@
     "lxml": "6.0.2"
   },
   "files": {
-    "scripts/md_export_word_template.py": "b7d81884f410c589ae95abcdbbe7962679377bc30cd8ada354535f59143e7491"
+    "scripts/md_export_word_template.py": "90d47b8a89d63761916728a70d699261a1aa1d41b9ca6a73ce9804615382dc82"
   }
 }

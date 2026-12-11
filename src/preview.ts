@@ -31,6 +31,7 @@ import {
   findOrphanTableLabels,
   fixCitationLanguageDoc,
   fixResidualCrossrefsDoc,
+  isChineseAbstractHeading,
   ensureBundledPandocStyle,
   mapScrollRatio,
   normalizeLocalPreviewImagePaths,
@@ -787,6 +788,7 @@ export class ExportPreviewView extends ItemView {
       const pages = [];
       const content = measure.content;
       const splitEnabled = this.plugin.exportSettings.paragraphSplit !== false;
+      const chapterPageBreaks = this.previewConfig?.thesis_chapter_page_breaks === true;
       const finishPage = () => {
         const page = makePage();
         page.content.append(...content.children);
@@ -795,6 +797,10 @@ export class ExportPreviewView extends ItemView {
 
       for (let index = 0; index < nodes.length; index++) {
         let next = nodes[index];
+        if (chapterPageBreaks && content.firstElementChild && next.matches("h1:not(.title)")
+            && !isChineseAbstractHeading(next.textContent)) {
+          finishPage();
+        }
         const caption = followingBlocks.get(next);
         const isTable = next.tagName === "TABLE";
         if (caption) index++;

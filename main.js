@@ -1526,6 +1526,8 @@ var en = {
   "format.noteLineSpacing.name": "Figure and table note line spacing",
   "format.formulaSize.name": "Body formula size",
   "format.section.page": "Page",
+  "format.thesisChapterPageBreaks.name": "Thesis chapter page breaks",
+  "format.thesisChapterPageBreaks.desc": "Start the English abstract and each top-level section on a new page in thesis layouts.",
   "format.margin.top": "A4 top margin (cm)",
   "format.margin.bottom": "A4 bottom margin (cm)",
   "format.margin.left": "A4 left margin (cm)",
@@ -1916,6 +1918,8 @@ var zhCN = {
   "format.noteLineSpacing.name": "\u56FE\u6CE8\u3001\u8868\u6CE8\u884C\u8DDD",
   "format.formulaSize.name": "\u6B63\u6587\u516C\u5F0F\u5B57\u53F7",
   "format.section.page": "\u9875\u9762",
+  "format.thesisChapterPageBreaks.name": "\u8BBA\u6587\u5206\u7AE0\u5206\u9875",
+  "format.thesisChapterPageBreaks.desc": "\u9002\u7528\u4E8E\u5B66\u4F4D\u8BBA\u6587\u3002\u82F1\u6587\u6458\u8981\u548C\u5404\u4E00\u7EA7\u7AE0\u8282\u53E6\u8D77\u4E00\u9875\u3002",
   "format.margin.top": "A4 \u4E0A\u8FB9\u8DDD\uFF08cm\uFF09",
   "format.margin.bottom": "A4 \u4E0B\u8FB9\u8DDD\uFF08cm\uFF09",
   "format.margin.left": "A4 \u5DE6\u8FB9\u8DDD\uFF08cm\uFF09",
@@ -4071,7 +4075,10 @@ function buildDocTitleHtml(frontmatter, bodyHtml) {
   return '<h1 class="title">' + escaped + "</h1>\n" + String(bodyHtml || "");
 }
 function isArticleSectionHeading(title) {
-  return /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*\d+|chapter\s+[ivxlcdm]+\b)/i.test(title) || /^\d{1,3}(?:\.\d+)*(?:\s+|[.．、)）]\s*)(?=\p{L})/u.test(title) || /^(?:摘要|abstract|引言|introduction|绪论|背景|background|方法|methods|结果|results|讨论|discussion|结论|conclusions?|目录|contents|致谢|acknowledg(?:e)?ments|参考文献|references?|bibliography)$/i.test(title);
+  return /^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*\d+|chapter\s+[ivxlcdm]+\b)/i.test(title) || /^\d{1,3}(?:\.\d+)*(?:\s+|[.．、)）]\s*)(?=\p{L})/u.test(title) || isChineseAbstractHeading(title) || /^(?:英文\s*摘\s*要|(?:english\s+)?abstract)\s*[:：]?$/i.test(title.trim()) || /^(?:引言|introduction|绪论|背景|background|方法|methods|结果|results|讨论|discussion|结论|conclusions?|目录|contents|致谢|acknowledg(?:e)?ments|参考文献|references?|bibliography)$/i.test(title);
+}
+function isChineseAbstractHeading(title) {
+  return /^(?:中文\s*)?摘\s*要\s*[:：]?$/.test(title.trim());
 }
 function detectDocumentLanguage(source, frontmatter) {
   const fm = frontmatter || {};
@@ -4900,6 +4907,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       const pages = [];
       const content = measure.content;
       const splitEnabled = this.plugin.exportSettings.paragraphSplit !== false;
+      const chapterPageBreaks = this.previewConfig?.thesis_chapter_page_breaks === true;
       const finishPage = () => {
         const page = makePage();
         page.content.append(...content.children);
@@ -4907,6 +4915,9 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       };
       for (let index = 0; index < nodes.length; index++) {
         let next = nodes[index];
+        if (chapterPageBreaks && content.firstElementChild && next.matches("h1:not(.title)") && !isChineseAbstractHeading(next.textContent)) {
+          finishPage();
+        }
         const caption = followingBlocks.get(next);
         const isTable = next.tagName === "TABLE";
         if (caption) index++;
@@ -5435,6 +5446,7 @@ DEFAULT_FORMAT_CONFIG: dict[str, Any] = {
     "margin_right_cm": 2.54,
     "margin_bottom_cm": 2.54,
     "margin_left_cm": 2.54,
+    "thesis_chapter_page_breaks": False,
     "figure_reflow": False,
 }
 
@@ -5489,7 +5501,7 @@ def load_format_config(raw_json: str | None) -> dict[str, Any]:
             raise ExportError("\u683C\u5F0F\u8BBE\u7F6E document_language \u5FC5\u987B\u662F zh-CN \u6216 en-US")
         config["document_language"] = language
 
-    for key in ("figure_reflow", "include_english_captions", "include_bibliography"):
+    for key in ("figure_reflow", "include_english_captions", "include_bibliography", "thesis_chapter_page_breaks"):
         if key in supplied:
             value = supplied[key]
             if not isinstance(value, bool):
@@ -6873,6 +6885,10 @@ def visible_markdown_heading(text: str) -> str:
     return re.sub(r"[*_\`~]", "", value).strip()
 
 
+def is_chinese_abstract_heading(text: str) -> bool:
+    return bool(re.fullmatch(r"(?:\u4E2D\u6587\\s*)?\u6458\\s*\u8981\\s*[:\uFF1A]?", text.strip()))
+
+
 def suppress_frontmatter_title_when_h1_exists(
     text: str,
 ) -> tuple[str, str, bool]:
@@ -6941,7 +6957,9 @@ def suppress_frontmatter_title_when_h1_exists(
     section_heading = (
         re.match(r"^(?:\u7B2C\\s*[\u96F6\u3007\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u5341\u767E\u5343\\d]+\\s*[\u7AE0\u8282\u7BC7\u90E8]|chapter\\s*(?:\\d+|[ivxlcdm]+\\b))", document_title, re.I)
         or re.match(r"^\\d{1,3}(?:\\.\\d+)*(?:\\s+|[.\uFF0E\u3001)\uFF09]\\s*)(?=[^\\W\\d_])", document_title)
-        or re.fullmatch(r"\u6458\u8981|abstract|\u5F15\u8A00|introduction|\u7EEA\u8BBA|\u80CC\u666F|background|\u65B9\u6CD5|methods|\u7ED3\u679C|results|\u8BA8\u8BBA|discussion|\u7ED3\u8BBA|conclusions?|\u76EE\u5F55|contents|\u81F4\u8C22|acknowledg(?:e)?ments|\u53C2\u8003\u6587\u732E|references?|bibliography", document_title, re.I)
+        or is_chinese_abstract_heading(document_title)
+        or re.fullmatch(r"(?:\u82F1\u6587\\s*\u6458\\s*\u8981|(?:english\\s+)?abstract)\\s*[:\uFF1A]?", document_title, re.I)
+        or re.fullmatch(r"\u5F15\u8A00|introduction|\u7EEA\u8BBA|\u80CC\u666F|background|\u65B9\u6CD5|methods|\u7ED3\u679C|results|\u8BA8\u8BBA|discussion|\u7ED3\u8BBA|conclusions?|\u76EE\u5F55|contents|\u81F4\u8C22|acknowledg(?:e)?ments|\u53C2\u8003\u6587\u732E|references?|bibliography", document_title, re.I)
     )
     if not metadata_title or heading_index is None or (section_heading and document_title.casefold() != metadata_title.casefold()):
         return text, metadata_title, False
@@ -9769,6 +9787,9 @@ def format_body_paragraphs(
     if body is None:
         raise ExportError("\u8F93\u51FA Word \u7F3A\u5C11 body")
 
+    # Pandoc puts bookmark markers before headings, including the first body block.
+    flow_tags = {W("p"), W("tbl"), W("sdt")}
+    first_body_block = next((child for child in body if child.tag in flow_tags), None)
     for paragraph in body.iter(W("p")):
         if paragraph.xpath("ancestor::w:tbl", namespaces=NS):
             continue
@@ -9808,6 +9829,13 @@ def format_body_paragraphs(
             size = float(format_config["title_size_pt"])
         elif role in ("heading1", "heading2", "reference_heading"):
             set_paragraph_style(paragraph, ids["heading1" if role == "reference_heading" else role])
+            chapter_break = (
+                format_config.get("thesis_chapter_page_breaks") is True
+                and role == "heading1"
+                and paragraph.getparent() is body
+                and paragraph is not first_body_block
+                and not is_chinese_abstract_heading(text)
+            )
             set_paragraph_format(
                 paragraph,
                 alignment="left",
@@ -9817,7 +9845,7 @@ def format_body_paragraphs(
                 first_line=0,
                 keep_next=True,
                 keep_lines=True,
-                page_break_before=role == "reference_heading",
+                page_break_before=role == "reference_heading" or chapter_break,
             )
             size = float(format_config["heading1_size_pt" if role in {"heading1", "reference_heading"} else "heading2_size_pt"])
         elif role == "heading3":
@@ -12453,6 +12481,7 @@ var DEFAULT_FORMAT = Object.freeze({
   margin_right_cm: DEFAULT_MARGIN_CM,
   margin_bottom_cm: DEFAULT_MARGIN_CM,
   margin_left_cm: DEFAULT_MARGIN_CM,
+  thesis_chapter_page_breaks: false,
   figure_reflow: false
 });
 var DEFAULT_TRANSLATOR = createTranslator("zh-CN");
@@ -13217,6 +13246,9 @@ var FormatSettingsModal = class extends import_obsidian3.Modal {
       formatOptions.sizes
     );
     contentEl.createEl("h3", { text: t("format.section.page") });
+    new import_obsidian3.Setting(contentEl).setName(t("format.thesisChapterPageBreaks.name")).setDesc(t("format.thesisChapterPageBreaks.desc")).addToggle((toggle) => toggle.setValue(this.config.thesis_chapter_page_breaks === true).onChange((value) => {
+      this.config.thesis_chapter_page_breaks = value;
+    }));
     for (const side of ["top", "bottom", "left", "right"]) {
       const key = pageMarginKey(side);
       new import_obsidian3.Setting(contentEl).setName(t("format.margin." + side)).setDesc(t("format.defaultValue", { value: DEFAULT_MARGIN_CM + " cm" })).addText((text) => {

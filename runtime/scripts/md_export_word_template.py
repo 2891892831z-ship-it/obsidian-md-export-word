@@ -143,6 +143,7 @@ DEFAULT_FORMAT_CONFIG: dict[str, Any] = {
     "margin_right_cm": 2.54,
     "margin_bottom_cm": 2.54,
     "margin_left_cm": 2.54,
+    "thesis_chapter_page_breaks": False,
     "figure_reflow": False,
 }
 
@@ -197,7 +198,7 @@ def load_format_config(raw_json: str | None) -> dict[str, Any]:
             raise ExportError("格式设置 document_language 必须是 zh-CN 或 en-US")
         config["document_language"] = language
 
-    for key in ("figure_reflow", "include_english_captions", "include_bibliography"):
+    for key in ("figure_reflow", "include_english_captions", "include_bibliography", "thesis_chapter_page_breaks"):
         if key in supplied:
             value = supplied[key]
             if not isinstance(value, bool):
@@ -1581,6 +1582,10 @@ def visible_markdown_heading(text: str) -> str:
     return re.sub(r"[*_`~]", "", value).strip()
 
 
+def is_chinese_abstract_heading(text: str) -> bool:
+    return bool(re.fullmatch(r"(?:中文\s*)?摘\s*要\s*[:：]?", text.strip()))
+
+
 def suppress_frontmatter_title_when_h1_exists(
     text: str,
 ) -> tuple[str, str, bool]:
@@ -1649,7 +1654,9 @@ def suppress_frontmatter_title_when_h1_exists(
     section_heading = (
         re.match(r"^(?:第\s*[零〇一二三四五六七八九十百千\d]+\s*[章节篇部]|chapter\s*(?:\d+|[ivxlcdm]+\b))", document_title, re.I)
         or re.match(r"^\d{1,3}(?:\.\d+)*(?:\s+|[.．、)）]\s*)(?=[^\W\d_])", document_title)
-        or re.fullmatch(r"摘要|abstract|引言|introduction|绪论|背景|background|方法|methods|结果|results|讨论|discussion|结论|conclusions?|目录|contents|致谢|acknowledg(?:e)?ments|参考文献|references?|bibliography", document_title, re.I)
+        or is_chinese_abstract_heading(document_title)
+        or re.fullmatch(r"(?:英文\s*摘\s*要|(?:english\s+)?abstract)\s*[:：]?", document_title, re.I)
+        or re.fullmatch(r"引言|introduction|绪论|背景|background|方法|methods|结果|results|讨论|discussion|结论|conclusions?|目录|contents|致谢|acknowledg(?:e)?ments|参考文献|references?|bibliography", document_title, re.I)
     )
     if not metadata_title or heading_index is None or (section_heading and document_title.casefold() != metadata_title.casefold()):
         return text, metadata_title, False
@@ -4477,6 +4484,9 @@ def format_body_paragraphs(
     if body is None:
         raise ExportError("输出 Word 缺少 body")
 
+    # Pandoc puts bookmark markers before headings, including the first body block.
+    flow_tags = {W("p"), W("tbl"), W("sdt")}
+    first_body_block = next((child for child in body if child.tag in flow_tags), None)
     for paragraph in body.iter(W("p")):
         if paragraph.xpath("ancestor::w:tbl", namespaces=NS):
             continue
@@ -4516,6 +4526,13 @@ def format_body_paragraphs(
             size = float(format_config["title_size_pt"])
         elif role in ("heading1", "heading2", "reference_heading"):
             set_paragraph_style(paragraph, ids["heading1" if role == "reference_heading" else role])
+            chapter_break = (
+                format_config.get("thesis_chapter_page_breaks") is True
+                and role == "heading1"
+                and paragraph.getparent() is body
+                and paragraph is not first_body_block
+                and not is_chinese_abstract_heading(text)
+            )
             set_paragraph_format(
                 paragraph,
                 alignment="left",
@@ -4525,7 +4542,7 @@ def format_body_paragraphs(
                 first_line=0,
                 keep_next=True,
                 keep_lines=True,
-                page_break_before=role == "reference_heading",
+                page_break_before=role == "reference_heading" or chapter_break,
             )
             size = float(format_config["heading1_size_pt" if role in {"heading1", "reference_heading"} else "heading2_size_pt"])
         elif role == "heading3":

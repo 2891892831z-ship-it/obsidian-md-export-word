@@ -188,6 +188,8 @@ export const en: Record<TranslationKey, string> = {
   "format.noteLineSpacing.name": "Figure and table note line spacing",
   "format.formulaSize.name": "Body formula size",
   "format.section.page": "Page",
+  "format.thesisChapterPageBreaks.name": "Thesis chapter page breaks",
+  "format.thesisChapterPageBreaks.desc": "Start the English abstract and each top-level section on a new page in thesis layouts.",
   "format.margin.top": "A4 top margin (cm)",
   "format.margin.bottom": "A4 bottom margin (cm)",
   "format.margin.left": "A4 left margin (cm)",
