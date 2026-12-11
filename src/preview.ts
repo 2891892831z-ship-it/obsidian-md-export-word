@@ -58,6 +58,10 @@ export {
 } from "./preview-logic";
 
 export const PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
+// 段落跨页切分 + 图片换页回填：1.7.7 引入后在部分真实文档上产生分页错乱
+//（内容块顺序异常、首页空白），暂默认关闭——预览回到整块分页的稳定行为，
+// 修复验证后再放开。
+const PARAGRAPH_SPLIT_ENABLED = false;
 const REFRESH_DEBOUNCE_MS = 1500;
 // 双向滚动同步的防乒乓锁：程序化滚动触发的事件在此时间窗内被忽略。
 const SYNC_LOCK_MS = 160;
@@ -451,7 +455,7 @@ export class ExportPreviewView extends ItemView {
     );
     // 图片换页自动回填（与正式导出一致）：图放不下整体挪到下页时，
     // 把图后的连续正文段提前填补当前页底的空白。
-    pageGroups = backfillFigureGaps(pageGroups, heights, avail, (index) => {
+    if (PARAGRAPH_SPLIT_ENABLED) pageGroups = backfillFigureGaps(pageGroups, heights, avail, (index) => {
       const el = nodes[index];
       const tag = String(el.tagName || "").toLowerCase();
       const hasImg = tag === "img" || (typeof el.querySelector === "function" && !!el.querySelector("img"));
@@ -516,7 +520,7 @@ export class ExportPreviewView extends ItemView {
         const lh = lineHeightOf(el) || 24;
         const minLines = 2;
         // ① 页首节点：上一页还有 ≥2 行空间时，边界切分回填上一页
-        if (gi === 0 && p > 0 && prevLeftover >= minLines * lh && isSplittableParagraph(el)) {
+        if (PARAGRAPH_SPLIT_ENABLED && gi === 0 && p > 0 && prevLeftover >= minLines * lh && isSplittableParagraph(el)) {
           const plan = planParagraphSplit((el.textContent || "").length, h, lh, prevLeftover, minLines);
           if (plan.splittable) {
             const cut = refineSplitCut(el, plan.cutChars, prevLeftover);
@@ -534,7 +538,7 @@ export class ExportPreviewView extends ItemView {
         const remainingNow = avail - used;
         // ② 本页装不下：可切段落切成两段，前半填满本页，余段紧随其后，
         //    本页后续节点接在余段之后（标题后大段落放不下同样适用）
-        if (h > remainingNow && remainingNow >= minLines * lh && isSplittableParagraph(el)) {
+        if (PARAGRAPH_SPLIT_ENABLED && h > remainingNow && remainingNow >= minLines * lh && isSplittableParagraph(el)) {
           const plan = planParagraphSplit((el.textContent || "").length, h, lh, remainingNow, minLines);
           if (plan.splittable) {
             const cut = refineSplitCut(el, plan.cutChars, remainingNow);

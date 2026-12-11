@@ -2954,6 +2954,7 @@ function extractBibEntries(bibText, citedKeys) {
 
 // src/preview.ts
 var PREVIEW_VIEW_TYPE = "md-export-word-export-preview";
+var PARAGRAPH_SPLIT_ENABLED = false;
 var REFRESH_DEBOUNCE_MS = 1500;
 var SYNC_LOCK_MS = 160;
 function decodeURIComponentSafe(text) {
@@ -3306,7 +3307,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       avail,
       (index) => /^h[1-6]$/i.test(nodes[index].tagName || "")
     );
-    pageGroups = backfillFigureGaps(pageGroups, heights, avail, (index) => {
+    if (PARAGRAPH_SPLIT_ENABLED) pageGroups = backfillFigureGaps(pageGroups, heights, avail, (index) => {
       const el = nodes[index];
       const tag = String(el.tagName || "").toLowerCase();
       const hasImg = tag === "img" || typeof el.querySelector === "function" && !!el.querySelector("img");
@@ -3362,7 +3363,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         const h = Number(heights[index]) || 0;
         const lh = lineHeightOf(el) || 24;
         const minLines = 2;
-        if (gi === 0 && p > 0 && prevLeftover >= minLines * lh && isSplittableParagraph(el)) {
+        if (PARAGRAPH_SPLIT_ENABLED && gi === 0 && p > 0 && prevLeftover >= minLines * lh && isSplittableParagraph(el)) {
           const plan = planParagraphSplit((el.textContent || "").length, h, lh, prevLeftover, minLines);
           if (plan.splittable) {
             const cut = refineSplitCut(el, plan.cutChars, prevLeftover);
@@ -3376,7 +3377,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
           }
         }
         const remainingNow = avail - used;
-        if (h > remainingNow && remainingNow >= minLines * lh && isSplittableParagraph(el)) {
+        if (PARAGRAPH_SPLIT_ENABLED && h > remainingNow && remainingNow >= minLines * lh && isSplittableParagraph(el)) {
           const plan = planParagraphSplit((el.textContent || "").length, h, lh, remainingNow, minLines);
           if (plan.splittable) {
             const cut = refineSplitCut(el, plan.cutChars, remainingNow);
