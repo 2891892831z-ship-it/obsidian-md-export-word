@@ -496,6 +496,18 @@ check("㊲ 可切分判定：图片/表格/公式永不切分（图片出现两�
   assert.equal(lib.isSplittableParagraph(null), false);
 });
 
+check("㊳ cloneKeepHead 保留前段并维持行内结构（切点精修基础）", () => {
+  const { document } = parseHTML(
+    "<!DOCTYPE html><html><head></head><body><p id=\"cp\">零一二三四五六七八九十<strong>十一十二十三十四十五十六十七十八十九二十</strong>末尾文字。</p></body></html>"
+  );
+  const el = document.getElementById("cp");
+  const full = el.textContent;
+  const head = lib.cloneKeepHead(el, 12);
+  assert.equal(head.textContent, full.slice(0, 12), "前 12 字符保留");
+  assert.equal(head.querySelector("strong").textContent.length, 2, "strong 内文本按切点截断");
+  assert.ok(head.querySelector("strong"), "行内结构保留");
+});
+
 check("㉘ 随稿文献库：提取引用 key 与命中条目", () => {
   const source = [
     "前人研究[@GuoGang2024; @ZhongKai2018]指出。",

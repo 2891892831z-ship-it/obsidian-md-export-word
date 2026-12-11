@@ -820,6 +820,13 @@ export function planParagraphSplit(textLen, blockHeight, lineHeight, remaining, 
   return { splittable: true, cutChars };
 }
 
+// 复制元素并只保留前 cutChars 个字符（用于切点精修时的真实测量）
+export function cloneKeepHead(el, cutChars) {
+  const clone = el.cloneNode(true);
+  pruneParagraphSide(el.ownerDocument || el, clone, cutChars, true);
+  return clone;
+}
+
 // 把段落元素在全局第 cutChars 个字符处切成两半：原元素保留前半，
 // 返回的后半元素（同标签同 class）交给调用方放到下一页。
 // 通过修剪两棵树的文本节点实现，行内标记（加粗/高亮/引用锚点等）
@@ -833,9 +840,8 @@ export function splitParagraphAt(doc, el, cutChars) {
     while (j > 1 && j > cut - 20 && /[\w]/.test(full.charAt(j - 1))) j--;
     cut = j;
   }
-  const clone = el.cloneNode(true);
-  pruneParagraphSide(doc, el, cut, true);
-  pruneParagraphSide(doc, clone, cut, false);
+  const clone = cloneKeepHead(el, cut);
+  pruneParagraphSide(doc, el, cut, false);
   return clone;
 }
 

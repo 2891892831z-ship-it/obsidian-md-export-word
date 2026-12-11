@@ -2871,6 +2871,11 @@ function planParagraphSplit(textLen, blockHeight, lineHeight, remaining, minLine
   const cutChars = Math.max(1, Math.min(Math.round(fitLines * charsPerLine), textLen - 1));
   return { splittable: true, cutChars };
 }
+function cloneKeepHead2(el, cutChars) {
+  const clone = el.cloneNode(true);
+  pruneParagraphSide(el.ownerDocument || el, clone, cutChars, true);
+  return clone;
+}
 function splitParagraphAt(doc, el, cutChars) {
   const full = el.textContent || "";
   let cut = Math.max(1, Math.min(Number(cutChars) || 0, full.length - 1));
@@ -2879,9 +2884,8 @@ function splitParagraphAt(doc, el, cutChars) {
     while (j > 1 && j > cut - 20 && /[\w]/.test(full.charAt(j - 1))) j--;
     cut = j;
   }
-  const clone = el.cloneNode(true);
-  pruneParagraphSide(doc, el, cut, true);
-  pruneParagraphSide(doc, clone, cut, false);
+  const clone = cloneKeepHead2(el, cut);
+  pruneParagraphSide(doc, el, cut, false);
   return clone;
 }
 function pruneParagraphSide(doc, root, cut, keepHead) {
@@ -3308,9 +3312,6 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     for (let p = 0; p < pageGroups.length; p++) {
       containers.push(p === 0 ? content : newPage());
     }
-    const pageUsed = pageGroups.map(
-      (group) => group.reduce((sum, index) => sum + (Number(heights[index]) || 0), 0)
-    );
     const lineHeightOf = (el) => {
       try {
         const lh = parseFloat(win.getComputedStyle(el).lineHeight);
@@ -3319,25 +3320,73 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         return 0;
       }
     };
+    const refineSplitCut = (el, initialCut, targetHeight) => {
+      const total = (el.textContent || "").length;
+      if (total < 6) return Math.max(1, Math.min(initialCut, total - 1));
+      let lo = 2;
+      let hi = total - 2;
+      let cut = Math.max(lo, Math.min(initialCut, hi));
+      for (let iter = 0; iter < 8; iter++) {
+        const trial = cloneKeepHead(el, cut);
+        content.appendChild(trial);
+        const h = trial.offsetHeight || 0;
+        if (trial.parentNode) trial.parentNode.removeChild(trial);
+        if (h <= 0) break;
+        const lh = lineHeightOf(el) || 24;
+        if (h <= targetHeight && targetHeight - h < lh * 0.5) break;
+        if (h <= targetHeight) {
+          lo = Math.max(lo, cut);
+          const step = Math.max(1, Math.round((targetHeight - h) / targetHeight * (hi - cut)));
+          cut = Math.min(hi, cut + step);
+        } else {
+          hi = Math.min(hi, cut);
+          cut = Math.max(lo, Math.round((lo + hi) / 2));
+        }
+        if (hi - lo <= 2) break;
+      }
+      return cut;
+    };
+    let prevLeftover = 0;
     for (let p = 0; p < pageGroups.length; p++) {
       const group = pageGroups[p];
+      let used = 0;
       for (let gi = 0; gi < group.length; gi++) {
         const index = group[gi];
         const el = nodes[index];
-        if (p > 0 && gi === 0 && isSplittableParagraph(el)) {
-          const remaining = avail - (pageUsed[p - 1] || 0);
-          const lh = lineHeightOf(el);
-          const plan = planParagraphSplit((el.textContent || "").length, heights[index], lh, remaining);
+        const h = Number(heights[index]) || 0;
+        const lh = lineHeightOf(el) || 24;
+        const minLines = 2;
+        if (gi === 0 && p > 0 && prevLeftover >= minLines * lh && isSplittableParagraph(el)) {
+          const plan = planParagraphSplit((el.textContent || "").length, h, lh, prevLeftover, minLines);
           if (plan.splittable) {
-            const restEl = splitParagraphAt(doc, el, plan.cutChars);
+            const cut = refineSplitCut(el, plan.cutChars, prevLeftover);
+            const restEl = splitParagraphAt(doc, el, cut);
             restEl.classList.add("mew-p-cont");
             containers[p].appendChild(restEl);
             containers[p - 1].appendChild(el);
+            used = Math.max(1, h - prevLeftover);
+            prevLeftover = 0;
+            continue;
+          }
+        }
+        const remainingNow = avail - used;
+        if (h > remainingNow && remainingNow >= minLines * lh && isSplittableParagraph(el)) {
+          const plan = planParagraphSplit((el.textContent || "").length, h, lh, remainingNow, minLines);
+          if (plan.splittable) {
+            const cut = refineSplitCut(el, plan.cutChars, remainingNow);
+            const restEl = splitParagraphAt(doc, el, cut);
+            restEl.classList.add("mew-p-cont");
+            containers[p].appendChild(el);
+            containers[p].appendChild(restEl);
+            used = avail;
+            prevLeftover = 0;
             continue;
           }
         }
         containers[p].appendChild(el);
+        used += h;
       }
+      prevLeftover = avail - used;
     }
     for (let p = 0; p < containers.length; p++) {
       const pageEl = containers[p].parentNode;

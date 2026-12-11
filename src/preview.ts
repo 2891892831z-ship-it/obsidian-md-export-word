@@ -461,10 +461,6 @@ export class ExportPreviewView extends ItemView {
     for (let p = 0; p < pageGroups.length; p++) {
       containers.push(p === 0 ? content : newPage());
     }
-    // 各页已用高度（按测量值），供跨页切分计算剩余空间
-    const pageUsed = pageGroups.map((group) =>
-      group.reduce((sum, index) => sum + (Number(heights[index]) || 0), 0)
-    );
     const lineHeightOf = (el) => {
       try {
         const lh = parseFloat(win.getComputedStyle(el).lineHeight);
@@ -473,31 +469,81 @@ export class ExportPreviewView extends ItemView {
         return 0;
       }
     };
+    // 切点精修：在克隆上二分试切并真实测量高度，找到"前半高度 ≤ 目标
+    // 高度"的最大切点。字符数估算只能给初值——行的实际占位受标点、行内
+    // 标记影响，估算会留下空带或把切点推得过晚。
+    const refineSplitCut = (el, initialCut, targetHeight) => {
+      const total = (el.textContent || "").length;
+      if (total < 6) return Math.max(1, Math.min(initialCut, total - 1));
+      let lo = 2;
+      let hi = total - 2;
+      let cut = Math.max(lo, Math.min(initialCut, hi));
+      for (let iter = 0; iter < 8; iter++) {
+        const trial = cloneKeepHead(el, cut);
+        content.appendChild(trial);
+        const h = trial.offsetHeight || 0;
+        if (trial.parentNode) trial.parentNode.removeChild(trial);
+        if (h <= 0) break;
+        const lh = lineHeightOf(el) || 24;
+        if (h <= targetHeight && targetHeight - h < lh * 0.5) break; // 已贴近页底
+        if (h <= targetHeight) {
+          lo = Math.max(lo, cut);
+          const step = Math.max(1, Math.round(((targetHeight - h) / targetHeight) * (hi - cut)));
+          cut = Math.min(hi, cut + step);
+        } else {
+          hi = Math.min(hi, cut);
+          cut = Math.max(lo, Math.round((lo + hi) / 2));
+        }
+        if (hi - lo <= 2) break;
+      }
+      return cut;
+    };
+    let prevLeftover = 0; // 上一页剩余未填空间
     for (let p = 0; p < pageGroups.length; p++) {
       const group = pageGroups[p];
+      let used = 0; // 本页已用高度
       for (let gi = 0; gi < group.length; gi++) {
         const index = group[gi];
         const el = nodes[index];
-        // 页首节点 + 上一页还有 ≥2 行空间 + 本身是可切文本段落：
-        // 切成两段——前半留在上一页填满，后半从本页继续（与 Word 逐行
-        // 分页一致，消除"整段挪页"留下的大片空白）。图片/表格/公式等
-        // 非文字块一律整体挪页，绝不做切分（否则图随克隆重复出现）。
-        if (p > 0 && gi === 0 && isSplittableParagraph(el)) {
-          const remaining = avail - (pageUsed[p - 1] || 0);
-          const lh = lineHeightOf(el);
-          const plan = planParagraphSplit((el.textContent || "").length, heights[index], lh, remaining);
+        const h = Number(heights[index]) || 0;
+        const lh = lineHeightOf(el) || 24;
+        const minLines = 2;
+        // ① 页首节点：上一页还有 ≥2 行空间时，边界切分回填上一页
+        if (gi === 0 && p > 0 && prevLeftover >= minLines * lh && isSplittableParagraph(el)) {
+          const plan = planParagraphSplit((el.textContent || "").length, h, lh, prevLeftover, minLines);
           if (plan.splittable) {
-            const restEl = splitParagraphAt(doc, el, plan.cutChars);
+            const cut = refineSplitCut(el, plan.cutChars, prevLeftover);
+            const restEl = splitParagraphAt(doc, el, cut);
             restEl.classList.add("mew-p-cont");
             containers[p].appendChild(restEl);
             // 前半必须显式移入上一页容器：el 此刻还挂在第一页的测量容器里，
             // 若不移走，所有被切段的前半都会堆到第 1 页、打乱全文顺序
             containers[p - 1].appendChild(el);
+            used = Math.max(1, h - prevLeftover); // 本页以余段开始
+            prevLeftover = 0; // 上一页已被填满
+            continue;
+          }
+        }
+        const remainingNow = avail - used;
+        // ② 本页装不下：可切段落切成两段，前半填满本页，余段紧随其后，
+        //    本页后续节点接在余段之后（标题后大段落放不下同样适用）
+        if (h > remainingNow && remainingNow >= minLines * lh && isSplittableParagraph(el)) {
+          const plan = planParagraphSplit((el.textContent || "").length, h, lh, remainingNow, minLines);
+          if (plan.splittable) {
+            const cut = refineSplitCut(el, plan.cutChars, remainingNow);
+            const restEl = splitParagraphAt(doc, el, cut);
+            restEl.classList.add("mew-p-cont");
+            containers[p].appendChild(el); // 前半（从测量容器移入本页）
+            containers[p].appendChild(restEl); // 余段；本页后续节点接在其后
+            used = avail; // 前半按剩余空间填满
+            prevLeftover = 0;
             continue;
           }
         }
         containers[p].appendChild(el);
+        used += h;
       }
+      prevLeftover = avail - used;
     }
     // 页码（近似页序，与 Word 实际分页可能有差异）
     for (let p = 0; p < containers.length; p++) {
