@@ -2676,7 +2676,9 @@ function buildPreviewCss(config = {}) {
     "body{margin:0;padding:34px 0 40px;background:#e3e3e3;color:#1a1a1a;",
     "font-family:'" + String(f.western_font).replace(/'/g, "") + "','" + String(f.east_asia_font).replace(/'/g, "") + "',serif;",
     "font-size:" + ptToPx(f.body_size_pt) + ";line-height:" + L(f.body_line_spacing, 1.5) + ";}",
-    ".mew-preview-banner{position:fixed;top:0;left:0;right:0;z-index:9;background:#fff8e1;border-bottom:1px solid #dcc36a;color:#6b5b1e;",
+    // 横幅不悬浮：随内容滚动。此前 position:fixed 让横幅永远钉在面板
+    // 顶部，文档滚到中部时横幅仍在"顶部"，用户会误以为标题/摘要丢失。
+    ".mew-preview-banner{position:static;background:#fff8e1;border-bottom:1px solid #dcc36a;color:#6b5b1e;",
     "font-family:system-ui,sans-serif;font-size:12px;line-height:1.4;padding:5px 14px;text-indent:0;text-align:left;}",
     ".mew-page{width:794px;min-height:1123px;padding:" + pagePad + "px;background:#ffffff;margin:12px auto;box-shadow:0 1px 5px rgba(0,0,0,.28);box-sizing:border-box;position:relative;}",
     ".mew-page-content{min-height:" + (1123 - pagePad * 2) + "px;}",
