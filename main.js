@@ -4398,6 +4398,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   onOpen() {
     const t = this.plugin.t.bind(this.plugin);
     this.contentEl.empty();
+    this.contentEl.classList.add("mew-export-preview-content");
     const toolbar = this.contentEl.createDiv({ cls: "mew-preview-toolbar" });
     const refreshButton = toolbar.createEl("button", {
       cls: "clickable-icon mew-preview-refresh",
@@ -4480,11 +4481,27 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     );
   }
   bindPreviewEvents(doc, body, signal) {
-    body.addEventListener("contextmenu", (event) => {
-      if (!this.showImageWidthMenu(event)) this.showContextMenu(event);
+    const frame = doc.defaultView.frameElement;
+    doc.addEventListener("contextmenu", (event) => {
+      if (!this.showImageWidthMenu(event, frame)) this.showContextMenu(event, frame);
     }, { signal });
+    const closeMenu = () => this.previewContextMenu?.hide();
+    doc.addEventListener("pointerdown", closeMenu, { capture: true, signal });
+    doc.addEventListener("click", closeMenu, { capture: true, signal });
+    doc.addEventListener("wheel", (event) => {
+      if (event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const mode = event.deltaMode;
+      const { deltaX, deltaY } = event;
+      if (!deltaY || Math.abs(deltaX) > Math.abs(deltaY)) return;
+      const scroller = doc.scrollingElement;
+      if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
+      event.preventDefault();
+      closeMenu();
+      const verticalUnit = mode === 1 ? parseFloat(doc.defaultView.getComputedStyle(body).lineHeight) || 16 : mode === 2 ? scroller.clientHeight : 1;
+      const horizontalUnit = mode === 2 ? scroller.clientWidth : verticalUnit;
+      scroller.scrollBy({ left: deltaX * horizontalUnit, top: deltaY * verticalUnit, behavior: "instant" });
+    }, { passive: false, signal });
     body.addEventListener("pointerdown", (event) => {
-      this.imageWidthMenu?.hide();
       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.target?.closest?.(".mew-table-guides")) return;
       const table = event.target?.closest?.("table[data-mew-table-key]") || null;
       this.selectPreviewTable(table);
@@ -4493,10 +4510,10 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     body.addEventListener("keydown", (event) => {
       this.handleImageUndo(event);
       if (event.key === "Escape") {
-        this.imageWidthMenu?.hide();
+        closeMenu();
         this.tableEditor.clear();
       }
-      if (event.key === "ContextMenu" || event.shiftKey && event.key === "F10") this.showImageWidthMenu(event);
+      if (event.key === "ContextMenu" || event.shiftKey && event.key === "F10") this.showImageWidthMenu(event, frame);
     }, { signal });
     body.addEventListener("click", (event) => this.handlePreviewClick(event, doc), { capture: true, signal });
     doc.addEventListener("scroll", () => this.syncFromPreview(doc.scrollingElement || doc.documentElement), { passive: true, signal });
@@ -4517,12 +4534,31 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       this.applyHtml({ pageNumber: number, top: page.getBoundingClientRect().top });
     }));
   }
-  showMenuInFrame(menu, x, y) {
-    const frame = this.frame;
+  showPreviewMenu(menu, event, frame = null) {
+    this.previewContextMenu?.hide();
+    this.previewContextMenu = menu;
+    menu.onHide(() => {
+      if (this.previewContextMenu === menu) this.previewContextMenu = null;
+    });
+    menu.setUseNativeMenu(false);
+    if (!frame) {
+      menu.showAtPosition({ x: event.clientX, y: event.clientY }, this.contentEl.ownerDocument);
+      return;
+    }
     const bounds = frame.getBoundingClientRect();
-    const zoomX = bounds.width / frame.offsetWidth || 1;
-    const zoomY = bounds.height / frame.offsetHeight || 1;
-    menu.showAtPosition({ x: bounds.left + x * zoomX, y: bounds.top + y * zoomY }, frame.ownerDocument);
+    const scaleX = bounds.width / frame.offsetWidth || 1;
+    const scaleY = bounds.height / frame.offsetHeight || 1;
+    const anchor = event.target?.getBoundingClientRect?.();
+    const keyboard = event.type === "keydown" || event.button !== 2 && !event.clientX && !event.clientY;
+    const x = keyboard && anchor ? anchor.left + anchor.width / 2 : event.clientX;
+    const y = keyboard && anchor ? anchor.top + anchor.height / 2 : event.clientY;
+    const localX = Math.max(0, Math.min(x, frame.clientWidth));
+    const localY = Math.max(0, Math.min(y, frame.clientHeight));
+    menu.showAtPosition({
+      x: bounds.left + (frame.clientLeft + localX) * scaleX,
+      y: bounds.top + (frame.clientTop + localY) * scaleY,
+      left: localX > frame.clientWidth / 2
+    }, frame.ownerDocument);
   }
   handleImageUndo(event) {
     if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return;
@@ -4580,9 +4616,8 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     input.focus();
     input.select();
   }
-  showImageWidthMenu(event) {
+  showImageWidthMenu(event, frame) {
     const image = event.target?.closest?.("img[data-mew-image-key]");
-    const frame = this.frame;
     if (!image || !frame || image.ownerDocument !== frame.contentDocument || !this.sourceFile) return false;
     event.preventDefault();
     const t = this.plugin.t.bind(this.plugin);
@@ -4602,12 +4637,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       this.setImageWidth(source, key, value);
       this.applyHtml({ key, top: target.getBoundingClientRect().top, focus: true });
     };
-    this.imageWidthMenu?.hide();
     const menu = new import_obsidian2.Menu();
-    this.imageWidthMenu = menu;
-    menu.onHide(() => {
-      if (this.imageWidthMenu === menu) this.imageWidthMenu = null;
-    });
     menu.addItem((item) => item.setTitle(t("preview.imageWidth")).setDisabled(true));
     for (const width of IMAGE_WIDTH_PRESETS) {
       menu.addItem((item) => item.setTitle(width + "%").setChecked(current === width).onClick(() => selectWidth(width)));
@@ -4616,14 +4646,10 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     menu.addItem((item) => item.setTitle(custom ? t("preview.imageWidthCustomValue", { width: current }) : t("preview.imageWidthCustom")).setChecked(custom).onClick(() => this.openCustomImageWidth(current, selectWidth)));
     menu.addItem((item) => item.setTitle(t("preview.imageWidthDefault")).setChecked(current === void 0).onClick(() => selectWidth(void 0)));
     this.addPageOrientationItem(menu, image.closest(".mew-page[data-mew-page-number]"));
-    const imageBounds = image.getBoundingClientRect();
-    const pointer = event.type === "contextmenu" && (event.clientX !== 0 || event.clientY !== 0);
-    const x = pointer ? event.clientX : imageBounds.left + imageBounds.width / 2;
-    const y = pointer ? event.clientY : imageBounds.top + imageBounds.height / 2;
-    this.showMenuInFrame(menu, x, y);
+    this.showPreviewMenu(menu, event, frame);
     return true;
   }
-  showContextMenu(event) {
+  showContextMenu(event, frame = null) {
     const t = this.plugin.t.bind(this.plugin);
     event.preventDefault();
     const menu = new import_obsidian2.Menu();
@@ -4637,9 +4663,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     menu.addItem(
       (item) => item.setTitle(t("preview.word")).setIcon("file-text").onClick(() => this.savePreview("word"))
     );
-    if (this.frame && event.target?.ownerDocument === this.frame.contentDocument) {
-      this.showMenuInFrame(menu, event.clientX, event.clientY);
-    } else menu.showAtMouseEvent(event);
+    this.showPreviewMenu(menu, event, frame);
   }
   exportPdf() {
     return this.savePreview("pdf");
@@ -4719,7 +4743,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   }
   onClose() {
     this.tableEditor.clear();
-    this.imageWidthMenu?.hide();
+    this.previewContextMenu?.hide();
     this.renderController?.abort();
     this.layoutObserver?.disconnect();
     globalThis.clearTimeout(this.refreshTimer);
@@ -4728,6 +4752,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
       globalThis.cancelAnimationFrame(this.mdSyncFrame);
       this.mdSyncFrame = 0;
     }
+    this.contentEl.classList.remove("mew-export-preview-content");
     this.contentEl.empty();
     this.frame = null;
     this.renderedBody = null;
@@ -4760,7 +4785,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     const doc = frame?.contentDocument;
     if (!doc?.documentElement || !this.html) return;
     this.tableEditor?.clear();
-    this.imageWidthMenu?.hide();
+    this.previewContextMenu?.hide();
     const naturalSizes = /* @__PURE__ */ new Map();
     if (viewAnchor) {
       for (const image of doc.images) {
@@ -4817,8 +4842,9 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
     const isCurrent = () => !controller.signal.aborted && this.frame === frame && doc.body === body;
     this.previewReady = this.preparePreview(doc, controller.signal).then(() => {
       if (!isCurrent()) return;
-      this.paginateFrame();
       const scroller = doc.scrollingElement || body;
+      const scrollTop = scroller.scrollTop;
+      this.paginateFrame();
       if (viewAnchor?.tableKey) {
         const fragments = Array.from(doc.querySelectorAll("table[data-mew-table-key]")).filter((table2) => table2.dataset.mewTableKey === viewAnchor.tableKey);
         const table = fragments.reverse().find((part) => Number(part.dataset.mewTableRow || 0) <= viewAnchor.row);
@@ -4840,7 +4866,7 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
         const page = doc.querySelector('.mew-page[data-mew-page-number="' + viewAnchor.pageNumber + '"]');
         if (page) scroller.scrollTop += page.getBoundingClientRect().top - viewAnchor.top;
       } else {
-        scroller.scrollTop = viewAnchor?.scrollTop || 0;
+        scroller.scrollTop = scrollTop || viewAnchor?.scrollTop || 0;
       }
     }).catch((error) => {
       if (isCurrent()) console.error("[md-export-word] Preview preparation failed", error);
@@ -4934,7 +4960,6 @@ var ExportPreviewView = class extends import_obsidian2.ItemView {
   handlePreviewClick(event, doc) {
     if (event.target?.closest?.(".mew-table-guides")) return;
     this.selectPreviewTable(event.target?.closest?.("table[data-mew-table-key]") || null);
-    this.imageWidthMenu?.hide();
     const action = resolvePreviewClickAction(event.target, doc, {
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
@@ -12626,7 +12651,7 @@ if __name__ == "__main__":
 `;
 
 // src/main.ts
-var PLUGIN_VERSION = "1.7.8";
+var PLUGIN_VERSION = "1.8.0";
 var RUNTIME_MANIFEST = "runtime-manifest.json";
 var PROGRESS_PREFIX = "@@MD_EXPORT_PROGRESS@@";
 var RUNTIME_DOWNLOAD_MAX_ATTEMPTS = 3;

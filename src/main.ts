@@ -43,7 +43,7 @@ import wordExporterPython from "../runtime/scripts/md_export_word_template.py";
 
 declare const __GITHUB_REPOSITORY__: string;
 
-const PLUGIN_VERSION = "1.7.8";
+const PLUGIN_VERSION = "1.8.0";
 const RUNTIME_MANIFEST = "runtime-manifest.json";
 const PROGRESS_PREFIX = "@@MD_EXPORT_PROGRESS@@";
 const RUNTIME_DOWNLOAD_MAX_ATTEMPTS = 3;
