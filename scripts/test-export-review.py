@@ -72,3 +72,16 @@ assert [p.xpath('string(w:pPr/w:jc/@w:val)',namespaces=m.NS) for p in paragraphs
 assert all(p.xpath('string(w:pPr/w:ind/@w:left)',namespaces=m.NS)=='0' for p in paragraphs)
 assert [p.xpath('string(w:pPr/w:pStyle/@w:val)',namespaces=m.NS) for p in paragraphs]==['Title','H1','H1']
 print('Only the article title is centered; H1 section headings are left aligned with zero inherited indent.')
+
+# Issue #13: rendered references look like captions, even without hyperlinks.
+for name in ('First Paragraph', 'Body Text', 'Normal', 'Compact', ''):
+    for text in ('表1 比较', '图1 展示', 'Table 2 lists', 'Fig. 3 shows', 'Figure 2.1 shows'):
+        paragraph = etree.fromstring((
+            f'<w:p xmlns:w="{m.W_NS}"><w:pPr><w:pStyle w:val="P"/></w:pPr>'
+            f'<w:r><w:t>{text}</w:t></w:r></w:p>'
+        ).encode())
+        assert m.paragraph_role_for_reflow(paragraph, {'P': name}) == 'body', (name, text)
+        assert m.role_for_paragraph(
+            paragraph, style_names={'P': name}, in_highlights=True
+        ) == 'highlight_item', (name, text)
+print('Leading references keep their paragraph roles during formatting and reflow.')

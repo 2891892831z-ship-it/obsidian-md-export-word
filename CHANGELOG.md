@@ -1,11 +1,19 @@
 ---
-date modified: 2026.12.11 18:23:00
+date modified: 2026.12.25 15:19:57
 ---
 
 # Changelog
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 的组织方式和
 [Semantic Versioning](https://semver.org/)。
+
+## [1.8.1] - 2026-12-25
+
+### Fixed
+
+- 修复以 `@tbl:` 或 `@fig:` 交叉引用开头的正文被套用题注样式的问题（#13）。导出 Word 时保留正文的字号、缩进、对齐方式和引用链接。
+- 修复图后正文引用同一张图时，去重逻辑误删原图题的问题。保留双语题注，并在交叉引用展开前识别紧邻图表的手写编号题注。
+- 修复无文档标题的稿件包含图片时，严格校验误将图片段落当作空标题的问题。
 
 ## [1.8.0] - 2026-12-11
 
@@ -123,7 +131,7 @@ date modified: 2026.12.11 18:23:00
 ### Added
 
 - 新增 `cjk-xref-squeeze.lua`（紧跟 pandoc-crossref 运行）：中文交叉引用前缀与编号之间不留空格（`图 1` → `图1`），图注/表注题名前的冒号改为空格（`图 1: 题名` → `图1 题名`）；英文前缀保留半角空格（`Fig. 1`）。
-- `true_scripts.lua` v2：Unicode 上下标字符（CO₂、10⁸、m³、μg·g⁻¹ 等）转换为 Word 原生上下标，图题、表题内同样生效。
+- `true_scripts.lua` v2：Unicode 上下标字符（CO<sub>2</sub>、10<sup>8</sup>、m<sup>3</sup>、μg·g<sup>−1</sup> 等）转换为 Word 原生上下标，图题、表题内同样生效。
 - 英文稿件选择中文引用样式时，自动沿用稿件 frontmatter 的 `csl`，避免引用被渲染成全角括号；英文稿件 Zotero 域内字体统一为西文字体。
 
 ### Changed

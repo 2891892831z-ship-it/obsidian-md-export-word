@@ -8338,6 +8338,38 @@ def valid_caption_text(text: str, titles: tuple[str, ...]) -> bool:
     )
 
 
+def mark_manual_captions(blocks: list[dict[str, Any]]) -> None:
+    """Preserve literal, adjacent captions before crossref expands @fig:/@tbl:.
+
+    At this stage a hand-written "\u56FE1 Title" is still distinct from a
+    paragraph starting with a Cite, even with linkReferences disabled.
+    """
+    for index, block in enumerate(blocks):
+        if block["t"] == "Div":
+            attrs, children = block["c"]
+            if "custom-style" not in dict(attrs[2]):
+                mark_manual_captions(children)
+        if block["t"] not in {"Figure", "Table"}:
+            continue
+        figure = block["t"] == "Figure"
+        titles = DEFAULT_CAPTION_TITLES["figure" if figure else "table"]
+        style = "Image Caption" if figure else "Table Caption"
+        # A pair of bilingual captions can follow a figure or flank a table.
+        directions = (1,) if figure else (-1, 1)
+        for step in directions:
+            for distance in (1, 2):
+                pos = index + step * distance
+                if not 0 <= pos < len(blocks) or blocks[pos]["t"] != "Para":
+                    break
+                para = blocks[pos]
+                if not valid_caption_text(stringify_inlines(para["c"]), titles):
+                    break
+                blocks[pos] = {
+                    "t": "Div",
+                    "c": [["", [], [["custom-style", style]]], [para]],
+                }
+
+
 def resolve_image(
     target: str,
     *,
@@ -9611,14 +9643,17 @@ def role_for_paragraph(
         return "heading3"
     if re.fullmatch(r"(?:heading|\u6807\u9898)[4-9]", normalized_name):
         return "heading4"
-    if name == "Image Caption":
+    # Body references and captions can have identical rendered text. Trust
+    # caption styles, including the bilingual Divs, throughout reflow and QA.
+    if normalized_name == "imagecaption":
         return "image_caption"
-    if name == "Table Caption":
+    if normalized_name == "tablecaption":
         return "table_caption"
-    if valid_caption_text(text, DEFAULT_CAPTION_TITLES["figure"]):
-        return "image_caption"
-    if valid_caption_text(text, DEFAULT_CAPTION_TITLES["table"]):
-        return "table_caption"
+    if "caption" in normalized_name:
+        if valid_caption_text(text, DEFAULT_CAPTION_TITLES["figure"]):
+            return "image_caption"
+        if valid_caption_text(text, DEFAULT_CAPTION_TITLES["table"]):
+            return "table_caption"
     if paragraph.xpath(".//w:drawing|.//w:pict", namespaces=NS):
         return "picture"
     if is_note_paragraph_text(text):
@@ -11638,7 +11673,7 @@ def validate_docx(
         title_paragraphs = [
             paragraph
             for paragraph in body_paragraphs
-            if paragraph_text(paragraph) == expected_title
+            if expected_title and paragraph_text(paragraph) == expected_title
         ]
         if expected_title and len(title_paragraphs) != 1:
             errors.append(
@@ -12321,6 +12356,7 @@ def main() -> int:
         omit_export_horizontal_rules(ast)
         apply_caption_language_defaults(ast, format_config)
         omitted_english_captions = filter_english_caption_blocks(ast, format_config)
+        mark_manual_captions(ast["blocks"])
         inventory = ast_inventory(ast)
         inventory["omitted_english_captions"] = omitted_english_captions
         citekey_aliases = load_citekey_aliases(ast)
@@ -12651,7 +12687,7 @@ if __name__ == "__main__":
 `;
 
 // src/main.ts
-var PLUGIN_VERSION = "1.8.0";
+var PLUGIN_VERSION = "1.8.1";
 var RUNTIME_MANIFEST = "runtime-manifest.json";
 var PROGRESS_PREFIX = "@@MD_EXPORT_PROGRESS@@";
 var RUNTIME_DOWNLOAD_MAX_ATTEMPTS = 3;

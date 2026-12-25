@@ -372,6 +372,7 @@ def main() -> int:
     strict_english_caption_word = (
         output_dir / "strict-english-caption.docx"
     )
+    leading_refs_word = output_dir / "leading-crossrefs.docx"
     figure_reflow_word = output_dir / "figure-reflow.docx"
     figure_reflow_log = output_dir / "figure-reflow-failure.log.txt"
     figure_reflow_default_word = output_dir / "figure-reflow-default.docx"
@@ -391,6 +392,7 @@ def main() -> int:
         custom_word,
         strict_log,
         strict_english_caption_word,
+        leading_refs_word,
         figure_reflow_word,
         figure_reflow_log,
         figure_reflow_default_word,
@@ -533,6 +535,29 @@ def main() -> int:
             not strict_log.exists(),
             "Strict English-caption export generated a failure log",
         )
+
+        # Issue #13: check the final Word styles independently of the
+        # exporter's own role classifier, including after caption deduplication.
+        code = run_export(
+            Path(sys.executable),
+            exporter,
+            workspace / "tests" / "fixtures" / "leading-crossrefs.md",
+            env,
+            "--output",
+            str(leading_refs_word),
+            mode="strict",
+        )
+        require(code == 0 and leading_refs_word.is_file(), "Leading-reference export failed")
+        for text, expected in (
+            ("表1 比较了八类治理模式。", "First Paragraph"),
+            ("图1 展示了治理模式的分布。", "Body Text"),
+            ("表1 治理模式对比", "Table Caption"),
+            ("Table 1 Governance models", "Table Caption"),
+            ("图1 治理模式分布", "Image Caption"),
+            ("Fig. 1 Distribution of governance models", "Image Caption"),
+        ):
+            actual = paragraph_style_name(leading_refs_word, text)
+            require(actual == expected, f"{text}: expected {expected}, got {actual}")
 
         env.pop("MD_EXPORT_WORD_OUTPUT", None)
         env["MD_EXPORT_WORD_FAILURE_LOG"] = str(
